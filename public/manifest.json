@@ -1,0 +1,22 @@
+{
+  "name": "IQRO Quran Digital",
+  "short_name": "IQRO Quran",
+  "description": "Aplikasi Quran Digital IQRO untuk belajar membaca Al-Quran, tajwid, tafsir, murotal, dan rekaman bacaan. Akses offline, responsif, dan inklusif.",
+  "start_url": "/index.html",
+  "display": "standalone",
+  "background_color": "#FDFBF7",
+  "theme_color": "#036666",
+  "icons": [
+    {
+      "src": "https://i.ibb.co/f4F93Vp/IQRO-Quran-logo-circular.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "https://i.ibb.co/f4F93Vp/IQRO-Quran-logo-circular.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ],
+  "orientation": "portrait"
+}
