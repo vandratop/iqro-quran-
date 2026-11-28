@@ -1,0 +1,86 @@
+import html2canvas from 'html2canvas';
+import { jsPDF } from 'jspdf';
+
+export interface PdfExportOptions {
+  element: HTMLElement;
+  filename?: string;
+}
+
+export async function exportElementToPdf({ element, filename }: PdfExportOptions): Promise<void> {
+  if (typeof document !== 'undefined' && 'fonts' in document) {
+    try {
+      await (document as Document & { fonts: FontFaceSet }).fonts.ready;
+    } catch {
+      // Proceed even if fonts check throws
+    }
+  }
+
+  const canvas = await html2canvas(element, {
+    scale: 2,
+    useCORS: true,
+    allowTaint: false,
+    backgroundColor: '#ffffff',
+    logging: false,
+    windowWidth: element.scrollWidth,
+    windowHeight: element.scrollHeight,
+  });
+
+  const pdf = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4',
+  });
+
+  const pageWidthMm = pdf.internal.pageSize.getWidth();
+  const pageHeightMm = pdf.internal.pageSize.getHeight();
+  const marginMm = 10;
+  const printableWidthMm = pageWidthMm - marginMm * 2;
+  const printableHeightMm = pageHeightMm - marginMm * 2;
+
+  const imgWidthPx = canvas.width;
+  const imgHeightPx = canvas.height;
+  const pxPerMm = imgWidthPx / printableWidthMm;
+  const pageSliceHeightPx = Math.floor(printableHeightMm * pxPerMm);
+
+  let offsetY = 0;
+  let pageIndex = 0;
+
+  while (offsetY < imgHeightPx) {
+    const sliceHeightPx = Math.min(pageSliceHeightPx, imgHeightPx - offsetY);
+    const pageCanvas = document.createElement('canvas');
+    pageCanvas.width = imgWidthPx;
+    pageCanvas.height = sliceHeightPx;
+
+    const ctx = pageCanvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, pageCanvas.width, pageCanvas.height);
+      ctx.drawImage(
+        canvas,
+        0,
+        offsetY,
+        imgWidthPx,
+        sliceHeightPx,
+        0,
+        0,
+        imgWidthPx,
+        sliceHeightPx
+      );
+    }
+
+    const sliceDataUrl = pageCanvas.toDataURL('image/png');
+    const sliceHeightMm = sliceHeightPx / pxPerMm;
+
+    if (pageIndex > 0) {
+      pdf.addPage();
+    }
+    pdf.addImage(sliceDataUrl, 'PNG', marginMm, marginMm, printableWidthMm, sliceHeightMm);
+
+    offsetY += sliceHeightPx;
+    pageIndex += 1;
+  }
+
+  const dateSlug = new Date().toISOString().slice(0, 10);
+  const safeFilename = filename || `IQRO-Learning-Progress-${dateSlug}.pdf`;
+  pdf.save(safeFilename);
+}
