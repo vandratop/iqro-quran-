@@ -1,0 +1,10 @@
+{
+  "name": "IQRO Quran Digital V.3",
+  "description": "An accessible and feature-rich digital Quran application for learning and reading. It includes features like interactive Iqro lessons with audio, Live TV Murotal from Makkah and Madinah, Murotal player, Tafsir, prayer collection, and voice recording, all with offline access support for core features, designed with a modern, responsive, and inclusive user interface.",
+  "requestFramePermissions": [
+    "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
