@@ -1,0 +1,194 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import { Link } from 'react-router-dom';
+import { Sparkles, Share2, RefreshCw, BookOpen, Loader2 } from 'lucide-react';
+import { fetchRandomAyah, RandomAyahResult } from '../../services/quranService';
+import { useTranslation, TranslationKeys } from '../../contexts/LanguageContext';
+import ShareModal from '../ShareModal';
+import { ErrorMessage } from '../ui/Feedback';
+
+const DAILY_REFLECTION_STORAGE_KEY = 'daily_reflection_ayah';
+
+function getTodayDateKey(): string {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+const ReflectionOfTheDay: React.FC = () => {
+  const { t, currentLanguage } = useTranslation();
+  const [reflection, setReflection] = useState<RandomAyahResult | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [isShareOpen, setIsShareOpen] = useState(false);
+
+  const loadReflection = useCallback(async (forceRandom: boolean = false) => {
+    const todayKey = getTodayDateKey();
+
+    if (!forceRandom) {
+      try {
+        const cachedRaw = localStorage.getItem(DAILY_REFLECTION_STORAGE_KEY);
+        if (cachedRaw) {
+          const cached = JSON.parse(cachedRaw);
+          if (cached?.date === todayKey && cached?.ayah?.arabic) {
+            setReflection(cached.ayah);
+            setLoading(false);
+            return;
+          }
+        }
+      } catch {
+        // Ignore invalid cache and fetch fresh
+      }
+    }
+
+    try {
+      if (forceRandom) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
+      setError(null);
+
+      const ayahData = await fetchRandomAyah();
+      setReflection(ayahData);
+      try {
+        localStorage.setItem(
+          DAILY_REFLECTION_STORAGE_KEY,
+          JSON.stringify({ date: todayKey, ayah: ayahData })
+        );
+      } catch {
+        // Ignore storage quota issues
+      }
+    } catch (err: any) {
+      console.error('Failed to fetch Reflection of the Day:', err);
+      setError(err?.message || t('failedToLoadReflection' as TranslationKeys));
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [t]);
+
+  useEffect(() => {
+    loadReflection(false);
+  }, [loadReflection]);
+
+  const displayedTranslation = reflection
+    ? currentLanguage === 'id' || currentLanguage === 'ms'
+      ? reflection.translationId
+      : reflection.translationEn
+    : '';
+
+  return (
+    <>
+      <section
+        aria-label={t('reflectionOfTheDay' as TranslationKeys)}
+        className="bg-white dark:bg-dark-blue-card rounded-2xl shadow-md border border-emerald-dark/15 dark:border-gray-700 overflow-hidden"
+      >
+        <div className="bg-gradient-to-r from-emerald-dark/10 via-gold-dark/10 to-emerald-light/20 dark:from-emerald-dark/30 dark:via-slate-800 dark:to-slate-800 px-6 py-4 flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 dark:border-gray-700">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-gold-dark/15 dark:bg-gold-light/15 text-gold-dark dark:text-gold-light flex items-center justify-center shrink-0">
+              <Sparkles size={20} />
+            </div>
+            <div>
+              <h2 className="text-lg font-bold text-emerald-dark dark:text-white leading-tight">
+                {t('reflectionOfTheDay' as TranslationKeys)}
+              </h2>
+              <p className="text-xs text-gray-500 dark:text-gray-400">
+                {t('reflectionSubtitle' as TranslationKeys)}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => loadReflection(true)}
+              disabled={loading || refreshing}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-slate-700 text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-slate-600 transition min-h-[44px] disabled:opacity-50"
+              aria-label={t('newReflection' as TranslationKeys)}
+            >
+              <RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} />
+              <span>{t('newReflection' as TranslationKeys)}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="p-6">
+          {loading ? (
+            <div className="flex justify-center items-center py-10">
+              <Loader2 className="animate-spin text-emerald-dark dark:text-emerald-light" size={28} />
+            </div>
+          ) : error && !reflection ? (
+            <div className="space-y-3">
+              <ErrorMessage message={error} />
+              <button
+                type="button"
+                onClick={() => loadReflection(true)}
+                className="px-4 py-2 rounded-xl bg-emerald-dark text-white text-sm font-semibold hover:opacity-90 transition min-h-[44px]"
+              >
+                {t('tryAgain' as TranslationKeys)}
+              </button>
+            </div>
+          ) : reflection ? (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-dark/10 text-emerald-dark dark:bg-emerald-light/15 dark:text-emerald-light">
+                  <BookOpen size={14} />
+                  QS. {reflection.surahEnglishName} ({reflection.surahName}): {reflection.numberInSurah}
+                </span>
+              </div>
+
+              <p
+                className="font-arabic text-2xl md:text-3xl text-right text-gray-900 dark:text-white leading-[2.3] py-2"
+                dir="rtl"
+              >
+                {reflection.arabic}
+              </p>
+
+              <blockquote className="text-sm md:text-base text-gray-700 dark:text-gray-300 italic border-l-4 border-gold-dark pl-4 py-1 leading-relaxed">
+                "{displayedTranslation}"
+              </blockquote>
+
+              <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
+                <Link
+                  to={`/surah/${reflection.surahNumber}`}
+                  className="text-sm font-semibold text-emerald-dark dark:text-emerald-light hover:underline inline-flex items-center gap-1.5 min-h-[44px]"
+                >
+                  <BookOpen size={16} />
+                  <span>{t('readSurah' as TranslationKeys)}</span>
+                </Link>
+
+                <button
+                  type="button"
+                  onClick={() => setIsShareOpen(true)}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gold-dark hover:bg-amber-600 text-white font-bold text-sm shadow-sm transition min-h-[44px]"
+                  aria-label={t('shareReflection' as TranslationKeys)}
+                >
+                  <Share2 size={16} />
+                  <span>{t('shareReflection' as TranslationKeys)}</span>
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      </section>
+
+      {reflection && (
+        <ShareModal
+          isOpen={isShareOpen}
+          onClose={() => setIsShareOpen(false)}
+          verse={{
+            arabic: reflection.arabic,
+            translation: displayedTranslation,
+            surah: reflection.surahEnglishName,
+            ayah: reflection.numberInSurah,
+          }}
+        />
+      )}
+    </>
+  );
+};
+
+export default ReflectionOfTheDay;
