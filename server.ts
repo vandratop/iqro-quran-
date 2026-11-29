@@ -1,6 +1,7 @@
 import express from "express";
 import http from "http";
 import path from "path";
+import crypto from "crypto";
 import dotenv from "dotenv";
 import { createServer as createViteServer } from "vite";
 import { WebSocketServer, WebSocket } from "ws";
@@ -8,6 +9,165 @@ import { GoogleGenAI, Modality, ThinkingLevel, Type } from "@google/genai";
 import type { LiveServerMessage } from "@google/genai";
 
 dotenv.config();
+
+const PI_APP_STUDIO_LOGIN_URL =
+  "https://backend.appstudio-u7cm9zhmha0ruwv8.piappengine.com/pi/auth/v1/login";
+const PI_PLATFORM_API_BASE = "https://api.minepi.com/v2";
+const PI_SESSION_COOKIE_NAME = "iqro_pi_session";
+const PI_ID_REGEX = /^[a-zA-Z0-9_-]{4,128}$/;
+const PI_TXID_REGEX = /^[a-zA-Z0-9_-]{8,256}$/;
+
+const SESSION_SECRET =
+  process.env.SESSION_SECRET || crypto.randomBytes(32).toString("hex");
+
+interface VerifiedPiSession {
+  uid: string;
+  username: string;
+  iat: number;
+  exp: number;
+}
+
+function signPiSessionToken(user: { uid: string; username: string }): string {
+  const now = Math.floor(Date.now() / 1000);
+  const payload: VerifiedPiSession = {
+    uid: user.uid,
+    username: user.username,
+    iat: now,
+    exp: now + 60 * 60 * 24, // 24 hours
+  };
+  const encodedPayload = Buffer.from(JSON.stringify(payload), "utf8").toString(
+    "base64url"
+  );
+  const signature = crypto
+    .createHmac("sha256", SESSION_SECRET)
+    .update(encodedPayload)
+    .digest("base64url");
+  return `${encodedPayload}.${signature}`;
+}
+
+function verifyPiSessionToken(token: string | undefined): VerifiedPiSession | null {
+  if (!token || typeof token !== "string") return null;
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+
+  const [encodedPayload, providedSig] = parts;
+  if (!encodedPayload || !providedSig) return null;
+
+  const expectedSig = crypto
+    .createHmac("sha256", SESSION_SECRET)
+    .update(encodedPayload)
+    .digest("base64url");
+
+  const providedBuf = Buffer.from(providedSig, "utf8");
+  const expectedBuf = Buffer.from(expectedSig, "utf8");
+  if (
+    providedBuf.length !== expectedBuf.length ||
+    !crypto.timingSafeEqual(providedBuf, expectedBuf)
+  ) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(encodedPayload, "base64url").toString("utf8")
+    ) as VerifiedPiSession;
+    const now = Math.floor(Date.now() / 1000);
+    if (
+      !parsed?.uid ||
+      !parsed?.username ||
+      typeof parsed.exp !== "number" ||
+      parsed.exp < now
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function parseCookies(cookieHeader: string | undefined): Record<string, string> {
+  const cookies: Record<string, string> = {};
+  if (!cookieHeader) return cookies;
+  for (const part of cookieHeader.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx <= 0) continue;
+    const name = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (name) {
+      try {
+        cookies[name] = decodeURIComponent(val);
+      } catch {
+        cookies[name] = val;
+      }
+    }
+  }
+  return cookies;
+}
+
+function extractPiSession(req: express.Request): VerifiedPiSession | null {
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith("Bearer ")) {
+    const bearerToken = authHeader.slice("Bearer ".length).trim();
+    const verified = verifyPiSessionToken(bearerToken);
+    if (verified) return verified;
+  }
+
+  const cookies = parseCookies(req.headers.cookie);
+  return verifyPiSessionToken(cookies[PI_SESSION_COOKIE_NAME]);
+}
+
+function setPiSessionCookie(res: express.Response, token: string): void {
+  res.cookie(PI_SESSION_COOKIE_NAME, token, {
+    httpOnly: true,
+    secure: true,
+    sameSite: "none",
+    path: "/",
+    maxAge: 24 * 60 * 60 * 1000,
+    partitioned: true,
+  } as express.CookieOptions);
+}
+
+function clearPiSessionCookie(res: express.Response): void {
+  res.clearCookie(PI_SESSION_COOKIE_NAME, {
+    httpOnly: true,
+    secure: true,
+    sameSite: "none",
+    path: "/",
+    partitioned: true,
+  } as express.CookieOptions);
+}
+
+function getPiApiKey(): string | undefined {
+  const key = process.env.PI_NETWORK_API_KEY?.trim();
+  return key || undefined;
+}
+
+async function callPiPlatformApi(
+  endpointPath: string,
+  method: "GET" | "POST",
+  body?: Record<string, unknown>
+): Promise<{ ok: boolean; status: number; data: any }> {
+  const apiKey = getPiApiKey();
+  if (!apiKey) {
+    throw new Error(
+      "PI_NETWORK_API_KEY belum dikonfigurasi di server (Settings > Secrets)."
+    );
+  }
+
+  const res = await fetch(`${PI_PLATFORM_API_BASE}${endpointPath}`, {
+    method,
+    headers: {
+      Authorization: `Key ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+    signal: AbortSignal.timeout(15000),
+  });
+
+  const data = await res.json().catch(() => ({}));
+  return { ok: res.ok, status: res.status, data };
+}
 
 function getGeminiApiKey(): string | undefined {
   return process.env.GEMINI_API_KEY || process.env.API_KEY || undefined;
@@ -91,6 +251,21 @@ async function startServer() {
   const app = express();
   const PORT = 3000;
 
+  app.set("trust proxy", 1);
+
+  // Pi Network Sandbox / PiNet & AI Studio iframe + CSP rules
+  app.use((req, res, next) => {
+    res.removeHeader("X-Frame-Options");
+    res.setHeader(
+      "Content-Security-Policy",
+      [
+        "frame-ancestors 'self' https://*.pinet.com https://*.minepi.com https://aistudio.google.com https://*.google.com https://*.googleusercontent.com",
+        "connect-src 'self' ws: wss: https://socialchain.app https://sdk.minepi.com https://*.minepi.com https://*.pinet.com https://api.alquran.cloud https://cdn.islamic.network https://www.mp3quran.net https://mp3quran.net https://*.mp3quran.net https://win.holol.com https://esm.sh https://raw.githubusercontent.com https://github.com https://cdn.tailwindcss.com https://fonts.googleapis.com https://fonts.gstatic.com",
+      ].join("; ")
+    );
+    next();
+  });
+
   app.use(express.json({ limit: "25mb" }));
 
   // Health & Admin API routes
@@ -98,6 +273,7 @@ async function startServer() {
     res.json({
       status: "ok",
       geminiConfigured: Boolean(getGeminiApiKey()),
+      piPaymentsConfigured: Boolean(getPiApiKey()),
     });
   });
 
@@ -110,6 +286,305 @@ async function startServer() {
       res.json({ success: true, message: "Login successful" });
     } else {
       res.status(401).json({ success: false, message: "Invalid credentials" });
+    }
+  });
+
+  // --- Pi Network Authentication & Payments ---
+  app.get("/api/pi/status", (req, res) => {
+    res.json({
+      apiKeyConfigured: Boolean(getPiApiKey()),
+    });
+  });
+
+  // Server-side exchange of Pi SDK accessToken with App Studio
+  app.post("/api/pi/auth/login", async (req, res) => {
+    try {
+      const { accessToken } = req.body || {};
+      if (
+        !accessToken ||
+        typeof accessToken !== "string" ||
+        accessToken.trim().length < 8 ||
+        accessToken.length > 4096
+      ) {
+        res.status(400).json({ error: "Token akses Pi Network tidak valid." });
+        return;
+      }
+
+      const appStudioRes = await fetch(PI_APP_STUDIO_LOGIN_URL, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ accessToken: accessToken.trim() }),
+        signal: AbortSignal.timeout(15000),
+      });
+
+      const appStudioData = await appStudioRes.json().catch(() => ({}));
+      const verifiedUid = appStudioData?.user?.uid;
+      const verifiedUsername = appStudioData?.user?.username;
+
+      if (
+        !appStudioRes.ok ||
+        typeof verifiedUid !== "string" ||
+        !verifiedUid ||
+        typeof verifiedUsername !== "string" ||
+        !verifiedUsername
+      ) {
+        res.status(401).json({
+          error:
+            appStudioData?.error ||
+            appStudioData?.message ||
+            "Verifikasi token Pi Network dengan App Studio gagal.",
+        });
+        return;
+      }
+
+      const sessionToken = signPiSessionToken({
+        uid: verifiedUid,
+        username: verifiedUsername,
+      });
+      setPiSessionCookie(res, sessionToken);
+
+      res.json({
+        token: sessionToken,
+        authType: "pi",
+        user: {
+          uid: verifiedUid,
+          username: verifiedUsername,
+        },
+      });
+    } catch (error: any) {
+      console.error("Pi App Studio login exchange error:", error);
+      res.status(502).json({
+        error: "Gagal menghubungi layanan autentikasi Pi Network.",
+      });
+    }
+  });
+
+  app.get("/api/pi/auth/me", (req, res) => {
+    const session = extractPiSession(req);
+    if (!session) {
+      res.status(401).json({
+        authenticated: false,
+        error: "Sesi Pi Network tidak ditemukan atau sudah kedaluwarsa.",
+      });
+      return;
+    }
+    res.json({
+      authenticated: true,
+      user: {
+        uid: session.uid,
+        username: session.username,
+      },
+    });
+  });
+
+  app.post("/api/pi/auth/logout", (req, res) => {
+    clearPiSessionCookie(res);
+    res.json({ success: true });
+  });
+
+  app.post("/api/pi/payments/approve", async (req, res) => {
+    const session = extractPiSession(req);
+    if (!session) {
+      res.status(401).json({
+        error: "Silakan login dengan akun Pi Network terlebih dahulu.",
+      });
+      return;
+    }
+
+    const { paymentId } = req.body || {};
+    if (typeof paymentId !== "string" || !PI_ID_REGEX.test(paymentId)) {
+      res.status(400).json({ error: "paymentId tidak valid." });
+      return;
+    }
+
+    if (!getPiApiKey()) {
+      res.status(503).json({
+        error:
+          "PI_NETWORK_API_KEY belum dikonfigurasi di server. Hubungi administrator aplikasi.",
+      });
+      return;
+    }
+
+    try {
+      // Verify payment belongs to authenticated Pi user and is a valid user_to_app payment
+      const paymentLookup = await callPiPlatformApi(
+        `/payments/${encodeURIComponent(paymentId)}`,
+        "GET"
+      );
+      if (!paymentLookup.ok) {
+        res.status(paymentLookup.status).json({
+          error:
+            paymentLookup.data?.error_message ||
+            "Pembayaran tidak ditemukan di server Pi Network.",
+        });
+        return;
+      }
+
+      const payment = paymentLookup.data;
+      if (payment?.user_uid !== session.uid) {
+        res.status(403).json({
+          error: "Pembayaran bukan milik akun Pi yang sedang login.",
+        });
+        return;
+      }
+      if (payment?.direction !== "user_to_app" || !(Number(payment?.amount) > 0)) {
+        res.status(400).json({ error: "Detail pembayaran tidak valid." });
+        return;
+      }
+
+      const approveResult = await callPiPlatformApi(
+        `/payments/${encodeURIComponent(paymentId)}/approve`,
+        "POST"
+      );
+      if (!approveResult.ok) {
+        res.status(approveResult.status).json({
+          error:
+            approveResult.data?.error_message ||
+            "Pi Platform menolak persetujuan pembayaran.",
+        });
+        return;
+      }
+
+      res.json({
+        approved: true,
+        paymentId,
+        payment: approveResult.data,
+      });
+    } catch (error: any) {
+      console.error("Pi payment approve error:", error);
+      res.status(502).json({
+        error: error?.message || "Gagal menyetujui pembayaran Pi Network.",
+      });
+    }
+  });
+
+  app.post("/api/pi/payments/complete", async (req, res) => {
+    const session = extractPiSession(req);
+    if (!session) {
+      res.status(401).json({
+        error: "Silakan login dengan akun Pi Network terlebih dahulu.",
+      });
+      return;
+    }
+
+    const { paymentId, txid } = req.body || {};
+    if (typeof paymentId !== "string" || !PI_ID_REGEX.test(paymentId)) {
+      res.status(400).json({ error: "paymentId tidak valid." });
+      return;
+    }
+    if (typeof txid !== "string" || !PI_TXID_REGEX.test(txid)) {
+      res.status(400).json({ error: "txid transaksi tidak valid." });
+      return;
+    }
+
+    if (!getPiApiKey()) {
+      res.status(503).json({
+        error:
+          "PI_NETWORK_API_KEY belum dikonfigurasi di server. Hubungi administrator aplikasi.",
+      });
+      return;
+    }
+
+    try {
+      const paymentLookup = await callPiPlatformApi(
+        `/payments/${encodeURIComponent(paymentId)}`,
+        "GET"
+      );
+      if (!paymentLookup.ok) {
+        res.status(paymentLookup.status).json({
+          error:
+            paymentLookup.data?.error_message ||
+            "Pembayaran tidak ditemukan di server Pi Network.",
+        });
+        return;
+      }
+
+      if (paymentLookup.data?.user_uid !== session.uid) {
+        res.status(403).json({
+          error: "Pembayaran bukan milik akun Pi yang sedang login.",
+        });
+        return;
+      }
+
+      const completeResult = await callPiPlatformApi(
+        `/payments/${encodeURIComponent(paymentId)}/complete`,
+        "POST",
+        { txid }
+      );
+      if (!completeResult.ok) {
+        res.status(completeResult.status).json({
+          error:
+            completeResult.data?.error_message ||
+            "Pi Platform gagal menyelesaikan pembayaran.",
+        });
+        return;
+      }
+
+      res.json({
+        completed: true,
+        paymentId,
+        txid,
+        payment: completeResult.data,
+      });
+    } catch (error: any) {
+      console.error("Pi payment complete error:", error);
+      res.status(502).json({
+        error: error?.message || "Gagal menyelesaikan pembayaran Pi Network.",
+      });
+    }
+  });
+
+  app.post("/api/pi/payments/incomplete", async (req, res) => {
+    const { paymentId } = req.body || {};
+    if (typeof paymentId !== "string" || !PI_ID_REGEX.test(paymentId)) {
+      res.status(400).json({ error: "paymentId tidak valid." });
+      return;
+    }
+
+    if (!getPiApiKey()) {
+      res.status(200).json({ skipped: true, reason: "PI_NETWORK_API_KEY not configured" });
+      return;
+    }
+
+    try {
+      // Query authoritative payment state directly from Pi Platform API
+      const lookup = await callPiPlatformApi(
+        `/payments/${encodeURIComponent(paymentId)}`,
+        "GET"
+      );
+      if (!lookup.ok) {
+        res.status(lookup.status).json({ error: "Pembayaran tidak ditemukan." });
+        return;
+      }
+
+      const payment = lookup.data;
+      const authoritativeTxid = payment?.transaction?.txid;
+      if (
+        payment?.direction === "user_to_app" &&
+        !payment?.status?.developer_completed &&
+        !payment?.status?.cancelled &&
+        typeof authoritativeTxid === "string" &&
+        PI_TXID_REGEX.test(authoritativeTxid)
+      ) {
+        const completed = await callPiPlatformApi(
+          `/payments/${encodeURIComponent(paymentId)}/complete`,
+          "POST",
+          { txid: authoritativeTxid }
+        );
+        res.json({
+          handled: completed.ok,
+          action: "completed",
+          payment: completed.data,
+        });
+        return;
+      }
+
+      res.json({ handled: true, action: "checked" });
+    } catch (error: any) {
+      console.error("Pi incomplete payment check error:", error);
+      res.status(502).json({ error: "Gagal memeriksa pembayaran yang tertunda." });
     }
   });
 

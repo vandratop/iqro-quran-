@@ -2,7 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { HashRouter, Routes, Route, useLocation, Link, Navigate, Outlet } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { HomeIcon, BookOpen, Mic, BrainCircuit, Headphones, BookHeart, Menu, X, Cog, Sun, Moon, Bookmark, Mail, Heart, ShieldCheck, FileText, HelpCircle, Users, Accessibility, Award, Server, Download } from 'lucide-react'; // Import Award, Server, and Download icon
+import { HomeIcon, BookOpen, Mic, BrainCircuit, Headphones, BookHeart, Menu, X, Cog, Sun, Moon, Bookmark, Mail, Heart, ShieldCheck, FileText, HelpCircle, Users, Accessibility, Award, Server, Download, Coins } from 'lucide-react'; // Import Award, Server, Download, and Coins icon
 
 import { ThemeProvider, useTheme } from './contexts/ThemeContext';
 import { BookmarkProvider } from './contexts/BookmarkContext';
@@ -10,6 +10,7 @@ import { UIProvider, useUI } from './contexts/UIContext';
 import { LanguageProvider, useTranslation, TranslationKeys } from './contexts/LanguageContext'; // NEW: Import TranslationKeys
 import { PopupProvider } from './contexts/PopupContext';
 import { ApiHealthProvider } from './contexts/ApiHealthContext'; // NEW IMPORT
+import { PiAuthProvider, usePiAuth } from './contexts/PiAuthContext';
 
 import Dashboard from './pages/Dashboard';
 import Mushaf from './pages/Mushaf';
@@ -36,6 +37,7 @@ import SetoranBerhadiah from './pages/SetoranBerhadiah'; // Import new SetoranBe
 import CertificatePage from './pages/CertificatePage'; // NEW IMPORT
 import AdminStats from './pages/AdminStats';
 import AdminLogin from './pages/AdminLogin';
+import Donation from './pages/Donation';
 
 // Custom Emoji Icon component for 🗣️
 const SpeakingHeadIcon: React.FC<{ className?: string }> = ({ className }) => (
@@ -53,9 +55,11 @@ const App: React.FC = () => {
           <BookmarkProvider>
             <PopupProvider>
               <ApiHealthProvider> {/* NEW: ApiHealthProvider */}
-                <HashRouter>
-                  <AppRoutes />
-                </HashRouter>
+                <PiAuthProvider>
+                  <HashRouter>
+                    <AppRoutes />
+                  </HashRouter>
+                </PiAuthProvider>
               </ApiHealthProvider>
             </PopupProvider>
           </BookmarkProvider>
@@ -68,18 +72,20 @@ const App: React.FC = () => {
 const AppRoutes: React.FC = () => {
   const [isLoggedIn, setIsLoggedIn] = useState<boolean | null>(null);
   const [hasSeenWelcome, setHasSeenWelcome] = useState(sessionStorage.getItem('hasSeenWelcome') === 'true');
+  const { piUser, signOut } = usePiAuth();
 
   useEffect(() => {
-    const loggedIn = localStorage.getItem('isLoggedIn') === 'true';
+    const loggedIn = localStorage.getItem('isLoggedIn') === 'true' || Boolean(piUser);
     setIsLoggedIn(loggedIn);
-  }, []);
+  }, [piUser]);
 
   const handleLogin = () => {
     localStorage.setItem('isLoggedIn', 'true');
     setIsLoggedIn(true);
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    await signOut();
     localStorage.removeItem('isLoggedIn');
     sessionStorage.removeItem('hasSeenFamilyPrayerPopup');
     sessionStorage.removeItem('hasSeenWelcome');
@@ -139,6 +145,7 @@ const AppRoutes: React.FC = () => {
               <Route path="/privacy" element={<PrivacyPolicy />} />
               <Route path="/terms" element={<TermsOfService />} />
               <Route path="/faq" element={<FAQ />} />
+              <Route path="/donation" element={<Donation />} />
               <Route path="/doa-keluarga" element={<PopupEntry />} />
               <Route path="/admin/login" element={<AdminLogin />} />
               <Route 
@@ -195,11 +202,11 @@ const MainLayout: React.FC<MainLayoutProps> = ({ isLoggedIn, handleLogout }) => 
   }, []);
   
   return (
-    <div className={`${theme} font-sans`} style={{ zoom: zoom }}>
-      <div className="bg-soft-white dark:bg-dark-blue text-gray-800 dark:text-gray-200 min-h-screen">
-        <div className="flex">
+    <div className={`${theme} font-sans w-full max-w-full overflow-x-clip`} style={zoom !== 1 ? { zoom } : undefined}>
+      <div className="bg-soft-white dark:bg-dark-blue text-gray-800 dark:text-gray-200 min-h-screen w-full max-w-full overflow-x-clip">
+        <div className="flex w-full min-w-0">
           {!isReadingMode && <Sidebar isSidebarOpen={isSidebarOpen} setSidebarOpen={setSidebarOpen} />}
-          <div className={`flex-1 flex flex-col transition-all duration-300 ${isReadingMode ? 'md:ml-0' : 'md:ml-64'}`}>
+          <div className={`flex-1 min-w-0 w-full flex flex-col transition-all duration-300 ${isReadingMode ? 'md:ml-0' : 'md:ml-56 lg:ml-64'}`}>
              {!isReadingMode && <Header 
                 onMenuClick={() => setSidebarOpen(!isSidebarOpen)} 
                 onSettingsClick={() => setSettingsOpen(!isSettingsOpen)}
@@ -210,7 +217,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({ isLoggedIn, handleLogout }) => 
                 installPrompt={installPrompt} // NEW: Pass installPrompt
                 setInstallPrompt={setInstallPrompt} // NEW: Pass setInstallPrompt
              />}
-            <main className="flex-1 p-4 md:p-6 pb-24 md:pb-6 overflow-y-auto">
+            <main className="flex-1 min-w-0 w-full max-w-full p-3 sm:p-4 md:p-6 pb-24 md:pb-8 overflow-y-auto overflow-x-clip">
               <AnimatePresence mode="wait">
                 <motion.div
                   key={location.pathname}
@@ -218,7 +225,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({ isLoggedIn, handleLogout }) => 
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -10 }}
                   transition={{ duration: 0.2, ease: "easeOut" }}
-                  className="h-full"
+                  className="h-full min-w-0 w-full"
                 >
                   <Outlet />
                 </motion.div>
@@ -260,37 +267,37 @@ const Header: React.FC<HeaderProps> = ({ onMenuClick, onSettingsClick, isSetting
     };
 
     return (
-        <header className="sticky top-0 bg-soft-white/80 dark:bg-dark-blue/80 backdrop-blur-sm z-40 flex items-center justify-between p-4 border-b border-gray-200 dark:border-gray-700">
-            <div className="flex items-center space-x-4">
-                <button onClick={onMenuClick} className="md:hidden p-2 rounded-full hover:bg-gray-200 dark:hover:bg-dark-blue-card min-h-[44px] min-w-[44px]" aria-label={t('openMenu' as TranslationKeys)}>
-                    <Menu className="h-6 w-6 text-emerald-dark dark:text-emerald-light" />
+        <header className="sticky top-0 w-full bg-soft-white/80 dark:bg-dark-blue/80 backdrop-blur-sm z-40 flex items-center justify-between gap-2 px-3 py-3 sm:p-4 border-b border-gray-200 dark:border-gray-700">
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+                <button onClick={onMenuClick} className="md:hidden p-1.5 sm:p-2 rounded-full hover:bg-gray-200 dark:hover:bg-dark-blue-card min-h-[40px] min-w-[40px] flex items-center justify-center shrink-0" aria-label={t('openMenu' as TranslationKeys)}>
+                    <Menu className="h-5 w-5 sm:h-6 sm:w-6 text-emerald-dark dark:text-emerald-light" />
                 </button>
-                 <div className="flex items-center gap-2">
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-8 h-8 text-emerald-dark dark:text-emerald-light">
+                 <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-7 h-7 sm:w-8 sm:h-8 text-emerald-dark dark:text-emerald-light shrink-0">
                       <path strokeLinecap="round" strokeLinejoin="round" d="M12 6.042A8.967 8.967 0 0 0 6 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 0 1 6 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 0 1 6-2.292c1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 0 0 18 18a8.967 8.967 0 0 0-6 2.292m0-14.25v14.25" />
                     </svg>
-                    <h1 className="text-xl font-bold text-emerald-dark dark:text-emerald-light">IQRO Quran</h1>
+                    <h1 className="text-base sm:text-xl font-bold text-emerald-dark dark:text-emerald-light truncate">IQRO Quran</h1>
                 </div>
             </div>
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
                 {installPrompt && ( // NEW: Show install button if prompt is available
                     <button 
                         onClick={handleInstallClick} 
-                        className="p-2 rounded-full hover:bg-gray-200 dark:hover:bg-dark-blue-card min-h-[44px] min-w-[44px]" 
+                        className="p-1.5 sm:p-2 rounded-full hover:bg-gray-200 dark:hover:bg-dark-blue-card min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center" 
                         aria-label={t('installApp' as TranslationKeys)}
                     >
-                        <Download className="h-6 w-6 text-emerald-dark dark:text-emerald-light" />
+                        <Download className="h-5 w-5 sm:h-6 sm:w-6 text-emerald-dark dark:text-emerald-light" />
                     </button>
                 )}
-                <button className="p-2 rounded-full hover:bg-gray-200 dark:hover:bg-dark-blue-card min-h-[44px] min-w-[44px]" aria-label={t('accessibilitySettings' as TranslationKeys)} onClick={() => alert(t('accessibilityComingSoon' as TranslationKeys))}>
-                    <Accessibility className="h-6 w-6 text-emerald-dark dark:text-emerald-light" />
+                <button className="p-1.5 sm:p-2 rounded-full hover:bg-gray-200 dark:hover:bg-dark-blue-card min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center" aria-label={t('accessibilitySettings' as TranslationKeys)} onClick={() => alert(t('accessibilityComingSoon' as TranslationKeys))}>
+                    <Accessibility className="h-5 w-5 sm:h-6 sm:w-6 text-emerald-dark dark:text-emerald-light" />
                 </button>
-                <Link to="/" className="p-2 rounded-full hover:bg-gray-200 dark:hover:bg-dark-blue-card min-h-[44px] min-w-[44px]" aria-label={t('goToHomePage' as TranslationKeys)}>
-                    <HomeIcon className="h-6 w-6 text-emerald-dark dark:text-emerald-light" />
+                <Link to="/" className="p-1.5 sm:p-2 rounded-full hover:bg-gray-200 dark:hover:bg-dark-blue-card min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center" aria-label={t('goToHomePage' as TranslationKeys)}>
+                    <HomeIcon className="h-5 w-5 sm:h-6 sm:w-6 text-emerald-dark dark:text-emerald-light" />
                 </Link>
                 <div className="relative">
-                    <button onClick={onSettingsClick} className="p-2 rounded-full hover:bg-gray-200 dark:hover:bg-dark-blue-card min-h-[44px] min-w-[44px]" aria-label={t('openSettings' as TranslationKeys)}>
-                        <Cog className="h-6 w-6 text-emerald-dark dark:text-emerald-light" />
+                    <button onClick={onSettingsClick} className="p-1.5 sm:p-2 rounded-full hover:bg-gray-200 dark:hover:bg-dark-blue-card min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center" aria-label={t('openSettings' as TranslationKeys)}>
+                        <Cog className="h-5 w-5 sm:h-6 sm:w-6 text-emerald-dark dark:text-emerald-light" />
                     </button>
                     <SettingsDropdown isOpen={isSettingsOpen} onClose={() => setSettingsOpen(false)} isLoggedIn={isLoggedIn} handleLogout={handleLogout} />
                 </div>
@@ -321,10 +328,11 @@ const Sidebar: React.FC<{ isSidebarOpen: boolean; setSidebarOpen: (isOpen: boole
         { path: '/privacy', icon: ShieldCheck, label: t('privacyPolicy' as TranslationKeys) },
         { path: '/terms', icon: FileText, label: t('termsOfService' as TranslationKeys) },
         { path: '/faq', icon: HelpCircle, label: t('faq' as TranslationKeys) },
+        { path: '/donation', icon: Coins, label: t('donation' as TranslationKeys) },
     ];
 
     return (
-        <aside className={`fixed top-0 left-0 h-full bg-white dark:bg-dark-blue-card w-64 z-40 transform ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'} md:translate-x-0 transition-transform duration-300 ease-in-out border-r border-gray-200 dark:border-gray-700 flex flex-col`}>
+        <aside className={`fixed top-0 left-0 h-full bg-white dark:bg-dark-blue-card w-64 md:w-56 lg:w-64 z-40 transform ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'} md:translate-x-0 transition-transform duration-300 ease-in-out border-r border-gray-200 dark:border-gray-700 flex flex-col`}>
             <div className="flex items-center justify-between p-4 border-b border-gray-200 dark:border-gray-700">
                 <div className="flex items-center gap-2">
                      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-8 h-8 text-emerald-dark dark:text-emerald-light">
@@ -389,22 +397,22 @@ const BottomNav: React.FC = () => {
     ];
     
     return (
-        <nav className="fixed bottom-0 left-0 right-0 bg-white/90 dark:bg-dark-blue-card/90 backdrop-blur-md border-t border-gray-200 dark:border-gray-700 md:hidden z-30">
-            <div className="flex justify-around items-center h-16">
+        <nav className="fixed bottom-0 left-0 right-0 bg-white/90 dark:bg-dark-blue-card/90 backdrop-blur-md border-t border-gray-200 dark:border-gray-700 md:hidden z-30 px-1">
+            <div className="flex justify-around items-center h-16 w-full max-w-full">
                 {navItems.map(item => (
                     <Link 
                         to={item.path} 
                         key={item.path} 
-                        className={`flex flex-col items-center justify-center w-full pt-2 pb-1 transition-all duration-200 min-h-[44px] ${location.pathname === item.path ? 'text-emerald-dark dark:text-gold-light' : 'text-gray-500 dark:text-gray-400'} ${item.path === '/mushaf' ? 'transform -translate-y-3' : ''}`}
+                        className={`flex flex-col items-center justify-center flex-1 min-w-0 px-0.5 pt-2 pb-1 transition-all duration-200 min-h-[44px] ${location.pathname === item.path ? 'text-emerald-dark dark:text-gold-light' : 'text-gray-500 dark:text-gray-400'} ${item.path === '/mushaf' ? 'transform -translate-y-3' : ''}`}
                         aria-label={item.label}
                     >
-                        <div className={`flex items-center justify-center rounded-full transition-all duration-200 ${item.path === '/mushaf' ? 'bg-emerald-dark dark:bg-gold-light p-4 -mt-6 shadow-lg' : 'p-2'}`}>
+                        <div className={`flex items-center justify-center rounded-full transition-all duration-200 ${item.path === '/mushaf' ? 'bg-emerald-dark dark:bg-gold-light p-3.5 sm:p-4 -mt-6 shadow-lg' : 'p-1.5 sm:p-2'}`}>
                           { item.label === t('learnIqro' as TranslationKeys)
-                            ? <item.icon className={`${item.path === '/mushaf' ? 'text-3xl' : 'text-2xl'}`} />
-                            : <item.icon className={`${item.path === '/mushaf' ? 'h-8 w-8 text-white dark:text-emerald-dark' : 'h-6 w-6'}`} />
+                            ? <item.icon className={`${item.path === '/mushaf' ? 'text-2xl sm:text-3xl' : 'text-xl sm:text-2xl'}`} />
+                            : <item.icon className={`${item.path === '/mushaf' ? 'h-7 w-7 sm:h-8 sm:w-8 text-white dark:text-emerald-dark' : 'h-5 w-5 sm:h-6 sm:w-6'}`} />
                           }
                         </div>
-                        <span className={`text-[10px] mt-1 ${item.path === '/mushaf' ? 'font-semibold text-emerald-dark dark:text-gold-light' : ''}`}>{item.label}</span>
+                        <span className={`text-[10px] mt-0.5 leading-tight truncate max-w-full px-0.5 text-center ${item.path === '/mushaf' ? 'font-semibold text-emerald-dark dark:text-gold-light' : ''}`}>{item.label}</span>
                     </Link>
                 ))}
             </div>

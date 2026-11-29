@@ -3,7 +3,7 @@
 <html lang="id">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>IQRO Quran Digital V.3</title>
     
     <!-- PWA Manifest & Meta Tags -->
@@ -23,6 +23,7 @@
     <meta name="description" content="Aplikasi Quran Digital IQRO untuk belajar membaca Al-Quran, tajwid, tafsir, murotal, dan rekaman bacaan. Akses offline, responsif, dan inklusif. Quran digital, Iqro online, belajar Quran, tajwid, tafsir Al-Quran, murotal, rekaman Quran, PWA Quran, offline Quran.">
     <meta name="keywords" content="Quran digital, Iqro online, belajar Quran, tajwid, tafsir Al-Quran, murotal, rekaman Quran, PWA Quran, offline Quran, Alquran Digital, Belajar Iqro, Kitab Suci Al-Quran, Aplikasi Quran, Iqro 1-6, Quran Offline, Quran App, Read Quran, Learn Quran, Tajweed, Tafsir Quran, Murotal Quran, Quran Recitation, Digital Quran App, Quran PWA, Holy Quran, القرآن الرقمي, تعلم القرآن, تجويد, تفسير القرآن, مرتّل, تسجيل القرآن, PWA القرآن, القرآن بدون إنترنت, digitaler Koran, Iqro lernen, Koran-App, Tajwid-Regeln, Koran-Auslegung, Quran-Lern-App, цифровой Коран, изучение Корана, Таджвид, толкование Корана, Коран приложение, lectura del Corán, Corán digital, aprender Corán, Corán sin conexión, Quran App Español, 数字古兰经, 在线学习古兰经, 泰吉威德, 古兰经注释, 古兰经应用程序, 古兰经PWA">
     
+    <script src="https://sdk.minepi.com/pi-sdk.js"></script>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -36,11 +37,21 @@
         --gold-dark: #D4AF37;
         --gold-light: #FFD700;
       }
+      *, *::before, *::after {
+        box-sizing: border-box;
+      }
       html {
+        width: 100%;
+        max-width: 100%;
+        overflow-x: clip;
         -webkit-tap-highlight-color: transparent;
+        -webkit-text-size-adjust: 100%;
         scroll-behavior: smooth;
       }
       body { 
+        width: 100%;
+        max-width: 100%;
+        overflow-x: clip;
         touch-action: manipulation;
         font-family: 'Poppins', sans-serif;
         line-height: 1.6;
@@ -50,6 +61,9 @@
         line-height: 2.8; 
       }
       #root { 
+        width: 100%;
+        max-width: 100%;
+        overflow-x: clip;
         min-height: 100vh; 
         display: flex; 
         flex-direction: column;
