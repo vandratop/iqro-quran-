@@ -203,26 +203,26 @@ const LiveTvMurotal: React.FC<LiveTvMurotalProps> = ({ t }) => {
   }
 
   return (
-    <div className="w-full max-w-5xl mx-auto flex flex-col lg:flex-row gap-6">
+    <div className="w-full max-w-5xl mx-auto flex flex-col lg:flex-row gap-4 sm:gap-6 min-w-0">
       {/* Main Player Area */}
-      <div className="flex-1 flex flex-col gap-4">
+      <div className="flex-1 min-w-0 flex flex-col gap-4">
         <div className="bg-white dark:bg-dark-blue rounded-2xl shadow-2xl overflow-hidden border border-gray-100 dark:border-gray-800 group">
           {/* Header */}
-          <div className="flex items-center justify-between p-4 border-b border-gray-200 dark:border-gray-700 bg-emerald-50/50 dark:bg-emerald-900/10">
-            <div className="flex items-center gap-3">
-              <div className="p-2 bg-emerald-600 text-white rounded-lg shadow-md">
+          <div className="flex flex-wrap items-center justify-between gap-2 p-3 sm:p-4 border-b border-gray-200 dark:border-gray-700 bg-emerald-50/50 dark:bg-emerald-900/10">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+              <div className="p-2 bg-emerald-600 text-white rounded-lg shadow-md shrink-0">
                 <Tv size={20} />
               </div>
-              <div>
-                <h3 className="font-bold text-gray-800 dark:text-white leading-none">
+              <div className="min-w-0">
+                <h3 className="font-bold text-sm sm:text-base text-gray-800 dark:text-white leading-tight truncate">
                   {selectedChannel?.name || t('liveTvMurotal')}
                 </h3>
-                <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold uppercase tracking-widest">
+                <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold uppercase tracking-widest block truncate">
                   {t('liveTvMurotalDescription')}
                 </span>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
               <span className="flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-black uppercase tracking-widest bg-red-500 text-white rounded-full shadow-sm animate-pulse">
                 <span className="w-1.5 h-1.5 bg-white rounded-full"></span>
                 {t('liveBadge')}
@@ -276,25 +276,25 @@ const LiveTvMurotal: React.FC<LiveTvMurotalProps> = ({ t }) => {
                 <div className="absolute inset-y-0 left-0 bg-emerald-500 w-full animate-[shimmer_2s_infinite]"></div>
               </div>
 
-              <div className="flex items-center gap-4">
-                <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 sm:gap-4">
+                <div className="flex items-center gap-1 sm:gap-2">
                   <button 
                     onClick={goToPrevChannel}
-                    className="p-2 text-white hover:text-emerald-400 transition-colors"
+                    className="p-1.5 sm:p-2 text-white hover:text-emerald-400 transition-colors"
                     aria-label={t('previousChannel')}
                   >
                     <SkipBack size={20} fill="currentColor" />
                   </button>
                   <button 
                     onClick={togglePlay}
-                    className="p-2 text-white hover:text-emerald-400 transition-colors"
+                    className="p-1.5 sm:p-2 text-white hover:text-emerald-400 transition-colors"
                     aria-label={isPlaying ? t('pause') : t('play')}
                   >
                     {isPlaying ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
                   </button>
                   <button 
                     onClick={goToNextChannel}
-                    className="p-2 text-white hover:text-emerald-400 transition-colors"
+                    className="p-1.5 sm:p-2 text-white hover:text-emerald-400 transition-colors"
                     aria-label={t('nextChannel')}
                   >
                     <SkipForward size={20} fill="currentColor" />
@@ -304,7 +304,7 @@ const LiveTvMurotal: React.FC<LiveTvMurotalProps> = ({ t }) => {
                 <div className="flex items-center gap-2 group/volume">
                   <button 
                     onClick={toggleMute}
-                    className="p-2 text-white hover:text-emerald-400 transition-colors"
+                    className="p-1.5 sm:p-2 text-white hover:text-emerald-400 transition-colors"
                     aria-label={isMuted ? t('unmuteLabel') : t('muteLabel')}
                   >
                     {isMuted || volume === 0 ? <VolumeX /> : <Volume2 />}
@@ -316,13 +316,13 @@ const LiveTvMurotal: React.FC<LiveTvMurotalProps> = ({ t }) => {
                     step="0.05" 
                     value={isMuted ? 0 : volume}
                     onChange={handleVolumeChange}
-                    className="w-24 h-1 bg-white/30 rounded-lg appearance-none cursor-pointer accent-emerald-500"
+                    className="w-20 sm:w-24 h-1 bg-white/30 rounded-lg appearance-none cursor-pointer accent-emerald-500"
                   />
                 </div>
 
                 <div className="flex-1"></div>
 
-                <div className="text-white/70 text-[10px] font-mono tracking-tighter uppercase">
+                <div className="hidden sm:block text-white/70 text-[10px] font-mono tracking-tighter uppercase">
                   {selectedChannel?.name} • 1080p
                 </div>
               </div>
@@ -332,7 +332,7 @@ const LiveTvMurotal: React.FC<LiveTvMurotalProps> = ({ t }) => {
       </div>
 
       {/* Sidebar: Channel List & Search */}
-      <div className="w-full lg:w-80 flex flex-col gap-4">
+      <div className="w-full lg:w-80 min-w-0 flex flex-col gap-4">
         <div className="bg-white dark:bg-dark-blue rounded-2xl shadow-xl border border-gray-100 dark:border-gray-800 p-4 flex flex-col h-full max-h-[500px] lg:max-h-none">
           <div className="relative mb-4">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />

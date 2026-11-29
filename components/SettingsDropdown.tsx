@@ -16,8 +16,11 @@ import {
   Loader2,
   Search,
   Vibrate,
+  ShieldCheck,
 } from 'lucide-react';
 import { triggerHaptic } from '../utils/haptics';
+import { usePiAuth } from '../contexts/PiAuthContext';
+import type { TranslationKeys } from '../contexts/LanguageContext';
 
 interface SettingsDropdownProps {
   isOpen: boolean;
@@ -43,6 +46,7 @@ const SettingsDropdown: React.FC<SettingsDropdownProps> = ({
     toggleHaptics,
   } = useUI();
   const { changeLanguage, currentLanguage, isLoading, translationError, t } = useTranslation();
+  const { piUser } = usePiAuth();
   const dropdownRef = useRef<HTMLDivElement>(null);
   const [installPrompt, setInstallPrompt] = useState<any>(null);
   const [langFilter, setLangFilter] = useState('');
@@ -110,6 +114,27 @@ const SettingsDropdown: React.FC<SettingsDropdownProps> = ({
         <X size={20} />
       </button>
       <div className="space-y-4 pt-5">
+        {isLoggedIn && (
+          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-gray-100/90 dark:bg-dark-blue border border-gray-200/80 dark:border-gray-700 text-xs">
+            {piUser ? (
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-[#7030A0] text-amber-300 font-bold text-xs shrink-0">
+                  π
+                </span>
+                <span className="font-semibold text-gray-800 dark:text-white truncate">
+                  @{piUser.username}
+                </span>
+              </div>
+            ) : (
+              <span className="font-medium text-gray-600 dark:text-gray-300">
+                {t('guestModeLabel' as TranslationKeys)}
+              </span>
+            )}
+            {piUser && (
+              <ShieldCheck size={14} className="text-emerald-dark dark:text-emerald-light shrink-0" />
+            )}
+          </div>
+        )}
         <div className="space-y-2">
           <label className="flex items-center justify-between text-sm font-semibold text-gray-600 dark:text-gray-300">
             <span className="flex items-center gap-2">
