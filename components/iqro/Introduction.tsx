@@ -6,13 +6,13 @@ const Introduction: React.FC = () => {
     const { t } = useTranslation();
 
     return (
-        <details className="group bg-white dark:bg-dark-blue-card rounded-xl shadow-md border border-gray-200 dark:border-gray-700 overflow-hidden transition-all duration-300">
-            <summary className="font-bold text-lg cursor-pointer list-none flex justify-between items-center text-emerald-dark dark:text-white p-5 hover:bg-gray-50 dark:hover:bg-dark-blue transition-colors">
-                <span className="flex items-center gap-3">
-                    <BookOpen />
-                    {t('introTitle')}
+        <details className="group bg-white dark:bg-dark-blue-card rounded-xl shadow-md border border-gray-200 dark:border-gray-700 overflow-hidden transition-all duration-300 min-w-0">
+            <summary className="font-bold text-base sm:text-lg cursor-pointer list-none flex justify-between items-center gap-2 text-emerald-dark dark:text-white p-4 sm:p-5 hover:bg-gray-50 dark:hover:bg-dark-blue transition-colors min-w-0">
+                <span className="flex items-center gap-2.5 sm:gap-3 min-w-0 break-words">
+                    <BookOpen className="shrink-0" />
+                    <span className="min-w-0 break-words">{t('introTitle')}</span>
                 </span>
-                <ChevronDown className="text-gray-400 group-open:rotate-180 transition-transform" />
+                <ChevronDown className="text-gray-400 group-open:rotate-180 transition-transform shrink-0" />
             </summary>
             <div className="px-5 pb-5 border-t border-gray-200 dark:border-gray-700 prose prose-sm dark:prose-invert max-w-none">
                 <p>{t('introP1')}</p>

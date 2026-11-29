@@ -128,7 +128,7 @@ export const HijaiyahCard: React.FC<HijaiyahCardProps> = ({
                     
                     {showTooltip && (
                         <div 
-                            className="absolute top-full right-0 mt-2 w-48 sm:w-56 bg-slate-900 text-white text-[10px] sm:text-xs p-3 rounded-xl shadow-2xl z-30 animate-in fade-in zoom-in duration-200 origin-top-right border border-slate-700"
+                            className="absolute top-full right-0 mt-2 w-44 sm:w-56 max-w-[65vw] bg-slate-900 text-white text-[10px] sm:text-xs p-3 rounded-xl shadow-2xl z-30 animate-in fade-in zoom-in duration-200 origin-top-right border border-slate-700"
                             onClick={(e) => e.stopPropagation()}
                         >
                             <p className="font-bold mb-1 text-emerald-light border-b border-slate-700 pb-1 flex items-center gap-1 uppercase tracking-tighter">

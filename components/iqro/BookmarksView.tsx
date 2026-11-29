@@ -82,18 +82,18 @@ const BookmarksView: React.FC<BookmarksViewProps> = ({ onNavigate }) => {
                     </h3>
                     <div className="space-y-2">
                         {(items as IqroBookmark[]).map(item => (
-                            <div key={item.id} className="bg-gray-50 dark:bg-dark-blue p-3 rounded-lg flex justify-between items-center group">
-                                <div onClick={() => onNavigate(item.level)} className="cursor-pointer flex-grow">
-                                    <p className="font-semibold flex items-center gap-2">
+                            <div key={item.id} className="bg-gray-50 dark:bg-dark-blue p-3 rounded-lg flex justify-between items-center gap-2 group min-w-0">
+                                <div onClick={() => onNavigate(item.level)} className="cursor-pointer flex-grow min-w-0">
+                                    <p className="font-semibold flex flex-wrap items-center gap-2 min-w-0">
                                         <span className="font-arabic text-2xl">{item.char}</span>
-                                        <span>{item.latin}</span>
+                                        <span className="break-words">{item.latin}</span>
                                     </p>
-                                    <p className="text-xs text-gray-500 dark:text-gray-400">{t(item.sectionTitle as TranslationKeys) || item.sectionTitle}</p>
+                                    <p className="text-xs text-gray-500 dark:text-gray-400 break-words">{t(item.sectionTitle as TranslationKeys) || item.sectionTitle}</p>
                                 </div>
-                                <div className="flex items-center gap-2">
+                                <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                                     <button
                                         onClick={() => handlePlayAudio(item.char, item.latin, item.id)}
-                                        className={`p-2 rounded-full transition-all min-h-[44px] min-w-[44px] ${
+                                        className={`p-2 rounded-full transition-all min-h-[44px] min-w-[44px] flex items-center justify-center ${
                                             playingAudio === item.id ? 'bg-emerald-600 text-white animate-pulse' : 'bg-gray-200 dark:bg-gray-700 text-gray-500'
                                         }`}
                                         aria-label={`${t('soundCharLabel')} ${item.char} (${item.latin})`}
@@ -102,7 +102,7 @@ const BookmarksView: React.FC<BookmarksViewProps> = ({ onNavigate }) => {
                                     </button>
                                     <button 
                                         onClick={() => toggleBookmark(item)} 
-                                        className="p-2 text-gray-400 group-hover:text-red-500 transition-colors rounded-full"
+                                        className="p-2 text-gray-400 group-hover:text-red-500 transition-colors rounded-full min-h-[44px] min-w-[44px] flex items-center justify-center"
                                         aria-label={t('Hapus bookmark untuk' as TranslationKeys) + ` ${item.latin}`}
                                     >
                                         <BookmarkMinus size={18} />
