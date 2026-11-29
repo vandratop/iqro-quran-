@@ -1,7 +1,7 @@
 import React, { useMemo, useState, useRef, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { BookHeart, Play, Pause, ArrowRight, Loader2 } from 'lucide-react';
-import { DOA_LIST } from '../../constants';
+import { getDailyDua } from '../../utils/dailyDua';
 import { formatHonorifics } from '../../utils/honorifics';
 import { generateSpeech, AudioPlaybackControls } from '../../services/geminiService';
 import { useTranslation, TranslationKeys } from '../../contexts/LanguageContext';
@@ -12,13 +12,7 @@ const DailyDuaWidget: React.FC = () => {
   const [isLoadingAudio, setIsLoadingAudio] = useState(false);
   const playbackRef = useRef<AudioPlaybackControls | null>(null);
 
-  const dailyDua = useMemo(() => {
-    const now = new Date();
-    const startOfYear = new Date(now.getFullYear(), 0, 0);
-    const dayOfYear = Math.floor((now.getTime() - startOfYear.getTime()) / (1000 * 60 * 60 * 24));
-    const index = (dayOfYear + now.getFullYear()) % DOA_LIST.length;
-    return DOA_LIST[index] || DOA_LIST[0];
-  }, []);
+  const dailyDua = useMemo(() => getDailyDua(), []);
 
   useEffect(() => {
     return () => {
@@ -57,8 +51,9 @@ const DailyDuaWidget: React.FC = () => {
 
   return (
     <section
+      id="daily-dua-widget"
       aria-label={t('dailyDuaTitle' as TranslationKeys)}
-      className="bg-white dark:bg-dark-blue-card p-6 rounded-2xl shadow-md border border-gray-100 dark:border-gray-700 space-y-4"
+      className="bg-white dark:bg-dark-blue-card p-4 sm:p-6 rounded-2xl shadow-md border border-gray-100 dark:border-gray-700 space-y-4 scroll-mt-24 min-w-0 overflow-hidden"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -109,7 +104,7 @@ const DailyDuaWidget: React.FC = () => {
         </div>
 
         <p
-          className="font-arabic text-2xl sm:text-3xl text-right text-slate-900 dark:text-white leading-loose py-2"
+          className="font-arabic text-xl sm:text-2xl md:text-3xl text-right text-slate-900 dark:text-white leading-loose py-2 break-words"
           dir="rtl"
         >
           {dailyDua.arabic}

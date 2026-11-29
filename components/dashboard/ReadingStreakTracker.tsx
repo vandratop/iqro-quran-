@@ -116,7 +116,7 @@ const ReadingStreakTracker: React.FC = () => {
   return (
     <section
       aria-label={t('readingStreakTitle' as TranslationKeys)}
-      className="bg-white dark:bg-dark-blue-card p-6 rounded-2xl shadow-md border border-gray-100 dark:border-gray-700 space-y-5"
+      className="bg-white dark:bg-dark-blue-card p-4 sm:p-6 rounded-2xl shadow-md border border-gray-100 dark:border-gray-700 space-y-5 min-w-0 overflow-hidden"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -155,41 +155,41 @@ const ReadingStreakTracker: React.FC = () => {
       </div>
 
       {/* Streak KPI Stats */}
-      <div className="grid grid-cols-3 gap-3">
-        <div className="bg-gray-50 dark:bg-slate-800/70 rounded-xl p-3.5 border border-gray-100 dark:border-gray-700">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-gray-500 dark:text-gray-400">
-            <Flame size={14} className="text-amber-500" />
-            <span>{t('currentStreakLabel' as TranslationKeys)}</span>
+      <div className="grid grid-cols-3 gap-2 sm:gap-3 min-w-0">
+        <div className="bg-gray-50 dark:bg-slate-800/70 rounded-xl p-2.5 sm:p-3.5 border border-gray-100 dark:border-gray-700 min-w-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-semibold text-gray-500 dark:text-gray-400">
+            <Flame size={14} className="text-amber-500 shrink-0" />
+            <span className="truncate">{t('currentStreakLabel' as TranslationKeys)}</span>
           </div>
-          <p className="text-xl font-black text-emerald-dark dark:text-white mt-1">
+          <p className="text-base sm:text-xl font-black text-emerald-dark dark:text-white mt-1 tabular-nums">
             {currentStreak}{' '}
-            <span className="text-xs font-semibold text-gray-500 dark:text-gray-400">
+            <span className="text-[10px] sm:text-xs font-semibold text-gray-500 dark:text-gray-400">
               {t('daysSuffix' as TranslationKeys)}
             </span>
           </p>
         </div>
 
-        <div className="bg-gray-50 dark:bg-slate-800/70 rounded-xl p-3.5 border border-gray-100 dark:border-gray-700">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-gray-500 dark:text-gray-400">
-            <Trophy size={14} className="text-gold-dark" />
-            <span>{t('longestStreakLabel' as TranslationKeys)}</span>
+        <div className="bg-gray-50 dark:bg-slate-800/70 rounded-xl p-2.5 sm:p-3.5 border border-gray-100 dark:border-gray-700 min-w-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-semibold text-gray-500 dark:text-gray-400">
+            <Trophy size={14} className="text-gold-dark shrink-0" />
+            <span className="truncate">{t('longestStreakLabel' as TranslationKeys)}</span>
           </div>
-          <p className="text-xl font-black text-emerald-dark dark:text-white mt-1">
+          <p className="text-base sm:text-xl font-black text-emerald-dark dark:text-white mt-1 tabular-nums">
             {longestStreak}{' '}
-            <span className="text-xs font-semibold text-gray-500 dark:text-gray-400">
+            <span className="text-[10px] sm:text-xs font-semibold text-gray-500 dark:text-gray-400">
               {t('daysSuffix' as TranslationKeys)}
             </span>
           </p>
         </div>
 
-        <div className="bg-gray-50 dark:bg-slate-800/70 rounded-xl p-3.5 border border-gray-100 dark:border-gray-700">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-gray-500 dark:text-gray-400">
-            <Calendar size={14} className="text-emerald-600 dark:text-emerald-400" />
-            <span>{t('activeDaysLabel' as TranslationKeys)}</span>
+        <div className="bg-gray-50 dark:bg-slate-800/70 rounded-xl p-2.5 sm:p-3.5 border border-gray-100 dark:border-gray-700 min-w-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-semibold text-gray-500 dark:text-gray-400">
+            <Calendar size={14} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <span className="truncate">{t('activeDaysLabel' as TranslationKeys)}</span>
           </div>
-          <p className="text-xl font-black text-emerald-dark dark:text-white mt-1">
+          <p className="text-base sm:text-xl font-black text-emerald-dark dark:text-white mt-1 tabular-nums">
             {totalActiveDays}{' '}
-            <span className="text-xs font-semibold text-gray-500 dark:text-gray-400">
+            <span className="text-[10px] sm:text-xs font-semibold text-gray-500 dark:text-gray-400">
               {t('daysSuffix' as TranslationKeys)}
             </span>
           </p>
@@ -197,32 +197,32 @@ const ReadingStreakTracker: React.FC = () => {
       </div>
 
       {/* Calendar Heat Map */}
-      <div className="bg-gray-50/70 dark:bg-slate-800/40 rounded-xl p-4 border border-gray-100 dark:border-gray-700 overflow-x-auto">
-        <div className="min-w-[440px]">
+      <div className="bg-gray-50/70 dark:bg-slate-800/40 rounded-xl p-3 sm:p-4 border border-gray-100 dark:border-gray-700 w-full min-w-0">
+        <div className="w-full min-w-0">
           {/* Month labels */}
-          <div className="flex items-center mb-1.5 pl-9">
-            <div className="grid grid-cols-12 gap-1.5 flex-1 text-[10px] font-bold text-gray-500 dark:text-gray-400">
+          <div className="flex items-center mb-1.5 pl-7 sm:pl-9">
+            <div className="grid grid-cols-12 gap-1 sm:gap-1.5 flex-1 min-w-0 text-[9px] sm:text-[10px] font-bold text-gray-500 dark:text-gray-400">
               {Array.from({ length: WEEKS_TO_SHOW }).map((_, wIdx) => {
                 const header = monthHeaders.find((h) => h.weekIndex === wIdx);
-                return <div key={wIdx}>{header ? header.label : ''}</div>;
+                return <div key={wIdx} className="truncate">{header ? header.label : ''}</div>;
               })}
             </div>
           </div>
 
-          <div className="flex gap-2">
+          <div className="flex gap-1.5 sm:gap-2 min-w-0">
             {/* Day labels */}
-            <div className="grid grid-rows-7 gap-1.5 text-[10px] font-semibold text-gray-400 dark:text-gray-500 pr-1">
+            <div className="grid grid-rows-7 gap-1 sm:gap-1.5 text-[9px] sm:text-[10px] font-semibold text-gray-400 dark:text-gray-500 w-6 sm:w-7 shrink-0">
               {dayLabels.map((label, idx) => (
-                <div key={idx} className="h-5 flex items-center">
+                <div key={idx} className="h-3.5 sm:h-4 md:h-5 flex items-center truncate">
                   {idx % 2 === 0 ? label : ''}
                 </div>
               ))}
             </div>
 
             {/* 12-week x 7-day grid */}
-            <div className="grid grid-cols-12 gap-1.5 flex-1">
+            <div className="grid grid-cols-12 gap-1 sm:gap-1.5 flex-1 min-w-0">
               {weeks.map((week, wIdx) => (
-                <div key={wIdx} className="grid grid-rows-7 gap-1.5">
+                <div key={wIdx} className="grid grid-rows-7 gap-1 sm:gap-1.5 min-w-0">
                   {week.map((cell) => (
                     <div
                       key={cell.dateKey}
@@ -236,7 +236,7 @@ const ReadingStreakTracker: React.FC = () => {
                           ? undefined
                           : `${cell.dateKey}: ${cell.count} ${t('heatmapActivities' as TranslationKeys)}`
                       }
-                      className={`h-5 w-full rounded-[4px] border transition-transform ${
+                      className={`h-3.5 sm:h-4 md:h-5 w-full rounded-[3px] sm:rounded-[4px] border transition-transform ${
                         !cell.isFuture ? 'hover:scale-110' : ''
                       } ${getIntensityClass(cell.count, cell.isFuture)} ${
                         cell.isToday ? 'ring-2 ring-gold-dark ring-offset-1 dark:ring-offset-slate-900' : ''
@@ -251,10 +251,10 @@ const ReadingStreakTracker: React.FC = () => {
           {/* Legend */}
           <div className="flex items-center justify-end gap-1.5 mt-3 text-[11px] text-gray-500 dark:text-gray-400">
             <span>{t('heatmapLess' as TranslationKeys)}</span>
-            <span className="w-3.5 h-3.5 rounded-[3px] border bg-gray-100 dark:bg-slate-800 border-gray-200 dark:border-slate-700" />
-            <span className="w-3.5 h-3.5 rounded-[3px] border bg-emerald-200 dark:bg-emerald-900/70 border-emerald-300 dark:border-emerald-700" />
-            <span className="w-3.5 h-3.5 rounded-[3px] border bg-emerald-500 dark:bg-emerald-600 border-emerald-600 dark:border-emerald-500" />
-            <span className="w-3.5 h-3.5 rounded-[3px] border bg-emerald-dark dark:bg-emerald-400 border-emerald-dark dark:border-emerald-300" />
+            <span className="w-3 h-3 sm:w-3.5 sm:h-3.5 rounded-[3px] border bg-gray-100 dark:bg-slate-800 border-gray-200 dark:border-slate-700" />
+            <span className="w-3 h-3 sm:w-3.5 sm:h-3.5 rounded-[3px] border bg-emerald-200 dark:bg-emerald-900/70 border-emerald-300 dark:border-emerald-700" />
+            <span className="w-3 h-3 sm:w-3.5 sm:h-3.5 rounded-[3px] border bg-emerald-500 dark:bg-emerald-600 border-emerald-600 dark:border-emerald-500" />
+            <span className="w-3 h-3 sm:w-3.5 sm:h-3.5 rounded-[3px] border bg-emerald-dark dark:bg-emerald-400 border-emerald-dark dark:border-emerald-300" />
             <span>{t('heatmapMore' as TranslationKeys)}</span>
           </div>
         </div>

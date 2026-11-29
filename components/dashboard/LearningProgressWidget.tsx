@@ -276,7 +276,7 @@ const LearningProgressWidget: React.FC = () => {
   return (
     <section
       aria-label={t('learningProgress' as TranslationKeys)}
-      className="bg-white dark:bg-dark-blue-card p-6 rounded-2xl shadow-md border border-gray-100 dark:border-gray-700 space-y-6"
+      className="bg-white dark:bg-dark-blue-card p-4 sm:p-6 rounded-2xl shadow-md border border-gray-100 dark:border-gray-700 space-y-5 sm:space-y-6 min-w-0 overflow-hidden"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -362,9 +362,9 @@ const LearningProgressWidget: React.FC = () => {
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6 items-stretch min-w-0">
         {/* Iqro Levels Completion Bar Chart */}
-        <div className="lg:col-span-2 bg-gray-50/80 dark:bg-slate-800/60 rounded-xl p-4 border border-gray-100 dark:border-gray-700 flex flex-col justify-between">
+        <div className="lg:col-span-2 bg-gray-50/80 dark:bg-slate-800/60 rounded-xl p-3.5 sm:p-4 border border-gray-100 dark:border-gray-700 flex flex-col justify-between min-w-0">
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-sm font-bold text-gray-800 dark:text-gray-200 flex items-center gap-2">
               <GraduationCap size={18} className="text-emerald-dark dark:text-emerald-light" />
@@ -432,7 +432,7 @@ const LearningProgressWidget: React.FC = () => {
         </div>
 
         {/* Surahs Read Donut Chart */}
-        <div className="bg-gray-50/80 dark:bg-slate-800/60 rounded-xl p-4 border border-gray-100 dark:border-gray-700 flex flex-col justify-between">
+        <div className="bg-gray-50/80 dark:bg-slate-800/60 rounded-xl p-3.5 sm:p-4 border border-gray-100 dark:border-gray-700 flex flex-col justify-between min-w-0">
           <div className="flex items-center justify-between mb-2">
             <h3 className="text-sm font-bold text-gray-800 dark:text-gray-200 flex items-center gap-2">
               <BookOpenCheck size={18} className="text-gold-dark dark:text-gold-light" />

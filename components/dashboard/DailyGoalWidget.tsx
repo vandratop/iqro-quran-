@@ -53,7 +53,7 @@ const DailyGoalWidget: React.FC = () => {
   return (
     <section
       aria-label={t('dailyGoalTitle' as TranslationKeys)}
-      className="bg-white dark:bg-dark-blue-card p-6 rounded-2xl shadow-md border border-gray-100 dark:border-gray-700 space-y-4"
+      className="bg-white dark:bg-dark-blue-card p-4 sm:p-6 rounded-2xl shadow-md border border-gray-100 dark:border-gray-700 space-y-4 min-w-0 overflow-hidden"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">

@@ -136,14 +136,14 @@ const DailyQuranQuiz: React.FC = () => {
   return (
     <section
       aria-label={t('dailyQuranQuiz' as TranslationKeys)}
-      className="bg-white dark:bg-dark-blue-card rounded-2xl shadow-md border border-gray-100 dark:border-gray-700 overflow-hidden"
+      className="bg-white dark:bg-dark-blue-card rounded-2xl shadow-md border border-gray-100 dark:border-gray-700 overflow-hidden min-w-0"
     >
-      <div className="px-6 py-4 bg-gradient-to-r from-emerald-dark/10 via-transparent to-gold-dark/10 dark:from-emerald-dark/30 dark:to-slate-800 border-b border-gray-100 dark:border-gray-700 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+      <div className="px-4 sm:px-6 py-4 bg-gradient-to-r from-emerald-dark/10 via-transparent to-gold-dark/10 dark:from-emerald-dark/30 dark:to-slate-800 border-b border-gray-100 dark:border-gray-700 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           <div className="w-10 h-10 rounded-xl bg-emerald-dark/10 dark:bg-emerald-light/15 text-emerald-dark dark:text-emerald-light flex items-center justify-center shrink-0">
             <HelpCircle size={22} />
           </div>
-          <div>
+          <div className="min-w-0">
             <h2 className="text-lg font-bold text-emerald-dark dark:text-white leading-tight">
               {t('dailyQuranQuiz' as TranslationKeys)}
             </h2>
@@ -161,7 +161,7 @@ const DailyQuranQuiz: React.FC = () => {
         </div>
       </div>
 
-      <div className="p-6">
+      <div className="p-4 sm:p-6">
         {showCompletedCard ? (
           <div className="text-center py-4 space-y-4">
             <div className="w-16 h-16 mx-auto rounded-2xl bg-emerald-dark/10 dark:bg-emerald-light/15 text-emerald-dark dark:text-emerald-light flex items-center justify-center">

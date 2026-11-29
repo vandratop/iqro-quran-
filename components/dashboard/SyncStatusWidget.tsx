@@ -110,7 +110,7 @@ const SyncStatusWidget: React.FC = () => {
   return (
     <section
       aria-label={t('syncStatusTitle' as TranslationKeys)}
-      className="bg-white dark:bg-dark-blue-card p-5 sm:p-6 rounded-2xl shadow-md border border-gray-100 dark:border-gray-700 space-y-4"
+      className="bg-white dark:bg-dark-blue-card p-4 sm:p-6 rounded-2xl shadow-md border border-gray-100 dark:border-gray-700 space-y-4 min-w-0 overflow-hidden"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -166,8 +166,8 @@ const SyncStatusWidget: React.FC = () => {
         </button>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-        <div className="bg-gray-50 dark:bg-slate-800/70 rounded-xl p-3 border border-gray-100 dark:border-gray-700">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 min-w-0">
+        <div className="bg-gray-50 dark:bg-slate-800/70 rounded-xl p-3 border border-gray-100 dark:border-gray-700 min-w-0">
           <div className="flex items-center gap-1.5 text-[11px] font-semibold text-gray-500 dark:text-gray-400">
             <Clock size={13} className="text-emerald-600 dark:text-emerald-400" />
             <span>{t('lastSyncedLabel' as TranslationKeys)}</span>
