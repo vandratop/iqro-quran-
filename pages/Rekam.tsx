@@ -6,6 +6,7 @@ import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
 import { analyzeRecitation, RecitationAnalysisResponse } from '../services/vocalStudioService';
 import { useApiHealth } from '../contexts/ApiHealthContext';
 import AudioTranscribePanel from '../components/AudioTranscribePanel';
+import AudioWaveform from '../components/AudioWaveform';
 import { triggerHaptic } from '../utils/haptics';
 
 const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for consistency with pages
@@ -39,10 +40,9 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
   const [isLocalRecordingFallback, setIsLocalRecordingFallback] = useState(false);
   const [analysisResult, setAnalysisResult] = useState<RecitationAnalysisResponse | null>(null);
 
-  // Canvas for Audio Visualizer
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const audioAnalyserRef = useRef<AnalyserNode | null>(null);
-  const animationFrameIdRef = useRef<number | null>(null);
+  // Audio waveform & playback state
+  const [activeMicStream, setActiveMicStream] = useState<MediaStream | null>(null);
+  const [localAudioEl, setLocalAudioEl] = useState<HTMLAudioElement | null>(null);
 
   const startHapticFeedback = (pattern: VibratePattern) => {
     triggerHaptic(pattern);
@@ -51,11 +51,10 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
   // Initialize AudioContext and cleanup on unmount
   useEffect(() => {
     outputAudioContextRef.current = new (window.AudioContext || (window as any).webkitAudioContext)({ sampleRate: 24000 });
-    localAudioPlayerRef.current = new Audio();
     
     return () => {
       stopAllAudioPlayback();
-      stopVisualizer();
+      setActiveMicStream(null);
 
       if (scriptProcessorRef.current) {
         scriptProcessorRef.current.disconnect();
@@ -105,7 +104,7 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
 
   const resetStateForNewSession = useCallback(() => {
     stopAllAudioPlayback();
-    stopVisualizer();
+    setActiveMicStream(null);
 
     setIsRecording(false);
     setIsProcessing(false);
@@ -139,77 +138,6 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
     audioContextRef.current = null;
   }, [stopAllAudioPlayback]);
 
-
-  // --- Audio Visualizer Logic ---
-  const setupVisualizer = (audioStream: MediaStream) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-
-    const audioCtx = audioContextRef.current || new (window.AudioContext || (window as any).webkitAudioContext)({ sampleRate: 16000 });
-    audioContextRef.current = audioCtx;
-
-    const source = audioCtx.createMediaStreamSource(audioStream);
-    const analyser = audioCtx.createAnalyser();
-    analyser.fftSize = 256;
-    audioAnalyserRef.current = analyser;
-
-    source.connect(analyser);
-    audioCtx.resume().catch(e => console.error("AudioContext resume failed:", e));
-
-    const bufferLength = analyser.frequencyBinCount;
-    const dataArray = new Uint8Array(bufferLength);
-
-    const draw = () => {
-      animationFrameIdRef.current = requestAnimationFrame(draw);
-
-      analyser.getByteFrequencyData(dataArray);
-
-      const canvasCtx = canvas.getContext('2d');
-      if (!canvasCtx) return;
-
-      canvasCtx.clearRect(0, 0, canvas.width, canvas.height);
-      
-      const barWidth = (canvas.width / bufferLength) * 2.5;
-      let barHeight;
-      let x = 0;
-
-      for(let i = 0; i < bufferLength; i++) {
-        barHeight = dataArray[i] / 2;
-
-        const gradient = canvasCtx.createLinearGradient(0, canvas.height, 0, 0);
-        gradient.addColorStop(0, 'rgba(16, 185, 129, 0.2)');
-        gradient.addColorStop(1, 'rgba(16, 185, 129, 1)');
-        
-        canvasCtx.fillStyle = gradient;
-        canvasCtx.fillRect(x, canvas.height - barHeight, barWidth, barHeight);
-
-        x += barWidth + 1;
-      }
-    };
-
-    draw();
-  };
-
-  const stopVisualizer = () => {
-    if (animationFrameIdRef.current) {
-      cancelAnimationFrame(animationFrameIdRef.current);
-      animationFrameIdRef.current = null;
-    }
-    const canvas = canvasRef.current;
-    if (canvas) {
-      const canvasCtx = canvas.getContext('2d');
-      canvasCtx?.clearRect(0, 0, canvas.width, canvas.height);
-    }
-    if (audioAnalyserRef.current) {
-      audioAnalyserRef.current.disconnect();
-      audioAnalyserRef.current = null;
-    }
-    if (audioContextRef.current) {
-        audioContextRef.current.close().catch(e => console.error("AudioContext close failed:", e));
-        audioContextRef.current = null;
-    }
-  };
-
   // --- Server-Bridged Gemini Live API Logic ---
   const startLiveSession = async () => {
     if (!isVocalStudioApiHealthy) {
@@ -227,10 +155,10 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
 
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
+      setActiveMicStream(stream);
 
       const audioContext = new (window.AudioContext || (window as any).webkitAudioContext)({ sampleRate: 16000 });
       audioContextRef.current = audioContext;
-      setupVisualizer(stream);
 
       if (outputAudioContextRef.current && outputAudioContextRef.current.state === 'suspended') {
         await outputAudioContextRef.current.resume().catch(() => {});
@@ -358,7 +286,7 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
         setIsProcessing(false);
         setFeedback(t('recordingAnalysisComplete' as TranslationKeys));
         setUserTranscription('');
-        stopVisualizer();
+        setActiveMicStream(null);
         startHapticFeedback([100, 30, 100]);
       };
 
@@ -367,7 +295,7 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
       setIsRecording(false);
       setIsProcessing(false);
       setFeedback(t('failedToAccessMic' as TranslationKeys));
-      stopVisualizer();
+      setActiveMicStream(null);
       startHapticFeedback([100, 30, 100]);
       setVocalStudioApiHealthy(false);
       startLocalRecordingFallback();
@@ -402,7 +330,7 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
     }
     setIsRecording(false);
     setIsProcessing(false);
-    stopVisualizer();
+    setActiveMicStream(null);
     startHapticFeedback([100, 30, 100]);
   };
 
@@ -417,7 +345,7 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
-      setupVisualizer(stream); // Start visualizer
+      setActiveMicStream(stream);
 
       mediaRecorderRef.current = new MediaRecorder(stream, { mimeType: 'audio/webm' });
       audioChunksRef.current = [];
@@ -433,7 +361,8 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
         audioChunksRef.current = [];
         setFeedback(t('recordingCompleteLocal' as TranslationKeys));
         setIsRecording(false);
-        stopVisualizer(); // Stop visualizer
+        setActiveMicStream(null);
+        stream.getTracks().forEach(t => t.stop());
         startHapticFeedback([100, 30, 100]); // Haptic feedback on stop
 
         setIsProcessing(true);
@@ -482,7 +411,7 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
       setFeedback(t('failedToAccessMic' as TranslationKeys));
       setIsRecording(false);
       setIsLocalRecordingFallback(false);
-      stopVisualizer(); // Stop visualizer on mic access error
+      setActiveMicStream(null);
       startHapticFeedback([100, 30, 100]); // Haptic feedback on error
     }
   };
@@ -491,6 +420,7 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
       mediaRecorderRef.current.stop();
       setIsRecording(false);
+      setActiveMicStream(null);
     }
   };
 
@@ -560,32 +490,32 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
       setIsPlayingModelAudio(true);
     } catch (e) {
       console.error("Error playing model audio:", e);
-      alert(t('failedToPlayAIAudio' as TranslationKeys));
+      setFeedback(t('failedToPlayAIAudio' as TranslationKeys));
       setIsPlayingModelAudio(false);
     }
   };
 
 
   return (
-    <div className="max-w-4xl mx-auto space-y-8 animate-in fade-in duration-500 pb-12">
-      <div className="text-center">
-        <h1 className="text-3xl font-black mb-2">{t('recordingStudio' as TranslationKeys)}</h1>
-        <p className="text-slate-500">{t('recordInstructionAI' as TranslationKeys)}</p>
+    <div className="w-full max-w-4xl mx-auto space-y-6 sm:space-y-8 animate-in fade-in duration-500 pb-12 min-w-0">
+      <div className="text-center px-1">
+        <h1 className="text-2xl sm:text-3xl font-black mb-2 break-words">{t('recordingStudio' as TranslationKeys)}</h1>
+        <p className="text-sm sm:text-base text-slate-500">{t('recordInstructionAI' as TranslationKeys)}</p>
       </div>
 
       {/* Mode Switcher: Live AI Feedback vs Microphone Audio Transcription */}
-      <div className="flex justify-center">
-        <div className="inline-flex p-1.5 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 gap-1">
+      <div className="flex justify-center min-w-0">
+        <div className="inline-flex flex-wrap justify-center max-w-full p-1.5 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 gap-1">
           <button
             type="button"
             onClick={() => setStudioMode('live')}
-            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold transition min-h-[44px] ${
+            className={`inline-flex items-center gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm font-bold transition min-h-[44px] ${
               studioMode === 'live'
                 ? 'bg-emerald-dark text-white shadow-sm'
                 : 'text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-700'
             }`}
           >
-            <Mic size={16} />
+            <Mic size={16} className="shrink-0" />
             <span>{t('liveFeedbackTabTitle' as TranslationKeys)}</span>
           </button>
           <button
@@ -594,13 +524,13 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
               if (isRecording) stopLiveSession();
               setStudioMode('transcribe');
             }}
-            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold transition min-h-[44px] ${
+            className={`inline-flex items-center gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm font-bold transition min-h-[44px] ${
               studioMode === 'transcribe'
                 ? 'bg-emerald-dark text-white shadow-sm'
                 : 'text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-700'
             }`}
           >
-            <FileText size={16} />
+            <FileText size={16} className="shrink-0" />
             <span>{t('transcribeTabTitle' as TranslationKeys)}</span>
           </button>
         </div>
@@ -610,47 +540,54 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
         <AudioTranscribePanel />
       ) : (
         <>
-      <div className="bg-white dark:bg-slate-800 rounded-3xl p-10 shadow-xl border border-slate-100 dark:border-slate-700 text-center">
-        <div className={`w-32 h-32 mx-auto rounded-full flex items-center justify-center mb-8 transition-all duration-500 ${isRecording ? 'bg-red-500 animate-pulse shadow-lg shadow-red-500/50' : 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600'}`}>
-           {isProcessing ? <Loader2 size={48} className="animate-spin text-emerald-600" /> : <Mic size={48} className={isRecording ? 'text-white' : ''} />}
+      <div className="bg-white dark:bg-slate-800 rounded-2xl sm:rounded-3xl p-5 sm:p-8 md:p-10 shadow-xl border border-slate-100 dark:border-slate-700 text-center min-w-0 overflow-hidden">
+        <div className={`w-24 h-24 sm:w-32 sm:h-32 mx-auto rounded-full flex items-center justify-center mb-6 sm:mb-8 transition-all duration-500 ${isRecording ? 'bg-red-500 animate-pulse shadow-lg shadow-red-500/50' : 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600'}`}>
+           {isProcessing ? <Loader2 className="w-10 h-10 sm:w-12 sm:h-12 animate-spin text-emerald-600" /> : <Mic className={`w-10 h-10 sm:w-12 sm:h-12 ${isRecording ? 'text-white' : ''}`} />}
         </div>
 
-        {/* Audio Visualizer Canvas */}
-        <canvas ref={canvasRef} width="300" height="80" className="mx-auto block mt-4 mb-6 rounded-lg bg-gray-50 dark:bg-gray-700"></canvas>
+        {/* Audio Waveform Visualizer */}
+        <AudioWaveform
+          mode="live"
+          stream={activeMicStream}
+          height={76}
+          label={t('waveformLiveMic' as TranslationKeys)}
+          idleLabel={t('waveformReadyHint' as TranslationKeys)}
+          className="max-w-lg mx-auto mt-4 mb-6 text-left"
+        />
 
-        <div className="space-y-4 mb-8">
-           <p className={`text-xl font-bold ${isRecording ? 'text-red-500' : 'text-slate-900 dark:text-white'}`}>
+        <div className="space-y-3 sm:space-y-4 mb-6 sm:mb-8">
+           <p className={`text-lg sm:text-xl font-bold ${isRecording ? 'text-red-500' : 'text-slate-900 dark:text-white'}`}>
              {isRecording ? t('listening' as TranslationKeys) : t('readyToRecord' as TranslationKeys)}
            </p>
-           <p className="text-slate-500 italic max-w-sm mx-auto">{feedback || t('pressToStartRecording' as TranslationKeys)}</p>
+           <p className="text-sm sm:text-base text-slate-500 italic max-w-sm mx-auto break-words">{feedback || t('pressToStartRecording' as TranslationKeys)}</p>
         </div>
 
         {!isLocalRecordingFallback ? (
           // FIX: Call startLiveSession without arguments
           <button 
             onClick={isRecording ? stopLiveSession : startLiveSession}
-            className={`px-10 py-4 rounded-2xl font-black text-lg transition-all transform hover:scale-105 active:scale-95 flex items-center gap-3 mx-auto shadow-lg min-h-[44px] ${isRecording ? 'bg-slate-900 text-white' : 'bg-emerald-600 text-white hover:bg-emerald-700'}`}
+            className={`px-6 sm:px-10 py-3.5 sm:py-4 rounded-2xl font-black text-base sm:text-lg max-w-full transition-all transform hover:scale-105 active:scale-95 flex items-center justify-center gap-3 mx-auto shadow-lg min-h-[44px] ${isRecording ? 'bg-slate-900 text-white' : 'bg-emerald-600 text-white hover:bg-emerald-700'}`}
             disabled={isProcessing}
             aria-label={isRecording ? t('stopRecording' as TranslationKeys) : t('startRecording' as TranslationKeys)}
           >
-            {isProcessing ? <Loader2 size={24} className="animate-spin" /> : (isRecording ? <><StopCircle size={24} fill="currentColor" /> {t('stopRecording' as TranslationKeys)}</> : <><Mic size={24} /> {t('startRecording' as TranslationKeys)}</>)}
+            {isProcessing ? <Loader2 size={24} className="animate-spin" /> : (isRecording ? <><StopCircle size={22} fill="currentColor" className="shrink-0" /> <span>{t('stopRecording' as TranslationKeys)}</span></> : <><Mic size={22} className="shrink-0" /> <span>{t('startRecording' as TranslationKeys)}</span></>)}
           </button>
         ) : ( // Fallback UI
           <button 
             onClick={isRecording ? stopLocalRecordingFallback : startLocalRecordingFallback}
-            className={`px-10 py-4 rounded-2xl font-black text-lg transition-all transform hover:scale-105 active:scale-95 flex items-center gap-3 mx-auto shadow-lg min-h-[44px] ${isRecording ? 'bg-slate-900 text-white' : 'bg-red-600 text-white hover:bg-red-700'}`}
+            className={`px-6 sm:px-10 py-3.5 sm:py-4 rounded-2xl font-black text-base sm:text-lg max-w-full transition-all transform hover:scale-105 active:scale-95 flex items-center justify-center gap-3 mx-auto shadow-lg min-h-[44px] ${isRecording ? 'bg-slate-900 text-white' : 'bg-red-600 text-white hover:bg-red-700'}`}
             aria-label={isRecording ? t('stopRecording' as TranslationKeys) : t('startRecordingLocal' as TranslationKeys)}
           >
-            {isProcessing ? <Loader2 size={24} className="animate-spin" /> : (isRecording ? <><StopCircle size={24} fill="currentColor" /> {t('stopRecording' as TranslationKeys)}</> : <><Mic size={24} /> {t('startRecordingLocal' as TranslationKeys)}</>)}
+            {isProcessing ? <Loader2 size={24} className="animate-spin" /> : (isRecording ? <><StopCircle size={22} fill="currentColor" className="shrink-0" /> <span>{t('stopRecording' as TranslationKeys)}</span></> : <><Mic size={22} className="shrink-0" /> <span>{t('startRecordingLocal' as TranslationKeys)}</span></>)}
           </button>
         )}
         {!isVocalStudioApiHealthy && !isLocalRecordingFallback && (
-            <div className="mt-4 p-3 bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 rounded-lg flex items-center gap-2 text-sm">
-                <AlertCircle size={20} />
-                <p>{t('aiConnectionUnhealthy' as TranslationKeys)}. {t('automaticallyUsingLocalRecorder' as TranslationKeys)}.</p>
+            <div className="mt-4 p-3 bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 rounded-lg flex flex-wrap items-center gap-2 text-xs sm:text-sm text-left">
+                <AlertCircle size={20} className="shrink-0" />
+                <p className="flex-1 min-w-0 break-words">{t('aiConnectionUnhealthy' as TranslationKeys)}. {t('automaticallyUsingLocalRecorder' as TranslationKeys)}.</p>
                 <button 
                     onClick={triggerApiHealthCheck} 
-                    className="ml-auto px-3 py-1 bg-red-200 dark:bg-red-800 rounded-md text-xs font-semibold hover:bg-red-300 dark:hover:bg-red-700"
+                    className="ml-auto px-3 py-1.5 bg-red-200 dark:bg-red-800 rounded-md text-xs font-semibold hover:bg-red-300 dark:hover:bg-red-700 min-h-[36px] shrink-0"
                     aria-label={t('retryApiConnection' as TranslationKeys)}
                 >
                     {t('retryApiConnection' as TranslationKeys)}
@@ -659,18 +596,21 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
         )}
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className="bg-white dark:bg-slate-800 rounded-2xl p-6 shadow-sm border border-slate-100 dark:border-slate-700">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 min-w-0">
+        <div className="bg-white dark:bg-slate-800 rounded-2xl p-4 sm:p-6 shadow-sm border border-slate-100 dark:border-slate-700 min-w-0 overflow-hidden">
            <h3 className="font-bold mb-4 flex items-center gap-2">
-              <MessageSquareText size={20} className="text-blue-500" />
-              {isLocalRecordingFallback ? t('localRecording' as TranslationKeys) : t('yourTranscription' as TranslationKeys)}
+              <MessageSquareText size={20} className="text-blue-500 shrink-0" />
+              <span className="min-w-0 break-words">{isLocalRecordingFallback ? t('localRecording' as TranslationKeys) : t('yourTranscription' as TranslationKeys)}</span>
            </h3>
-           <div className="space-y-3">
+           <div className="space-y-3 min-w-0">
               {isLocalRecordingFallback ? (
                 localAudioURL ? (
                     <>
                         <audio 
-                            ref={localAudioPlayerRef} 
+                            ref={(el) => {
+                              localAudioPlayerRef.current = el;
+                              setLocalAudioEl(el);
+                            }} 
                             src={localAudioURL} 
                             controls={false}
                             onPlay={() => setIsPlayingLocalAudio(true)}
@@ -678,7 +618,17 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
                             onEnded={() => setIsPlayingLocalAudio(false)}
                             className="hidden"
                         />
-                         <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed pt-2">
+                        {localAudioBlob && (
+                          <AudioWaveform
+                            mode="blob"
+                            audioBlob={localAudioBlob}
+                            mediaElement={localAudioEl}
+                            height={60}
+                            label={t('waveformPlayback' as TranslationKeys)}
+                            hint={t('waveformClickToSeek' as TranslationKeys)}
+                          />
+                        )}
+                         <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed pt-2 break-words">
                             {analysisResult?.feedback || t('noTranscriptionYet' as TranslationKeys)}
                          </p>
                     </>
@@ -686,7 +636,7 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
                     <p className="text-center py-8 text-slate-400 text-sm">{t('noLocalRecording' as TranslationKeys)}</p>
                 )
               ) : userTranscription ? (
-                <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">{userTranscription}</p>
+                <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed break-words">{userTranscription}</p>
               ) : (
                 <p className="text-center py-8 text-slate-400 text-sm">{t('noTranscriptionYet' as TranslationKeys)}</p>
               )}
@@ -694,21 +644,21 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
                 <div className="flex justify-center gap-4 pt-4">
                   <button 
                     onClick={handleTogglePlayLocalAudio} 
-                    className={`p-3 rounded-full transition-all min-h-[44px] min-w-[44px] ${isPlayingLocalAudio ? 'bg-emerald-600 text-white' : 'bg-gray-200 dark:bg-gray-600'}`}
+                    className={`p-3 rounded-full transition-all min-h-[44px] min-w-[44px] flex items-center justify-center ${isPlayingLocalAudio ? 'bg-emerald-600 text-white' : 'bg-gray-200 dark:bg-gray-600'}`}
                     aria-label={isPlayingLocalAudio ? t('pauseLocalRecording' as TranslationKeys) : t('playLocalRecording' as TranslationKeys)}
                   >
                     {isPlayingLocalAudio ? <Pause size={20} /> : <Play size={20} />}
                   </button>
                   <button 
                     onClick={handleDownloadLocalRecording} 
-                    className="p-3 bg-emerald-dark rounded-full hover:bg-opacity-90 transition min-h-[44px] min-w-[44px]"
+                    className="p-3 bg-emerald-dark rounded-full hover:bg-opacity-90 transition min-h-[44px] min-w-[44px] flex items-center justify-center"
                     aria-label={t('downloadLocalRecording' as TranslationKeys)}
                   >
                       <Download className="h-6 w-6 text-white" />
                   </button>
                   <button 
                     onClick={handleResetLocalRecording} 
-                    className="p-3 bg-red-500/10 rounded-full hover:bg-red-500/20 transition min-h-[44px] min-w-[44px]"
+                    className="p-3 bg-red-500/10 rounded-full hover:bg-red-500/20 transition min-h-[44px] min-w-[44px] flex items-center justify-center"
                     aria-label={t('resetLocalRecording' as TranslationKeys)}
                   >
                       <Trash2 className="h-6 w-6 text-red-500" />
@@ -718,30 +668,30 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
            </div>
         </div>
 
-        <div className="bg-amber-500/10 dark:bg-amber-400/5 border border-amber-500/20 rounded-2xl p-6">
+        <div className="bg-amber-500/10 dark:bg-amber-400/5 border border-amber-500/20 rounded-2xl p-4 sm:p-6 min-w-0 overflow-hidden">
            <h3 className="font-bold mb-4 flex items-center gap-2 text-amber-700 dark:text-amber-400">
-              <AlertCircle size={20} />
-              {t('aiAnalysis' as TranslationKeys)}
+              <AlertCircle size={20} className="shrink-0" />
+              <span className="min-w-0 break-words">{t('aiAnalysis' as TranslationKeys)}</span>
            </h3>
            <div className="space-y-4">
               <div className="flex gap-3">
-                 <div className="w-2 h-2 rounded-full bg-emerald-500 mt-1.5 shadow-lg shadow-emerald-500/50"></div>
-                 <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">{t('aiAnalysisPoint1' as TranslationKeys)}</p>
+                 <div className="w-2 h-2 rounded-full bg-emerald-500 mt-1.5 shadow-lg shadow-emerald-500/50 shrink-0"></div>
+                 <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed break-words">{t('aiAnalysisPoint1' as TranslationKeys)}</p>
               </div>
               <div className="flex gap-3">
-                 <div className="w-2 h-2 rounded-full bg-amber-500 mt-1.5 shadow-lg shadow-amber-500/50"></div>
-                 <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">{t('aiAnalysisPoint2' as TranslationKeys)}</p>
+                 <div className="w-2 h-2 rounded-full bg-amber-500 mt-1.5 shadow-lg shadow-amber-500/50 shrink-0"></div>
+                 <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed break-words">{t('aiAnalysisPoint2' as TranslationKeys)}</p>
               </div>
               {analysisResult?.modelAudio && (
-                <div className="flex items-center gap-3 bg-slate-50 dark:bg-slate-700 p-3 rounded-lg mt-4">
+                <div className="flex items-center gap-3 bg-slate-50 dark:bg-slate-700 p-3 rounded-lg mt-4 min-w-0">
                     <button 
                         onClick={() => playModelAudio(analysisResult.modelAudio!)}
-                        className={`p-2 rounded-full transition-all min-h-[44px] min-w-[44px] ${isPlayingModelAudio ? 'bg-purple-600 text-white' : 'bg-gray-200 dark:bg-gray-600'}`}
+                        className={`p-2 rounded-full transition-all min-h-[44px] min-w-[44px] shrink-0 flex items-center justify-center ${isPlayingModelAudio ? 'bg-purple-600 text-white' : 'bg-gray-200 dark:bg-gray-600'}`}
                         aria-label={isPlayingModelAudio ? t('pauseModelAudio' as TranslationKeys) : t('playModelAudio' as TranslationKeys)}
                     >
                         {isPlayingModelAudio ? <Pause size={20} /> : <Play size={20} />}
                     </button>
-                    <p className="text-sm text-slate-700 dark:text-slate-300">{t('listenToCorrectPronunciation' as TranslationKeys)}</p>
+                    <p className="text-sm text-slate-700 dark:text-slate-300 min-w-0 break-words">{t('listenToCorrectPronunciation' as TranslationKeys)}</p>
                 </div>
               )}
            </div>
