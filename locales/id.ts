@@ -297,6 +297,9 @@ export const idStrings = {
   loginWithPi: "Masuk dengan Pi Network",
   piLoginSubtitle: "Gunakan akun Pi Network Anda atau lanjutkan sebagai tamu",
   authenticatingPi: "Menghubungkan ke Pi Network...",
+  piLoginSuccess: "Berhasil masuk dengan Pi Network! Selamat datang, @{{username}}.",
+  piRedirectingNotice: "Mengarahkan ke Pi Browser melalui Pi Sign-In untuk membuka IQRO Quran...",
+  piOpenInPiBrowserLink: "Buka di Pi Browser sekarang",
   or: "Atau",
   continueAsGuest: "Lanjutkan sebagai Tamu",
   mediaInfo: "Informasi & Media",
@@ -798,5 +801,13 @@ export const idStrings = {
   donationHistoryTitle: "Riwayat Donasi Pi Anda",
   donationHistoryEmpty: "Belum ada transaksi donasi Pi yang tercatat di perangkat ini.",
   donationTxIdLabel: "ID Transaksi",
+  piNoAccountPrefix: "Belum punya akun Pi Network, silahkan ",
+  piRegisterHereLink: "register disini",
+  piErrSdkUnavailable: "Pi SDK belum tersedia. Pastikan aplikasi dibuka di Pi Browser atau Pi Sandbox.",
+  piErrTokenMissing: "Token akses Pi Network tidak diterima dari Pi SDK.",
+  piErrServerVerifyFailed: "Gagal memverifikasi sesi Pi Network di server. Silakan coba lagi atau lanjutkan sebagai Tamu.",
+  piErrNetwork: "Gagal menghubungi layanan autentikasi Pi Network. Periksa koneksi Anda.",
+  piErrCancelled: "Login Pi Network dibatalkan.",
+  piErrGeneric: "Gagal masuk dengan akun Pi Network. Anda tetap dapat melanjutkan sebagai Tamu.",
 };
 
