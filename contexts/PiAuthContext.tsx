@@ -36,13 +36,50 @@ interface PiAuthContextValue {
 
 const AUTH_MODE_KEY = 'authMode';
 const DONATION_HISTORY_KEY = 'pi_donation_history';
+const PI_SESSION_TOKEN_KEY = 'iqro_pi_session_token';
+const PI_USER_CACHE_KEY = 'iqro_pi_session_user';
+
+function readSessionToken(): string | null {
+  try {
+    return sessionStorage.getItem(PI_SESSION_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function readCachedStaticUser(): VerifiedPiUser | null {
+  try {
+    const raw = sessionStorage.getItem(PI_USER_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed?.uid && parsed?.username) return parsed as VerifiedPiUser;
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function writePiSessionStorage(token: string | null, user: VerifiedPiUser | null): void {
+  try {
+    if (token && user) {
+      sessionStorage.setItem(PI_SESSION_TOKEN_KEY, token);
+      sessionStorage.setItem(PI_USER_CACHE_KEY, JSON.stringify(user));
+    } else {
+      sessionStorage.removeItem(PI_SESSION_TOKEN_KEY);
+      sessionStorage.removeItem(PI_USER_CACHE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
 
 const PiAuthContext = createContext<PiAuthContextValue | undefined>(undefined);
 
 export const PiAuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const initialToken = readSessionToken();
   const [piUser, setPiUser] = useState<VerifiedPiUser | null>(null);
-  const [sessionToken, setSessionToken] = useState<string | null>(null);
-  const tokenRef = useRef<string | null>(null);
+  const [sessionToken, setSessionToken] = useState<string | null>(initialToken);
+  const tokenRef = useRef<string | null>(initialToken);
   const [authMode, setAuthMode] = useState<AuthMode>(() => {
     const saved = localStorage.getItem(AUTH_MODE_KEY);
     if (saved === 'pi' || saved === 'guest') return saved;
@@ -82,8 +119,27 @@ export const PiAuthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setAuthMode('pi');
         localStorage.setItem(AUTH_MODE_KEY, 'pi');
         localStorage.setItem('isLoggedIn', 'true');
+        if (tokenRef.current) {
+          writePiSessionStorage(tokenRef.current, me.user);
+        }
+      } else if (!me.backendAvailable) {
+        // Static hosting fallback: restore verified App Studio session held in current tab sessionStorage
+        const staticUser = readCachedStaticUser();
+        if (tokenRef.current && staticUser) {
+          setPiUser(staticUser);
+          setAuthMode('pi');
+        } else if (localStorage.getItem(AUTH_MODE_KEY) === 'pi') {
+          setPiUser(null);
+        }
       } else if (localStorage.getItem(AUTH_MODE_KEY) === 'pi') {
+        // Express backend rejected the Pi session (expired/invalid): clear stale Pi session state
+        tokenRef.current = null;
+        setSessionToken(null);
         setPiUser(null);
+        setAuthMode(null);
+        writePiSessionStorage(null, null);
+        localStorage.removeItem(AUTH_MODE_KEY);
+        localStorage.removeItem('isLoggedIn');
       }
     })();
 
@@ -103,10 +159,12 @@ export const PiAuthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setAuthErrorKey(null);
     try {
       const result = await authenticateWithPiSdk(tokenRef.current);
-      tokenRef.current = result.token;
-      setSessionToken(result.token);
+      const activeToken = result.sessionToken || result.token;
+      tokenRef.current = activeToken;
+      setSessionToken(activeToken);
       setPiUser(result.user);
       setAuthMode('pi');
+      writePiSessionStorage(activeToken, result.user);
       localStorage.setItem(AUTH_MODE_KEY, 'pi');
       localStorage.setItem('isLoggedIn', 'true');
       return result.user;
@@ -131,6 +189,7 @@ export const PiAuthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setPiUser(null);
     setSessionToken(null);
     setAuthMode('guest');
+    writePiSessionStorage(null, null);
     localStorage.setItem(AUTH_MODE_KEY, 'guest');
     localStorage.setItem('isLoggedIn', 'true');
   }, []);
@@ -143,6 +202,7 @@ export const PiAuthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setAuthMode(null);
     setAuthError(null);
     setAuthErrorKey(null);
+    writePiSessionStorage(null, null);
     localStorage.removeItem(AUTH_MODE_KEY);
     localStorage.removeItem('isLoggedIn');
   }, []);

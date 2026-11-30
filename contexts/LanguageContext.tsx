@@ -1,7 +1,9 @@
 import React, { createContext, useState, useContext, useEffect, ReactNode, useCallback } from 'react';
 import { idStrings } from '../locales/id';
 import { enStrings } from '../locales/en';
+import { loadLocaleStrings } from '../locales';
 import { translateTexts } from '../services/geminiService';
+import { isRtlLanguage } from '../utils/quranTranslations';
 
 export const languages = [
   { code: 'en', name: 'English' },
@@ -37,6 +39,7 @@ type Translations = Record<TranslationKeys, string>;
 
 interface LanguageContextType {
   currentLanguage: LanguageCode;
+  isRTL: boolean;
   translations: Translations;
   changeLanguage: (langCode: LanguageCode) => Promise<void>;
   isLoading: boolean;
@@ -125,14 +128,19 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
     const initialLang = getInitialLanguageCode();
     if (initialLang === 'id') return idStrings;
     const cached = readLanguageCache(initialLang);
-    return cached ? ({ ...idStrings, ...cached } as Translations) : ({ ...idStrings, ...enStrings } as Translations);
+    return cached
+      ? ({ ...idStrings, ...enStrings, ...cached } as Translations)
+      : ({ ...idStrings, ...enStrings } as Translations);
   });
   const [isLoading, setIsLoading] = useState(false);
   const [translationError, setTranslationError] = useState<string | null>(null);
 
+  const isRTL = isRtlLanguage(currentLanguage);
+
   useEffect(() => {
     document.documentElement.lang = currentLanguage;
-  }, [currentLanguage]);
+    document.documentElement.dir = isRTL ? 'rtl' : 'ltr';
+  }, [currentLanguage, isRTL]);
 
   const translateAndApply = useCallback(
     async (
@@ -156,29 +164,37 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
         return;
       }
 
+      let staticBundle: Partial<Translations> = {};
+      try {
+        staticBundle = await loadLocaleStrings(langCode);
+      } catch (loadErr) {
+        console.warn(`Unable to load static locale bundle for ${langCode}:`, loadErr);
+      }
+
       const cached = readLanguageCache(langCode) || {};
+      const combinedInitial: Partial<Translations> = {
+        ...cached,
+        ...staticBundle,
+      };
+
       const allKeys = Object.keys(idStrings) as TranslationKeys[];
       const missingEntries: Record<string, string> = {};
 
       for (const key of allKeys) {
-        const cachedValue = cached[key];
-        if (typeof cachedValue !== 'string' || cachedValue.trim().length === 0) {
+        const val = combinedInitial[key];
+        if (typeof val !== 'string' || val.trim().length === 0) {
           missingEntries[key] = idStrings[key];
         }
       }
 
-      // Immediately apply static/cached strings (especially instant English 'enStrings')
-      if (Object.keys(cached).length > 0) {
-        setTranslations({ ...idStrings, ...cached } as Translations);
-        if (langCode === 'en') {
-          setCurrentLanguage('en');
-        }
-      }
-
       if (Object.keys(missingEntries).length === 0) {
-        setTranslations({ ...idStrings, ...cached } as Translations);
+        setTranslations({ ...idStrings, ...combinedInitial } as Translations);
         setCurrentLanguage(langCode);
         return;
+      }
+
+      if (Object.keys(combinedInitial).length > 0) {
+        setTranslations({ ...idStrings, ...combinedInitial } as Translations);
       }
 
       const showSpinner = !background && langCode !== 'en';
@@ -195,7 +211,7 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
         }
 
         const mergedRaw: Partial<Translations> = {
-          ...cached,
+          ...combinedInitial,
           ...deltaTranslations,
           ...(langCode === 'en' ? enStrings : {}),
         };
@@ -208,11 +224,11 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
 
         setTranslations(fullTranslations);
         setCurrentLanguage(langCode);
-        if (explicit) {
-          localStorage.setItem('appLanguage', langCode);
-        }
       } catch (error: any) {
         console.error('Failed to translate:', error);
+        if (Object.keys(combinedInitial).length > 0) {
+          setCurrentLanguage(langCode);
+        }
         if (showSpinner) {
           setTranslationError(
             error?.message || `Failed to switch language to ${langCode}. Please try again.`
@@ -227,16 +243,10 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
     []
   );
 
-  // On mount, if active language is non-'id' and has missing keys, fill them silently in background
+  // On mount, ensure active language loads its full static locale bundle
   useEffect(() => {
     if (currentLanguage !== 'id') {
-      const cached = readLanguageCache(currentLanguage) || {};
-      const hasMissing = (Object.keys(idStrings) as TranslationKeys[]).some(
-        (key) => typeof cached[key] !== 'string' || cached[key]!.trim().length === 0
-      );
-      if (hasMissing) {
-        void translateAndApply(currentLanguage, { background: true, explicit: false });
-      }
+      void translateAndApply(currentLanguage, { background: true, explicit: false });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -267,7 +277,7 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
 
   return (
     <LanguageContext.Provider
-      value={{ currentLanguage, translations, changeLanguage, isLoading, translationError, t }}
+      value={{ currentLanguage, isRTL, translations, changeLanguage, isLoading, translationError, t }}
     >
       {children}
     </LanguageContext.Provider>
