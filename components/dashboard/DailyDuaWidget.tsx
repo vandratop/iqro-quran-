@@ -94,11 +94,11 @@ const DailyDuaWidget: React.FC = () => {
       <div className="p-4 sm:p-5 rounded-xl bg-soft-white dark:bg-slate-800/60 border border-gray-100 dark:border-gray-700/80 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-base font-bold text-slate-900 dark:text-white">
-            {dailyDua.title}
+            {t(`doa_${dailyDua.id}_title` as TranslationKeys)}
           </h3>
           {dailyDua.source && (
             <span className="text-xs font-bold bg-emerald-light/25 text-emerald-dark dark:text-emerald-light px-3 py-1 rounded-full">
-              {dailyDua.source}
+              {t(`doa_${dailyDua.id}_source` as TranslationKeys)}
             </span>
           )}
         </div>
@@ -115,7 +115,7 @@ const DailyDuaWidget: React.FC = () => {
         </p>
 
         <p className="text-sm text-gray-700 dark:text-gray-300 leading-relaxed">
-          "{formatHonorifics(dailyDua.translation)}"
+          "{formatHonorifics(t(`doa_${dailyDua.id}_translation` as TranslationKeys))}"
         </p>
       </div>
 

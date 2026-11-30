@@ -5,6 +5,11 @@ import { fetchRandomAyah, RandomAyahResult } from '../../services/quranService';
 import { useTranslation, TranslationKeys } from '../../contexts/LanguageContext';
 import ShareModal from '../ShareModal';
 import { ErrorMessage } from '../ui/Feedback';
+import {
+  getQuranEditionForLanguage,
+  needsDynamicMeaningTranslation,
+  translateQuranMeaning,
+} from '../../utils/quranTranslations';
 
 const DAILY_REFLECTION_STORAGE_KEY = 'daily_reflection_ayah';
 
@@ -19,6 +24,7 @@ function getTodayDateKey(): string {
 const ReflectionOfTheDay: React.FC = () => {
   const { t, currentLanguage } = useTranslation();
   const [reflection, setReflection] = useState<RandomAyahResult | null>(null);
+  const [dynamicMeaning, setDynamicMeaning] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -26,6 +32,8 @@ const ReflectionOfTheDay: React.FC = () => {
 
   const loadReflection = useCallback(async (forceRandom: boolean = false) => {
     const todayKey = getTodayDateKey();
+    const targetEdition = getQuranEditionForLanguage(currentLanguage);
+    let cachedAyahNumber: number | undefined;
 
     if (!forceRandom) {
       try {
@@ -33,9 +41,16 @@ const ReflectionOfTheDay: React.FC = () => {
         if (cachedRaw) {
           const cached = JSON.parse(cachedRaw);
           if (cached?.date === todayKey && cached?.ayah?.arabic) {
-            setReflection(cached.ayah);
-            setLoading(false);
-            return;
+            cachedAyahNumber = cached.ayah.number;
+            const hasRequestedEdition =
+              targetEdition === 'id.indonesian' ||
+              targetEdition === 'en.sahih' ||
+              cached.ayah.translationEdition === targetEdition;
+            if (hasRequestedEdition) {
+              setReflection(cached.ayah);
+              setLoading(false);
+              return;
+            }
           }
         }
       } catch {
@@ -51,7 +66,10 @@ const ReflectionOfTheDay: React.FC = () => {
       }
       setError(null);
 
-      const ayahData = await fetchRandomAyah();
+      const ayahData = await fetchRandomAyah(
+        forceRandom ? undefined : cachedAyahNumber,
+        targetEdition
+      );
       setReflection(ayahData);
       try {
         localStorage.setItem(
@@ -68,16 +86,38 @@ const ReflectionOfTheDay: React.FC = () => {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [t]);
+  }, [currentLanguage, t]);
 
   useEffect(() => {
-    loadReflection(false);
+    void loadReflection(false);
   }, [loadReflection]);
 
+  useEffect(() => {
+    if (!reflection || !needsDynamicMeaningTranslation(currentLanguage)) {
+      setDynamicMeaning('');
+      return;
+    }
+    let cancelled = false;
+    void translateQuranMeaning(
+      `reflection_${reflection.number}`,
+      reflection.translationEn,
+      currentLanguage
+    ).then((translated) => {
+      if (!cancelled) setDynamicMeaning(translated);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [reflection, currentLanguage]);
+
   const displayedTranslation = reflection
-    ? currentLanguage === 'id' || currentLanguage === 'ms'
+    ? needsDynamicMeaningTranslation(currentLanguage) && dynamicMeaning
+      ? dynamicMeaning
+      : currentLanguage === 'id'
       ? reflection.translationId
-      : reflection.translationEn
+      : currentLanguage === 'en'
+      ? reflection.translationEn
+      : reflection.translationLocalized || reflection.translationEn
     : '';
 
   return (

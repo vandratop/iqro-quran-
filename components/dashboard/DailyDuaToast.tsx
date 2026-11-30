@@ -104,7 +104,7 @@ const DailyDuaToast: React.FC = () => {
                   </p>
                   {dailyDua.source && (
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                      {dailyDua.source}
+                      {t(`doa_${dailyDua.id}_source` as TranslationKeys)}
                     </p>
                   )}
                 </div>
@@ -122,7 +122,7 @@ const DailyDuaToast: React.FC = () => {
 
             <div className="space-y-1">
               <p className="text-sm font-bold text-slate-900 dark:text-white line-clamp-1">
-                {dailyDua.title}
+                {t(`doa_${dailyDua.id}_title` as TranslationKeys)}
               </p>
               <p
                 dir="rtl"

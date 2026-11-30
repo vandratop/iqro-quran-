@@ -195,7 +195,9 @@ const DailyQuranQuiz: React.FC = () => {
           <div className="space-y-5">
             <div className="flex items-center justify-between gap-3 text-xs font-semibold text-gray-500 dark:text-gray-400">
               <span className="px-2.5 py-1 rounded-full bg-emerald-dark/10 text-emerald-dark dark:bg-emerald-light/15 dark:text-emerald-light font-bold">
-                {currentQuestion.category}
+                {currentQuestion.category === 'Tajwid'
+                  ? t('quizCatTajwid' as TranslationKeys)
+                  : t('quizCatQuran' as TranslationKeys)}
               </span>
               <span>
                 {t('quizQuestionProgress' as TranslationKeys, {
@@ -214,7 +216,7 @@ const DailyQuranQuiz: React.FC = () => {
 
             <div className="space-y-3">
               <p className="text-base font-bold text-gray-900 dark:text-white leading-snug">
-                {currentQuestion.question}
+                {t(`quiz_${currentQuestion.id.replace(/-/g, '_')}_q` as TranslationKeys)}
               </p>
 
               {currentQuestion.arabicSnippet && (
@@ -232,6 +234,7 @@ const DailyQuranQuiz: React.FC = () => {
                 const isAnswered = selectedOption !== null;
                 const isSelected = selectedOption === idx;
                 const isCorrect = idx === currentQuestion.correctIndex;
+                const optionLabel = t(`quiz_${currentQuestion.id.replace(/-/g, '_')}_opt${idx}` as TranslationKeys);
 
                 let btnStyle =
                   'bg-gray-50 dark:bg-slate-800/70 border-gray-200 dark:border-gray-700 text-gray-800 dark:text-gray-200 hover:border-emerald-dark dark:hover:border-emerald-light';
@@ -256,7 +259,7 @@ const DailyQuranQuiz: React.FC = () => {
                     onClick={() => handleSelectOption(idx)}
                     className={`w-full text-left px-4 py-3 rounded-xl border-2 text-sm transition flex items-center justify-between gap-2 min-h-[48px] ${btnStyle}`}
                   >
-                    <span>{option}</span>
+                    <span>{optionLabel || option}</span>
                     {isAnswered && isCorrect && (
                       <CheckCircle2 size={18} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
                     )}
@@ -282,7 +285,9 @@ const DailyQuranQuiz: React.FC = () => {
                       ? t('quizCorrectFeedback' as TranslationKeys)
                       : t('quizIncorrectFeedback' as TranslationKeys)}
                   </p>
-                  <p className="text-xs leading-relaxed opacity-90">{currentQuestion.explanation}</p>
+                  <p className="text-xs leading-relaxed opacity-90">
+                    {t(`quiz_${currentQuestion.id.replace(/-/g, '_')}_exp` as TranslationKeys)}
+                  </p>
                 </div>
 
                 <div className="flex justify-end">
