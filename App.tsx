@@ -273,9 +273,11 @@ const Header: React.FC<HeaderProps> = ({ onMenuClick, onSettingsClick, isSetting
                     <Menu className="h-5 w-5 sm:h-6 sm:w-6 text-emerald-dark dark:text-emerald-light" />
                 </button>
                  <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-7 h-7 sm:w-8 sm:h-8 text-emerald-dark dark:text-emerald-light shrink-0">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 6.042A8.967 8.967 0 0 0 6 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 0 1 6 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 0 1 6-2.292c1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 0 0 18 18a8.967 8.967 0 0 0-6 2.292m0-14.25v14.25" />
-                    </svg>
+                    <img
+                      src="/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg"
+                      alt="IQRO Quran Logo"
+                      className="w-7 h-7 sm:w-8 sm:h-8 rounded-full object-cover shadow-sm border border-emerald-dark/20 dark:border-emerald-light/30 shrink-0"
+                    />
                     <h1 className="text-base sm:text-xl font-bold text-emerald-dark dark:text-emerald-light truncate">IQRO Quran</h1>
                 </div>
             </div>
@@ -335,9 +337,11 @@ const Sidebar: React.FC<{ isSidebarOpen: boolean; setSidebarOpen: (isOpen: boole
         <aside className={`fixed top-0 left-0 h-full bg-white dark:bg-dark-blue-card w-64 md:w-56 lg:w-64 z-40 transform ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'} md:translate-x-0 transition-transform duration-300 ease-in-out border-r border-gray-200 dark:border-gray-700 flex flex-col`}>
             <div className="flex items-center justify-between p-4 border-b border-gray-200 dark:border-gray-700">
                 <div className="flex items-center gap-2">
-                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-8 h-8 text-emerald-dark dark:text-emerald-light">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 6.042A8.967 8.967 0 0 0 6 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 0 1 6 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 0 1 6-2.292c1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 0 0 18 18a8.967 8.967 0 0 0-6 2.292m0-14.25v14.25" />
-                    </svg>
+                    <img
+                      src="/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg"
+                      alt="IQRO Quran Logo"
+                      className="w-8 h-8 rounded-full object-cover shadow-sm border border-emerald-dark/20 dark:border-emerald-light/30 shrink-0"
+                    />
                     <h1 className="text-xl font-bold text-emerald-dark dark:text-emerald-light">IQRO</h1>
                 </div>
                 <button onClick={() => setSidebarOpen(false)} className="md:hidden p-2 min-h-[44px] min-w-[44px]" aria-label={t('closeMenu' as TranslationKeys)}>

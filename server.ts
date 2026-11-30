@@ -263,6 +263,9 @@ async function startServer() {
         "connect-src 'self' ws: wss: https://socialchain.app https://sdk.minepi.com https://*.minepi.com https://*.pinet.com https://api.alquran.cloud https://cdn.islamic.network https://www.mp3quran.net https://mp3quran.net https://*.mp3quran.net https://win.holol.com https://esm.sh https://raw.githubusercontent.com https://github.com https://cdn.tailwindcss.com https://fonts.googleapis.com https://fonts.gstatic.com",
       ].join("; ")
     );
+    if (req.path === "/sw.js" || req.path === "/" || req.path === "/index.html") {
+      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+    }
     next();
   });
 
@@ -320,8 +323,9 @@ async function startServer() {
       });
 
       const appStudioData = await appStudioRes.json().catch(() => ({}));
-      const verifiedUid = appStudioData?.user?.uid;
-      const verifiedUsername = appStudioData?.user?.username;
+      const verifiedUid = appStudioData?.user?.uid || appStudioData?.uid;
+      const verifiedUsername =
+        appStudioData?.user?.username || appStudioData?.username;
 
       if (
         !appStudioRes.ok ||
@@ -330,7 +334,9 @@ async function startServer() {
         typeof verifiedUsername !== "string" ||
         !verifiedUsername
       ) {
+        console.warn("[pi/auth/login] App Studio verification failed:", appStudioRes.status);
         res.status(401).json({
+          errorCode: "piErrServerVerifyFailed",
           error:
             appStudioData?.error ||
             appStudioData?.message ||
@@ -356,6 +362,7 @@ async function startServer() {
     } catch (error: any) {
       console.error("Pi App Studio login exchange error:", error);
       res.status(502).json({
+        errorCode: "piErrNetwork",
         error: "Gagal menghubungi layanan autentikasi Pi Network.",
       });
     }
