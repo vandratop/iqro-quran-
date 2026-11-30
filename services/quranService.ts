@@ -92,21 +92,35 @@ export interface RandomAyahResult {
   arabic: string;
   translationId: string;
   translationEn: string;
+  translationLocalized?: string;
+  translationEdition?: string;
   surahNumber: number;
   surahName: string;
   surahEnglishName: string;
   surahEnglishTranslation: string;
 }
 
-export const fetchRandomAyah = async (specificAyahNumber?: number): Promise<RandomAyahResult> => {
+export const fetchRandomAyah = async (
+  specificAyahNumber?: number,
+  translationEdition?: string
+): Promise<RandomAyahResult> => {
   const ayahNumber = specificAyahNumber ?? Math.floor(Math.random() * 6236) + 1;
+  const editionsList = ['quran-uthmani', 'id.indonesian', 'en.sahih'];
+  if (
+    translationEdition &&
+    translationEdition !== 'id.indonesian' &&
+    translationEdition !== 'en.sahih'
+  ) {
+    editionsList.push(translationEdition);
+  }
   const response = await fetchWithRetry(
-    `${BASE_URL}/ayah/${ayahNumber}/editions/quran-uthmani,id.indonesian,en.sahih`
+    `${BASE_URL}/ayah/${ayahNumber}/editions/${editionsList.join(',')}`
   );
   const editions = await handleResponse(response);
   const arabicEd = editions?.[0];
   const idEd = editions?.[1];
   const enEd = editions?.[2];
+  const localizedEd = editionsList.length > 3 ? editions?.[3] : undefined;
 
   if (!arabicEd || !arabicEd.text) {
     throw new Error('Failed to parse random ayah response.');
@@ -118,6 +132,8 @@ export const fetchRandomAyah = async (specificAyahNumber?: number): Promise<Rand
     arabic: arabicEd.text,
     translationId: idEd?.text || enEd?.text || '',
     translationEn: enEd?.text || idEd?.text || '',
+    translationLocalized: localizedEd?.text,
+    translationEdition,
     surahNumber: arabicEd.surah?.number || 1,
     surahName: arabicEd.surah?.name || '',
     surahEnglishName: arabicEd.surah?.englishName || '',
@@ -125,8 +141,11 @@ export const fetchRandomAyah = async (specificAyahNumber?: number): Promise<Rand
   };
 };
 
-export const fetchSurah = async (surahNumber: number): Promise<SurahDetail> => {
-    const editionsToFetch = ['quran-uthmani', 'en.sahih', 'en.transliteration', 'ar.alafasy'];
+export const fetchSurah = async (
+  surahNumber: number,
+  translationEdition: string = 'en.sahih'
+): Promise<SurahDetail> => {
+    const editionsToFetch = ['quran-uthmani', translationEdition, 'en.transliteration', 'ar.alafasy'];
     const fetchedEditions = await Promise.all(editionsToFetch.map(async (editionIdentifier) => {
         const response = await fetchWithRetry(`${BASE_URL}/surah/${surahNumber}/${editionIdentifier}`);
         return handleResponse(response);
@@ -139,7 +158,7 @@ export const fetchSurah = async (surahNumber: number): Promise<SurahDetail> => {
 
     const combineAyahData = (editionsData: any[]): Ayah[] => {
         const textEdition = editionsData[0].ayahs;
-        const translationEdition = editionsData[1].ayahs;
+        const translationEditionData = editionsData[1].ayahs;
         const transliterationEdition = editionsData[2].ayahs;
         const audioEdition = editionsData[3].ayahs;
 
@@ -147,7 +166,7 @@ export const fetchSurah = async (surahNumber: number): Promise<SurahDetail> => {
             return {
                 number: textAyah.number,
                 text: textAyah.text,
-                translation: translationEdition[index].text,
+                translation: translationEditionData[index].text,
                 textLatin: transliterationEdition[index].text,
                 audio: audioEdition[index].audio,
                 numberInSurah: textAyah.numberInSurah,

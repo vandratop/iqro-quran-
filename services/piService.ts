@@ -14,6 +14,7 @@ export interface VerifiedPiUser {
 
 export interface PiLoginResponse {
   token: string;
+  sessionToken?: string;
   authType: 'pi';
   user: VerifiedPiUser;
 }
@@ -49,6 +50,8 @@ export function isPiSdkAvailable(): boolean {
  * Detect whether the app is currently running inside Pi Browser or Pi Sandbox.
  * Regular external browsers (Chrome, Safari, Edge, AI Studio Preview) return false.
  */
+const PI_SANDBOX_CTX_KEY = 'iqro_pi_sandbox_ctx';
+
 export function isPiBrowserOrSandbox(): boolean {
   if (typeof window === 'undefined') return false;
 
@@ -64,6 +67,11 @@ export function isPiBrowserOrSandbox(): boolean {
 
   const ref = typeof document !== 'undefined' ? (document.referrer || '').toLowerCase() : '';
   if (ref.includes('minepi.com') || ref.includes('pinet.com')) {
+    try {
+      sessionStorage.setItem(PI_SANDBOX_CTX_KEY, 'true');
+    } catch {
+      // ignore storage errors
+    }
     return true;
   }
 
@@ -73,12 +81,25 @@ export function isPiBrowserOrSandbox(): boolean {
       for (let i = 0; i < ancestors.length; i++) {
         const origin = ancestors[i].toLowerCase();
         if (origin.includes('minepi.com') || origin.includes('pinet.com')) {
+          try {
+            sessionStorage.setItem(PI_SANDBOX_CTX_KEY, 'true');
+          } catch {
+            // ignore storage errors
+          }
           return true;
         }
       }
     }
   } catch {
     // ignore cross-origin ancestor inspection errors
+  }
+
+  try {
+    if (window.self !== window.top && sessionStorage.getItem(PI_SANDBOX_CTX_KEY) === 'true') {
+      return true;
+    }
+  } catch {
+    // ignore storage errors
   }
 
   return false;
@@ -251,39 +272,55 @@ export async function authenticateWithPiSdk(
   }
 
   const payload = await res.json().catch(() => ({}));
-  if (!res.ok || !payload?.user?.uid || !payload?.user?.username || !payload?.token) {
+  const resolvedToken = payload?.sessionToken || payload?.token;
+  if (!res.ok || !payload?.user?.uid || !payload?.user?.username || !resolvedToken) {
     if (payload?.errorCode === 'piErrNetwork') {
       throw new PiAuthError('piErrNetwork', payload?.error);
     }
     throw new PiAuthError('piErrServerVerifyFailed', payload?.error);
   }
 
-  return payload as PiLoginResponse;
+  return {
+    token: resolvedToken,
+    sessionToken: resolvedToken,
+    authType: 'pi',
+    user: payload.user,
+  };
 }
 
 export async function fetchPiSessionMe(
   bearerToken?: string | null
-): Promise<{ authenticated: boolean; user?: VerifiedPiUser }> {
+): Promise<{ authenticated: boolean; user?: VerifiedPiUser; backendAvailable: boolean }> {
   const headers: Record<string, string> = {};
   if (bearerToken) {
     headers.Authorization = `Bearer ${bearerToken}`;
   }
 
-  const res = await fetch('/api/pi/auth/me', {
-    method: 'GET',
-    headers,
-    credentials: 'include',
-  });
+  try {
+    const res = await fetch('/api/pi/auth/me', {
+      method: 'GET',
+      headers,
+      credentials: 'include',
+    });
 
-  if (!res.ok) {
-    return { authenticated: false };
-  }
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    const isJson = contentType.includes('application/json');
+    if (res.status === 404 || res.status === 405 || !isJson) {
+      return { authenticated: false, backendAvailable: false };
+    }
 
-  const data = await res.json().catch(() => ({}));
-  if (data?.authenticated && data?.user?.uid && data?.user?.username) {
-    return { authenticated: true, user: data.user };
+    if (!res.ok) {
+      return { authenticated: false, backendAvailable: true };
+    }
+
+    const data = await res.json().catch(() => ({}));
+    if (data?.authenticated && data?.user?.uid && data?.user?.username) {
+      return { authenticated: true, user: data.user, backendAvailable: true };
+    }
+    return { authenticated: false, backendAvailable: true };
+  } catch {
+    return { authenticated: false, backendAvailable: false };
   }
-  return { authenticated: false };
 }
 
 export async function logoutPiServerSession(bearerToken?: string | null): Promise<void> {
