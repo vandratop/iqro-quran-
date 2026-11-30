@@ -17,6 +17,12 @@ import { useBookmarks } from '../contexts/BookmarkContext';
 import { useReadingProgress } from '../hooks/useReadingProgress';
 import { Ayah, Surah } from '../types'; 
 import { ErrorMessage } from '../components/ui/Feedback'; // Import ErrorMessage
+import {
+  getQuranEditionForLanguage,
+  getLanguageDisplayName,
+  needsDynamicMeaningTranslation,
+  translateQuranMeaning,
+} from '../utils/quranTranslations';
 
 const JuzDetail: React.FC = () => {
   const { number } = useParams<{ number: string }>();
@@ -28,18 +34,23 @@ const JuzDetail: React.FC = () => {
   
   const [showLatin, setShowLatin] = useState(false);
   const [showTranslation, setShowTranslation] = useState(false);
-  const [translationLang, setTranslationLang] = useState('id.indonesian');
+  const { t, currentLanguage } = useTranslation();
+  const [translationLang, setTranslationLang] = useState(() => getQuranEditionForLanguage(currentLanguage));
   const [availableTranslations, setAvailableTranslations] = useState<any[]>([]);
+  const [dynamicMeanings, setDynamicMeanings] = useState<Record<number, string>>({});
   
   const [shareVerse, setShareVerse] = useState<any>(null);
   const [playingAyah, setPlayingAyah] = useState<number | null>(null);
   const [playingTTS, setPlayingTTS] = useState<number | null>(null);
   const [copiedId, setCopiedId] = useState<number | null>(null);
-  const { t } = useTranslation();
   const { addBookmark, removeBookmark, isBookmarked } = useBookmarks();
   const { markReadingActivity } = useReadingProgress();
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    setTranslationLang(getQuranEditionForLanguage(currentLanguage));
+  }, [currentLanguage]);
 
   const load = async () => {
     if (!number) return;
@@ -63,7 +74,37 @@ const JuzDetail: React.FC = () => {
 
   useEffect(() => {
     load();
-  }, [number, translationLang, t]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [number, translationLang]);
+
+  useEffect(() => {
+    if (!data || !needsDynamicMeaningTranslation(currentLanguage) || translationLang !== 'en.sahih') {
+      setDynamicMeanings({});
+      return;
+    }
+    let cancelled = false;
+    const ayahs = data[1]?.ayahs || [];
+    const run = async () => {
+      const results: Record<number, string> = {};
+      await Promise.all(
+        ayahs.slice(0, 60).map(async (ayah: any) => {
+          const translated = await translateQuranMeaning(
+            `juz_${number}_ayah_${ayah.number}`,
+            ayah.text,
+            currentLanguage
+          );
+          results[ayah.number] = translated;
+        })
+      );
+      if (!cancelled) {
+        setDynamicMeanings(results);
+      }
+    };
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [data, currentLanguage, translationLang, number]);
 
   const handlePlayAyah = (ayahNum: number) => {
     if (playingAyah === ayahNum) {
@@ -84,7 +125,9 @@ const JuzDetail: React.FC = () => {
     if (playingTTS === ayahNum) return;
     setPlayingTTS(ayahNum);
     try {
-      const langName = availableTranslations.find(et => et.identifier === translationLang)?.language || 'Indonesian';
+      const langName =
+        availableTranslations.find(et => et.identifier === translationLang)?.language ||
+        getLanguageDisplayName(currentLanguage);
       const playback = await generateSpeech(text, langName, 'Kore', false, undefined); 
       const { controls } = playback.play();
       controls.onended = () => setPlayingTTS(null);
@@ -218,7 +261,8 @@ const JuzDetail: React.FC = () => {
             }
           }
 
-          const translationText = translationEd.ayahs[index]?.text || "";
+          const rawTranslationText = translationEd.ayahs[index]?.text || "";
+          const translationText = dynamicMeanings[ayah.number] || rawTranslationText;
           const formattedTranslation = formatHonorifics(translationText);
           const latinText = transliterationEd?.ayahs[index]?.text || "";
           const isBookmarkedAyah = isBookmarked(ayah.number);

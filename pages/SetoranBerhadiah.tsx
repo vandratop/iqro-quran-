@@ -11,6 +11,11 @@ import { decodeAudio, decodeAudioData } from '../services/geminiService';
 import CertificateGenerator from '../components/certificate/CertificateGenerator'; // NEW IMPORT
 import { CertificateData } from '../types'; // NEW IMPORT
 import { triggerHaptic } from '../utils/haptics';
+import {
+    getQuranEditionForLanguage,
+    needsDynamicMeaningTranslation,
+    translateQuranMeaning,
+} from '../utils/quranTranslations';
 
 interface AyahForQuiz {
     number: number;
@@ -126,12 +131,14 @@ const SetoranBerhadiah: React.FC = () => {
     }, [t]);
 
     useEffect(() => {
+        let cancelled = false;
         const loadAyahsForQuiz = async () => {
             if (selectedSurahNumber) {
                 setAyahsForQuiz([]);
                 setFeedback(t('loadingAyahs' as TranslationKeys)); 
                 try {
-                    const data = await fetchSurahWithTranslation(selectedSurahNumber, 'en.transliteration'); 
+                    const edition = getQuranEditionForLanguage(currentLanguage);
+                    const data = await fetchSurahWithTranslation(selectedSurahNumber, edition); 
                     const arabicEd = data[0];
                     const translationEd = data[1]; 
                     const transliterationEd = data[2];
@@ -145,18 +152,44 @@ const SetoranBerhadiah: React.FC = () => {
                         translation: translationEd.ayahs[index]?.text || '',
                         latin: transliterationEd.ayahs[index]?.text || '',
                     }));
+                    if (cancelled) return;
                     setAyahsForQuiz(formattedAyahs);
                     setSelectedAyahIndex(0);
                     setFeedback("");
                     resetRecordingState(); // Reset recording state when surah changes
                 } catch (err) {
                     console.error("Failed to load ayahs for quiz:", err);
-                    setFeedback(t('failedToLoadAyahsForQuiz' as TranslationKeys)); 
+                    if (!cancelled) {
+                        setFeedback(t('failedToLoadAyahsForQuiz' as TranslationKeys)); 
+                    }
                 }
             }
         };
-        loadAyahsForQuiz();
-    }, [selectedSurahNumber, t, resetRecordingState]); // Added resetRecordingState to dependencies
+        void loadAyahsForQuiz();
+        return () => {
+            cancelled = true;
+        };
+    }, [selectedSurahNumber, currentLanguage, t, resetRecordingState]);
+
+    const [dynamicMeaning, setDynamicMeaning] = useState<string>('');
+    useEffect(() => {
+        const current = ayahsForQuiz[selectedAyahIndex];
+        if (!current || !needsDynamicMeaningTranslation(currentLanguage)) {
+            setDynamicMeaning('');
+            return;
+        }
+        let cancelled = false;
+        void translateQuranMeaning(
+            `setoran_${current.surahNumber}_${current.numberInSurah}`,
+            current.translation,
+            currentLanguage
+        ).then((translated) => {
+            if (!cancelled) setDynamicMeaning(translated);
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [ayahsForQuiz, selectedAyahIndex, currentLanguage]);
 
     // Play model audio (reusing geminiService decode functions)
     const playModelAudio = async (base64Audio: string) => {
@@ -300,7 +333,7 @@ const SetoranBerhadiah: React.FC = () => {
         score: score !== null ? score : 0,
         badge: badge,
         date: new Date().toISOString(),
-        appLanguage: currentLanguage as 'id' | 'en' | 'ar',
+        appLanguage: currentLanguage,
     };
 
     const handleDownloadCertificate = async () => {
@@ -399,7 +432,7 @@ const SetoranBerhadiah: React.FC = () => {
                             {currentAyah.text}
                         </div>
                         <p className="text-center text-sm text-gray-600 dark:text-gray-400 italic">
-                            "{currentAyah.translation}"
+                            "{dynamicMeaning || currentAyah.translation}"
                         </p>
                         <div className="flex justify-between items-center text-sm text-gray-500">
                             <button

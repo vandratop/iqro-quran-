@@ -5,13 +5,18 @@ import { BookOpenCheck, Play, Copy, Share2, Eye, EyeOff, Languages, Check, Loade
 import { useTranslation as useAppTranslation, TranslationKeys } from '../contexts/LanguageContext'; // NEW: Import TranslationKeys
 import { fetchTranslationEditions, fetchSurahWithTranslation } from '../services/quranService';
 import { formatHonorifics } from '../utils/honorifics';
+import {
+    getQuranEditionForLanguage,
+    needsDynamicMeaningTranslation,
+    translateQuranMeaning,
+} from '../utils/quranTranslations';
 
 const Bookmarks: React.FC = () => {
     const { bookmarks } = useBookmarks();
-    const { t } = useAppTranslation();
+    const { t, currentLanguage } = useAppTranslation();
     const [showLatin, setShowLatin] = useState(false);
     const [showTranslation, setShowTranslation] = useState(false);
-    const [translationLang, setTranslationLang] = useState('id.indonesian');
+    const [translationLang, setTranslationLang] = useState(() => getQuranEditionForLanguage(currentLanguage));
     const [availableTranslations, setAvailableTranslations] = useState<any[]>([]);
     const [copiedId, setCopiedId] = useState<number | null>(null);
     const [playingId, setPlayingId] = useState<number | null>(null);
@@ -24,41 +29,69 @@ const Bookmarks: React.FC = () => {
     }, []);
 
     useEffect(() => {
+        setTranslationLang(getQuranEditionForLanguage(currentLanguage));
+    }, [currentLanguage]);
+
+    useEffect(() => {
+        let cancelled = false;
         const translateBookmarks = async () => {
-            if (translationLang === 'id.indonesian') {
-                const originalBookmarks = bookmarks.map(bm => {
-                    const original = bookmarks.find(orig => orig.number === bm.number);
-                    return { ...bm, translation: original?.translation || bm.translation };
-                });
-                setTranslatedBookmarks(originalBookmarks);
-                return;
-            }
             if (bookmarks.length === 0) {
                 setTranslatedBookmarks([]);
+                return;
+            }
+            if (translationLang === 'id.indonesian') {
+                setTranslatedBookmarks(bookmarks);
                 return;
             }
 
             setIsTranslating(true);
             try {
-                const updatedBookmarks = await Promise.all(bookmarks.map(async (bookmark) => {
-                    // Fetch the specific surah with the selected translation to get the exact ayah translation
-                    const surahData = await fetchSurahWithTranslation(bookmark.surahNumber, translationLang);
-                    // surahData[1] is the translation edition
-                    const newTranslationAyah = surahData[1].ayahs.find((a: any) => a.numberInSurah === bookmark.numberInSurah);
-                    return { ...bookmark, translation: newTranslationAyah?.text || bookmark.translation };
-                }));
-                setTranslatedBookmarks(updatedBookmarks);
+                const uniqueSurahs = Array.from(new Set(bookmarks.map((b) => b.surahNumber)));
+                const surahMap = new Map<number, any>();
+                await Promise.all(
+                    uniqueSurahs.map(async (surahNum) => {
+                        const surahData = await fetchSurahWithTranslation(surahNum, translationLang);
+                        surahMap.set(surahNum, surahData);
+                    })
+                );
+
+                const updatedBookmarks = await Promise.all(
+                    bookmarks.map(async (bookmark) => {
+                        const surahData = surahMap.get(bookmark.surahNumber);
+                        const newTranslationAyah = surahData?.[1]?.ayahs?.find(
+                            (a: any) => a.numberInSurah === bookmark.numberInSurah
+                        );
+                        let meaning = newTranslationAyah?.text || bookmark.translation;
+                        if (needsDynamicMeaningTranslation(currentLanguage) && translationLang === 'en.sahih') {
+                            meaning = await translateQuranMeaning(
+                                `bm_${bookmark.surahNumber}_${bookmark.numberInSurah}`,
+                                meaning,
+                                currentLanguage
+                            );
+                        }
+                        return { ...bookmark, translation: meaning };
+                    })
+                );
+                if (!cancelled) {
+                    setTranslatedBookmarks(updatedBookmarks);
+                }
             } catch (error) {
                 console.error("Error translating bookmarks:", error);
-                // Fallback to original bookmarks if translation fails
-                setTranslatedBookmarks(bookmarks);
+                if (!cancelled) {
+                    setTranslatedBookmarks(bookmarks);
+                }
             } finally {
-                setIsTranslating(false);
+                if (!cancelled) {
+                    setIsTranslating(false);
+                }
             }
         };
 
-        translateBookmarks();
-    }, [translationLang, bookmarks]);
+        void translateBookmarks();
+        return () => {
+            cancelled = true;
+        };
+    }, [translationLang, bookmarks, currentLanguage]);
 
     const handleNativeShare = async (ayah: BookmarkedAyah) => {
       const shareData = {

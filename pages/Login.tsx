@@ -17,6 +17,7 @@ import {
   isPiBrowserOrSandbox,
   PI_APP_PINET_URL,
   PI_REGISTER_URL,
+  PiAuthError,
   redirectToPiBrowserApp,
 } from '../services/piService';
 import { triggerHaptic } from '../utils/haptics';
@@ -30,6 +31,7 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
   const {
     t,
     currentLanguage,
+    isRTL,
     changeLanguage,
     isLoading: isTranslating,
     translationError,
@@ -100,9 +102,11 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
         onLogin();
         navigate('/');
       }, 850);
-    } catch {
+    } catch (err) {
       triggerHaptic('error');
-      setLocalErrorKey('piErrGeneric');
+      if (!(err instanceof PiAuthError)) {
+        setLocalErrorKey('piErrGeneric');
+      }
     }
   };
 
@@ -120,7 +124,10 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
   const activeErrorKey = authErrorKey || localErrorKey;
 
   return (
-    <div className="relative flex flex-col items-center justify-center min-h-screen bg-soft-white dark:bg-dark-blue px-4 py-16 sm:p-6">
+    <div
+      dir={isRTL ? 'rtl' : 'ltr'}
+      className="relative flex flex-col items-center justify-center min-h-screen bg-soft-white dark:bg-dark-blue px-4 py-16 sm:p-6"
+    >
       {/* Top-Right Translate Language Dropdown */}
       <div ref={langMenuRef} className="fixed top-4 right-4 z-50">
         <button

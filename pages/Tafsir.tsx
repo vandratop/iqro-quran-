@@ -6,6 +6,13 @@ import { LoadingSpinner, ErrorMessage } from '../components/ui/Feedback';
 import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
 import { formatHonorifics } from '../utils/honorifics';
 import { BookOpen, Info, Search } from 'lucide-react';
+import { translateTexts } from '../services/geminiService';
+import {
+    getLanguageDisplayName,
+    getTafsirEditionForLanguage,
+} from '../utils/quranTranslations';
+
+const TAFSIR_CACHE_PREFIX = 'iqro_tafsir_v1_';
 
 const Tafsir: React.FC = () => {
     const [surahs, setSurahs] = useState<Surah[]>([]);
@@ -13,8 +20,8 @@ const Tafsir: React.FC = () => {
     const [tafsirData, setTafsirData] = useState<any>(null);
     const [loading, setLoading] = useState(false);
     const [surahListLoading, setSurahListLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null); // NEW: Error state
-    const { t } = useTranslation();
+    const [error, setError] = useState<string | null>(null);
+    const { t, currentLanguage } = useTranslation();
 
     useEffect(() => {
         const loadSurahs = async () => {
@@ -23,10 +30,6 @@ const Tafsir: React.FC = () => {
                 setError(null);
                 const data = await fetchAllSurahs();
                 setSurahs(data);
-                // Set default selected surah if available and none selected yet
-                if (data.length > 0 && selectedSurah === 1) { // Only change if still default 1
-                    setSelectedSurah(data[0].number);
-                }
             } catch (err: any) {
                 console.error("Failed to load surah list for tafsir:", err);
                 setError(err.message || t('failedToLoadSurahList' as TranslationKeys));
@@ -35,26 +38,86 @@ const Tafsir: React.FC = () => {
             }
         };
         loadSurahs();
-    }, [t, selectedSurah]); // Added selectedSurah to deps to avoid stale closure
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
     useEffect(() => {
-        if (!selectedSurah) return; // Don't load if no surah is selected
+        if (!selectedSurah) return;
 
+        let cancelled = false;
         const loadTafsir = async () => {
             setLoading(true);
             setError(null);
             try {
-                const data = await fetchTafsir(selectedSurah);
-                setTafsirData(data);
+                const edition = getTafsirEditionForLanguage(currentLanguage);
+                const data = await fetchTafsir(selectedSurah, edition);
+                if (cancelled) return;
+
+                if (currentLanguage === 'id' || currentLanguage === 'ar' || !Array.isArray(data?.ayahs)) {
+                    setTafsirData(data);
+                    return;
+                }
+
+                // Check cached translated tafsir ayahs
+                const cacheKey = `${TAFSIR_CACHE_PREFIX}${selectedSurah}_${currentLanguage}`;
+                let cachedMap: Record<string, string> = {};
+                try {
+                    const raw = sessionStorage.getItem(cacheKey);
+                    if (raw) cachedMap = JSON.parse(raw) || {};
+                } catch {
+                    cachedMap = {};
+                }
+
+                const missingEntries: Record<string, string> = {};
+                for (const ayah of data.ayahs) {
+                    const key = `a_${ayah.numberInSurah}`;
+                    if (!cachedMap[key]) {
+                        missingEntries[key] = ayah.text;
+                    }
+                }
+
+                if (Object.keys(missingEntries).length > 0) {
+                    try {
+                        const translated = await translateTexts(
+                            missingEntries,
+                            getLanguageDisplayName(currentLanguage)
+                        );
+                        cachedMap = { ...cachedMap, ...translated };
+                        try {
+                            sessionStorage.setItem(cacheKey, JSON.stringify(cachedMap));
+                        } catch {
+                            // ignore storage quota errors
+                        }
+                    } catch (translateErr) {
+                        console.warn("Tafsir translation fallback to Indonesian:", translateErr);
+                    }
+                }
+
+                if (!cancelled) {
+                    setTafsirData({
+                        ...data,
+                        ayahs: data.ayahs.map((ayah: any) => ({
+                            ...ayah,
+                            text: cachedMap[`a_${ayah.numberInSurah}`] || ayah.text,
+                        })),
+                    });
+                }
             } catch (err: any) {
                 console.error("Failed to fetch tafsir:", err);
-                setError(err.message || t('failedToLoadTafsir' as TranslationKeys));
+                if (!cancelled) {
+                    setError(err.message || t('failedToLoadTafsir' as TranslationKeys));
+                }
             } finally {
-                setLoading(false);
+                if (!cancelled) {
+                    setLoading(false);
+                }
             }
         };
-        loadTafsir();
-    }, [selectedSurah, t]);
+        void loadTafsir();
+        return () => {
+            cancelled = true;
+        };
+    }, [selectedSurah, currentLanguage, t]);
 
     return (
         <div className="max-w-4xl mx-auto space-y-8 pb-24 px-4 animate-in fade-in duration-500">

@@ -19,6 +19,11 @@ import DailyDuaWidget from '../components/dashboard/DailyDuaWidget';
 import DailyDuaToast from '../components/dashboard/DailyDuaToast';
 import SyncStatusWidget from '../components/dashboard/SyncStatusWidget';
 import { Surah, Ayah } from '../types';
+import {
+  getQuranEditionForLanguage,
+  needsDynamicMeaningTranslation,
+  translateQuranMeaning,
+} from '../utils/quranTranslations';
 
 const COLORS = ['#036666', '#D4AF37']; // Emerald and Gold
 
@@ -135,7 +140,7 @@ interface DailyAyah {
 }
 
 const AyahOfTheDay: React.FC = () => {
-    const { t } = useTranslation();
+    const { t, currentLanguage } = useTranslation();
     const [dailyAyah, setDailyAyah] = useState<DailyAyah | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null); // NEW: Error state
@@ -143,6 +148,7 @@ const AyahOfTheDay: React.FC = () => {
     const [isPlaying, setIsPlaying] = useState(false);
 
     useEffect(() => {
+        let cancelled = false;
         const getDailyAyah = async () => {
             try {
                 setLoading(true);
@@ -154,22 +160,40 @@ const AyahOfTheDay: React.FC = () => {
                 const surahIndex = (dayOfYear + date.getFullYear()) % surahs.length;
                 const selectedSurahInfo = surahs[surahIndex];
                 
-                const surahData = await fetchSurah(selectedSurahInfo.number);
+                const edition = getQuranEditionForLanguage(currentLanguage);
+                const surahData = await fetchSurah(selectedSurahInfo.number, edition);
                 const ayahIndex = (dayOfYear) % surahData.ayahs.length;
-                const selectedAyah = surahData.ayahs[ayahIndex];
-                
-                setDailyAyah({ ayah: selectedAyah, surah: surahData });
+                const selectedAyah = { ...surahData.ayahs[ayahIndex] };
+
+                if (needsDynamicMeaningTranslation(currentLanguage)) {
+                    selectedAyah.translation = await translateQuranMeaning(
+                        `daily_${selectedSurahInfo.number}_${selectedAyah.numberInSurah}`,
+                        selectedAyah.translation,
+                        currentLanguage
+                    );
+                }
+
+                if (!cancelled) {
+                    setDailyAyah({ ayah: selectedAyah, surah: surahData });
+                }
 
             } catch (err: any) {
                 console.error("Failed to fetch Ayah of the Day:", err);
-                setError(err.message || t('failedToLoadDailyAyah' as TranslationKeys)); // Set specific error message
+                if (!cancelled) {
+                    setError(err.message || t('failedToLoadDailyAyah' as TranslationKeys));
+                }
             } finally {
-                setLoading(false);
+                if (!cancelled) {
+                    setLoading(false);
+                }
             }
         };
 
-        getDailyAyah();
-    }, [t]);
+        void getDailyAyah();
+        return () => {
+            cancelled = true;
+        };
+    }, [currentLanguage, t]);
 
     const playAudio = () => {
         if (!dailyAyah) return;

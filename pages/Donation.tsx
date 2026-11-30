@@ -112,7 +112,7 @@ const Donation: React.FC = () => {
       await donateWithPi(
         {
           amount: activeAmount,
-          memo: memo.trim() || 'Donasi IQRO Quran Digital',
+          memo: memo.trim() || t('defaultDonationMemo' as TranslationKeys),
         },
         {
           onApproving: () => {
@@ -166,7 +166,7 @@ const Donation: React.FC = () => {
           <div className="space-y-2 min-w-0">
             <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-amber-300">
               <HeartHandshake className="w-4 h-4 shrink-0" />
-              <span>Pi Network Ecosystem</span>
+              <span>{t('piNetworkEcosystem' as TranslationKeys)}</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-bold leading-tight">
               {t('donationTitle' as TranslationKeys)}
