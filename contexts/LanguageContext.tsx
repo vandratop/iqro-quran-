@@ -1,10 +1,11 @@
 import React, { createContext, useState, useContext, useEffect, ReactNode, useCallback } from 'react';
 import { idStrings } from '../locales/id';
+import { enStrings } from '../locales/en';
 import { translateTexts } from '../services/geminiService';
 
 export const languages = [
-  { code: 'id', name: 'Indonesia' },
   { code: 'en', name: 'English' },
+  { code: 'id', name: 'Indonesia' },
   { code: 'ar', name: 'Arabic (العربية)' },
   { code: 'ru', name: 'Russian (Русский)' },
   { code: 'de', name: 'German (Deutsch)' },
@@ -45,36 +46,56 @@ interface LanguageContextType {
 
 const LanguageContext = createContext<LanguageContextType | undefined>(undefined);
 const PER_LANG_CACHE_PREFIX = 'iqro_lang_cache_v2_';
+const EXPLICIT_LANG_FLAG = 'iqro_lang_explicit_v2';
+
+function getInitialLanguageCode(): LanguageCode {
+  try {
+    const hasExplicit = localStorage.getItem(EXPLICIT_LANG_FLAG) === 'true';
+    const saved = localStorage.getItem('appLanguage');
+    if (hasExplicit && saved && languages.some((l) => l.code === saved)) {
+      return saved;
+    }
+  } catch {
+    // ignore storage read errors
+  }
+  // Defined default language is English ('en')
+  return 'en';
+}
 
 function readLanguageCache(langCode: LanguageCode): Partial<Translations> | null {
   if (langCode === 'id') return idStrings;
 
+  let stored: Partial<Translations> | null = null;
   try {
     const rawPerLang = localStorage.getItem(`${PER_LANG_CACHE_PREFIX}${langCode}`);
     if (rawPerLang) {
       const parsed = JSON.parse(rawPerLang);
       if (parsed && typeof parsed === 'object') {
-        return parsed;
+        stored = parsed;
       }
     }
   } catch {
     // Ignore corrupt per-language cache
   }
 
-  // Fallback to legacy translationCache key if present
-  try {
-    const rawLegacy = localStorage.getItem('translationCache');
-    if (rawLegacy) {
-      const parsedLegacy = JSON.parse(rawLegacy);
-      if (parsedLegacy && typeof parsedLegacy === 'object' && parsedLegacy[langCode]) {
-        return parsedLegacy[langCode];
+  if (!stored) {
+    try {
+      const rawLegacy = localStorage.getItem('translationCache');
+      if (rawLegacy) {
+        const parsedLegacy = JSON.parse(rawLegacy);
+        if (parsedLegacy && typeof parsedLegacy === 'object' && parsedLegacy[langCode]) {
+          stored = parsedLegacy[langCode];
+        }
       }
+    } catch {
+      // Ignore corrupt legacy cache
     }
-  } catch {
-    // Ignore corrupt legacy cache
   }
 
-  return null;
+  if (langCode === 'en') {
+    return { ...(stored || {}), ...enStrings };
+  }
+  return stored;
 }
 
 function writeLanguageCache(langCode: LanguageCode, data: Partial<Translations>): void {
@@ -82,7 +103,6 @@ function writeLanguageCache(langCode: LanguageCode, data: Partial<Translations>)
   try {
     localStorage.setItem(`${PER_LANG_CACHE_PREFIX}${langCode}`, JSON.stringify(data));
   } catch {
-    // If quota exceeded, clear older v2 language caches and legacy cache, then retry
     try {
       for (let i = localStorage.length - 1; i >= 0; i--) {
         const k = localStorage.key(i);
@@ -100,14 +120,12 @@ function writeLanguageCache(langCode: LanguageCode, data: Partial<Translations>)
 }
 
 export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const [currentLanguage, setCurrentLanguage] = useState<LanguageCode>(() => {
-    return (localStorage.getItem('appLanguage') as LanguageCode) || 'id';
-  });
+  const [currentLanguage, setCurrentLanguage] = useState<LanguageCode>(() => getInitialLanguageCode());
   const [translations, setTranslations] = useState<Translations>(() => {
-    const initialLang = (localStorage.getItem('appLanguage') as LanguageCode) || 'id';
+    const initialLang = getInitialLanguageCode();
     if (initialLang === 'id') return idStrings;
     const cached = readLanguageCache(initialLang);
-    return cached ? ({ ...idStrings, ...cached } as Translations) : idStrings;
+    return cached ? ({ ...idStrings, ...cached } as Translations) : ({ ...idStrings, ...enStrings } as Translations);
   });
   const [isLoading, setIsLoading] = useState(false);
   const [translationError, setTranslationError] = useState<string | null>(null);
@@ -117,13 +135,24 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
   }, [currentLanguage]);
 
   const translateAndApply = useCallback(
-    async (langCode: LanguageCode, { background = false }: { background?: boolean } = {}) => {
+    async (
+      langCode: LanguageCode,
+      { background = false, explicit = false }: { background?: boolean; explicit?: boolean } = {}
+    ) => {
       setTranslationError(null);
+
+      if (explicit) {
+        try {
+          localStorage.setItem(EXPLICIT_LANG_FLAG, 'true');
+          localStorage.setItem('appLanguage', langCode);
+        } catch {
+          // ignore storage errors
+        }
+      }
 
       if (langCode === 'id') {
         setTranslations(idStrings);
         setCurrentLanguage('id');
-        localStorage.setItem('appLanguage', 'id');
         return;
       }
 
@@ -138,19 +167,22 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
         }
       }
 
+      // Immediately apply static/cached strings (especially instant English 'enStrings')
+      if (Object.keys(cached).length > 0) {
+        setTranslations({ ...idStrings, ...cached } as Translations);
+        if (langCode === 'en') {
+          setCurrentLanguage('en');
+        }
+      }
+
       if (Object.keys(missingEntries).length === 0) {
         setTranslations({ ...idStrings, ...cached } as Translations);
         setCurrentLanguage(langCode);
-        localStorage.setItem('appLanguage', langCode);
         return;
       }
 
-      // Apply whatever cached strings exist right away while missing keys translate
-      if (Object.keys(cached).length > 0) {
-        setTranslations({ ...idStrings, ...cached } as Translations);
-      }
-
-      if (!background) {
+      const showSpinner = !background && langCode !== 'en';
+      if (showSpinner) {
         setIsLoading(true);
       }
 
@@ -165,6 +197,7 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
         const mergedRaw: Partial<Translations> = {
           ...cached,
           ...deltaTranslations,
+          ...(langCode === 'en' ? enStrings : {}),
         };
         writeLanguageCache(langCode, mergedRaw);
 
@@ -175,16 +208,18 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
 
         setTranslations(fullTranslations);
         setCurrentLanguage(langCode);
-        localStorage.setItem('appLanguage', langCode);
+        if (explicit) {
+          localStorage.setItem('appLanguage', langCode);
+        }
       } catch (error: any) {
         console.error('Failed to translate:', error);
-        if (!background) {
+        if (showSpinner) {
           setTranslationError(
             error?.message || `Failed to switch language to ${langCode}. Please try again.`
           );
         }
       } finally {
-        if (!background) {
+        if (showSpinner) {
           setIsLoading(false);
         }
       }
@@ -192,7 +227,7 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
     []
   );
 
-  // On mount, if persisted language is non-'id' and has missing keys, fill them in background
+  // On mount, if active language is non-'id' and has missing keys, fill them silently in background
   useEffect(() => {
     if (currentLanguage !== 'id') {
       const cached = readLanguageCache(currentLanguage) || {};
@@ -200,7 +235,7 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
         (key) => typeof cached[key] !== 'string' || cached[key]!.trim().length === 0
       );
       if (hasMissing) {
-        translateAndApply(currentLanguage, { background: true });
+        void translateAndApply(currentLanguage, { background: true, explicit: false });
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -208,15 +243,18 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
 
   const changeLanguage = useCallback(
     async (langCode: LanguageCode) => {
-      if (langCode === currentLanguage && langCode === 'id') return;
-      await translateAndApply(langCode, { background: false });
+      await translateAndApply(langCode, { background: false, explicit: true });
     },
-    [currentLanguage, translateAndApply]
+    [translateAndApply]
   );
 
   const t = useCallback(
     (key: TranslationKeys, options?: Record<string, string | number>): string => {
-      let text = translations[key] ?? idStrings[key] ?? String(key);
+      let text =
+        translations[key] ??
+        (currentLanguage === 'en' ? enStrings[key] : undefined) ??
+        idStrings[key] ??
+        String(key);
       if (options) {
         for (const optKey in options) {
           text = text.replace(new RegExp(`{{${optKey}}}`, 'g'), String(options[optKey]));
@@ -224,7 +262,7 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
       }
       return text;
     },
-    [translations]
+    [currentLanguage, translations]
   );
 
   return (

@@ -4,11 +4,13 @@ import {
   fetchPiPaymentReadiness,
   fetchPiSessionMe,
   logoutPiServerSession,
+  PiAuthError,
   startPiDonationPayment,
   type DonationCallbacks,
   type PiPaymentRecord,
   type VerifiedPiUser,
 } from '../services/piService';
+import type { TranslationKeys } from './LanguageContext';
 
 export type AuthMode = 'pi' | 'guest' | null;
 
@@ -18,6 +20,7 @@ interface PiAuthContextValue {
   authMode: AuthMode;
   isAuthenticating: boolean;
   authError: string | null;
+  authErrorKey: TranslationKeys | null;
   apiKeyConfigured: boolean;
   donationHistory: PiPaymentRecord[];
   clearAuthError: () => void;
@@ -47,6 +50,7 @@ export const PiAuthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   });
   const [isAuthenticating, setIsAuthenticating] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authErrorKey, setAuthErrorKey] = useState<TranslationKeys | null>(null);
   const [apiKeyConfigured, setApiKeyConfigured] = useState(false);
   const [donationHistory, setDonationHistory] = useState<PiPaymentRecord[]>(() => {
     try {
@@ -90,11 +94,13 @@ export const PiAuthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const clearAuthError = useCallback(() => {
     setAuthError(null);
+    setAuthErrorKey(null);
   }, []);
 
   const signInWithPi = useCallback(async (): Promise<VerifiedPiUser> => {
     setIsAuthenticating(true);
     setAuthError(null);
+    setAuthErrorKey(null);
     try {
       const result = await authenticateWithPiSdk(tokenRef.current);
       tokenRef.current = result.token;
@@ -105,8 +111,13 @@ export const PiAuthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       localStorage.setItem('isLoggedIn', 'true');
       return result.user;
     } catch (err: any) {
-      const msg = err?.message || 'Gagal masuk dengan akun Pi Network.';
-      setAuthError(msg);
+      if (err instanceof PiAuthError) {
+        setAuthErrorKey(err.translationKey);
+        setAuthError(err.message);
+      } else {
+        setAuthErrorKey('piErrGeneric');
+        setAuthError(err?.message || 'Unable to sign in with Pi Network.');
+      }
       throw err;
     } finally {
       setIsAuthenticating(false);
@@ -115,6 +126,7 @@ export const PiAuthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const signInAsGuest = useCallback(() => {
     setAuthError(null);
+    setAuthErrorKey(null);
     tokenRef.current = null;
     setPiUser(null);
     setSessionToken(null);
@@ -130,6 +142,7 @@ export const PiAuthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setPiUser(null);
     setAuthMode(null);
     setAuthError(null);
+    setAuthErrorKey(null);
     localStorage.removeItem(AUTH_MODE_KEY);
     localStorage.removeItem('isLoggedIn');
   }, []);
@@ -181,6 +194,7 @@ export const PiAuthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         authMode,
         isAuthenticating,
         authError,
+        authErrorKey,
         apiKeyConfigured,
         donationHistory,
         clearAuthError,
