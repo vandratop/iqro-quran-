@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { ChevronUp, ChevronDown } from 'lucide-react';
+import { useTranslation } from '../../contexts/LanguageContext';
 
 const ScrollButtons: React.FC = () => {
+    const { t } = useTranslation();
     const [isVisible, setIsVisible] = useState(false);
     const [isScrolling, setIsScrolling] = useState(false);
     const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -47,14 +49,14 @@ const ScrollButtons: React.FC = () => {
             <button
                 onClick={scrollToTop}
                 className="bg-emerald-dark text-white rounded-full p-3 shadow-2xl hover:bg-emerald-600 transition active:scale-90"
-                aria-label="Scroll Top"
+                aria-label={t('scrollTop')}
             >
                 <ChevronUp size={24} />
             </button>
             <button
                 onClick={scrollToBottom}
                 className="bg-emerald-dark text-white rounded-full p-3 shadow-2xl hover:bg-emerald-600 transition active:scale-90"
-                aria-label="Scroll Bottom"
+                aria-label={t('scrollBottom')}
             >
                 <ChevronDown size={24} />
             </button>
