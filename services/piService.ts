@@ -1,4 +1,11 @@
 import type { PiAuthResult, PiPaymentDTO } from '../types/pi';
+import type { TranslationKeys } from '../contexts/LanguageContext';
+
+export const PI_APP_PINET_URL = 'https://iqraquran3591.pinet.com';
+export const PI_APP_DEEP_LINK = 'pi://iqraquran3591.pinet.com';
+export const PI_REGISTER_URL = 'https://minepi.com/TR5758';
+const PI_APP_STUDIO_LOGIN_URL =
+  'https://backend.appstudio-u7cm9zhmha0ruwv8.piappengine.com/pi/auth/v1/login';
 
 export interface VerifiedPiUser {
   uid: string;
@@ -22,17 +29,107 @@ export interface PiPaymentRecord {
   status: 'completed';
 }
 
+export class PiAuthError extends Error {
+  translationKey: TranslationKeys;
+
+  constructor(translationKey: TranslationKeys, fallbackMessage?: string) {
+    super(fallbackMessage || translationKey);
+    this.name = 'PiAuthError';
+    this.translationKey = translationKey;
+  }
+}
+
 let sdkInitPromise: Promise<void> | null = null;
 
 export function isPiSdkAvailable(): boolean {
   return typeof window !== 'undefined' && Boolean(window.Pi);
 }
 
+/**
+ * Detect whether the app is currently running inside Pi Browser or Pi Sandbox.
+ * Regular external browsers (Chrome, Safari, Edge, AI Studio Preview) return false.
+ */
+export function isPiBrowserOrSandbox(): boolean {
+  if (typeof window === 'undefined') return false;
+
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+  if (/PiBrowser|Pi\s?Network/i.test(ua)) {
+    return true;
+  }
+
+  const host = window.location.hostname.toLowerCase();
+  if (host.endsWith('.pinet.com') || host.endsWith('.minepi.com')) {
+    return true;
+  }
+
+  const ref = typeof document !== 'undefined' ? (document.referrer || '').toLowerCase() : '';
+  if (ref.includes('minepi.com') || ref.includes('pinet.com')) {
+    return true;
+  }
+
+  try {
+    const ancestors = (window.location as unknown as { ancestorOrigins?: DOMStringList }).ancestorOrigins;
+    if (ancestors) {
+      for (let i = 0; i < ancestors.length; i++) {
+        const origin = ancestors[i].toLowerCase();
+        if (origin.includes('minepi.com') || origin.includes('pinet.com')) {
+          return true;
+        }
+      }
+    }
+  } catch {
+    // ignore cross-origin ancestor inspection errors
+  }
+
+  return false;
+}
+
+export function isMobileUserAgent(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+}
+
+/**
+ * Redirects external-browser users to Pi Browser / Pi Sign-In gateway for IQRO Quran.
+ */
+export function redirectToPiBrowserApp(): void {
+  if (typeof window === 'undefined') return;
+
+  if (isMobileUserAgent()) {
+    // Attempt native Pi Browser deep-link, then fall back to PiNet gateway URL
+    try {
+      window.location.href = PI_APP_DEEP_LINK;
+    } catch {
+      // ignore deep link scheme error
+    }
+    window.setTimeout(() => {
+      try {
+        if (window.top && window.top !== window.self) {
+          window.top.location.href = PI_APP_PINET_URL;
+          return;
+        }
+      } catch {
+        // Cross-origin iframe blocked top navigation; fall back to current frame
+      }
+      window.location.assign(PI_APP_PINET_URL);
+    }, 650);
+    return;
+  }
+
+  try {
+    if (window.top && window.top !== window.self) {
+      window.top.location.href = PI_APP_PINET_URL;
+      return;
+    }
+  } catch {
+    // Cross-origin iframe blocked top navigation; fall back to current frame
+  }
+  window.location.assign(PI_APP_PINET_URL);
+}
+
 export async function ensurePiSdkInitialized(): Promise<void> {
   if (typeof window === 'undefined' || !window.Pi) {
-    throw new Error(
-      'Pi SDK belum tersedia. Pastikan aplikasi dibuka di Pi Browser atau Pi Sandbox dan script Pi SDK termuat.'
-    );
+    throw new PiAuthError('piErrSdkUnavailable');
   }
 
   if (!sdkInitPromise) {
@@ -77,37 +174,88 @@ export async function authenticateWithPiSdk(
   await ensurePiSdkInitialized();
 
   if (!window.Pi) {
-    throw new Error('Pi SDK tidak tersedia.');
+    throw new PiAuthError('piErrSdkUnavailable');
   }
 
-  // Step 1: Sign the user in in the browser, requesting username + payments scopes.
-  // Keep ONLY accessToken; ignore browser-supplied uid and username.
-  const authResult: PiAuthResult = await window.Pi.authenticate(
-    ['username', 'payments'],
-    (incompletePayment: PiPaymentDTO) => {
-      void reportIncompletePaymentToServer(incompletePayment, bearerTokenForIncomplete);
+  let authResult: PiAuthResult;
+  try {
+    // Step 1: Sign the user in in the browser, requesting username + payments scopes.
+    // Keep ONLY accessToken; ignore browser-supplied uid and username.
+    authResult = await window.Pi.authenticate(
+      ['username', 'payments'],
+      (incompletePayment: PiPaymentDTO) => {
+        void reportIncompletePaymentToServer(incompletePayment, bearerTokenForIncomplete);
+      }
+    );
+  } catch (err: any) {
+    const rawMsg = String(err?.message || '').toLowerCase();
+    if (rawMsg.includes('cancel')) {
+      throw new PiAuthError('piErrCancelled');
     }
-  );
+    throw new PiAuthError('piErrGeneric', err?.message);
+  }
 
   if (!authResult?.accessToken) {
-    throw new Error('Token akses Pi Network tidak diterima dari Pi SDK.');
+    throw new PiAuthError('piErrTokenMissing');
   }
 
-  // Step 2: Exchange accessToken strictly server-side with App Studio via Express API.
-  const res = await fetch('/api/pi/auth/login', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    credentials: 'include',
-    body: JSON.stringify({
-      accessToken: authResult.accessToken,
-    }),
-  });
+  // Step 2: Exchange accessToken strictly server-side via Express API.
+  let res: Response;
+  try {
+    res = await fetch('/api/pi/auth/login', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      credentials: 'include',
+      body: JSON.stringify({
+        accessToken: authResult.accessToken,
+      }),
+    });
+  } catch {
+    throw new PiAuthError('piErrNetwork');
+  }
+
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  const isBackendMissing =
+    res.status === 404 || res.status === 405 || !contentType.includes('application/json');
+
+  // If deployed on a static-only host without Express (/api/*), fall back to single browser-side App Studio exchange
+  if (isBackendMissing) {
+    try {
+      const staticRes = await fetch(PI_APP_STUDIO_LOGIN_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ accessToken: authResult.accessToken }),
+      });
+      const staticData = await staticRes.json().catch(() => ({}));
+      const uid = staticData?.user?.uid || staticData?.uid;
+      const username = staticData?.user?.username || staticData?.username;
+      const sessionToken = staticData?.sessionToken || staticData?.token;
+
+      if (!staticRes.ok || !uid || !username || !sessionToken) {
+        throw new PiAuthError('piErrServerVerifyFailed');
+      }
+
+      return {
+        token: sessionToken,
+        authType: 'pi',
+        user: { uid, username },
+      };
+    } catch (err) {
+      if (err instanceof PiAuthError) throw err;
+      throw new PiAuthError('piErrNetwork');
+    }
+  }
 
   const payload = await res.json().catch(() => ({}));
   if (!res.ok || !payload?.user?.uid || !payload?.user?.username || !payload?.token) {
-    throw new Error(payload?.error || 'Gagal memverifikasi sesi Pi Network di server.');
+    if (payload?.errorCode === 'piErrNetwork') {
+      throw new PiAuthError('piErrNetwork', payload?.error);
+    }
+    throw new PiAuthError('piErrServerVerifyFailed', payload?.error);
   }
 
   return payload as PiLoginResponse;
@@ -179,7 +327,7 @@ export async function startPiDonationPayment(
   await ensurePiSdkInitialized();
 
   if (!window.Pi) {
-    throw new Error('Pi SDK tidak tersedia.');
+    throw new PiAuthError('piErrSdkUnavailable');
   }
 
   const authHeaders: Record<string, string> = {
