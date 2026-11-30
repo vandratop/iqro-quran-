@@ -1,44 +1,60 @@
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Search, Share2, Copy, Check, Eye, EyeOff, Languages, Play, Volume2, ChevronDown } from 'lucide-react';
+import { Search, Share2, Copy, Check, Languages, Play, ChevronDown } from 'lucide-react';
 import { DOA_LIST } from '../constants';
 import { fetchTranslationEditions } from '../services/quranService';
 import { formatHonorifics } from '../utils/honorifics';
-import { useTranslation, TranslationKeys } from '../contexts/LanguageContext'; // NEW: Import TranslationKeys
-import { generateSpeech } from '../services/geminiService'; // Import generateSpeech
+import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
+import { generateSpeech } from '../services/geminiService';
+import { getLanguageDisplayName, getQuranEditionForLanguage } from '../utils/quranTranslations';
 
-const DoaModule: React.FC = () => { // Removed t prop, will use useTranslation hook directly
-  const { t } = useTranslation();
+const DoaModule: React.FC = () => {
+  const { t, currentLanguage } = useTranslation();
   const [search, setSearch] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [showLatin, setShowLatin] = useState(false);
   const [showTranslation, setShowTranslation] = useState(false);
-  const [translationLang, setTranslationLang] = useState('id.indonesian');
+  const [translationLang, setTranslationLang] = useState(() => getQuranEditionForLanguage(currentLanguage));
   const [availableTranslations, setAvailableTranslations] = useState<any[]>([]);
   const [playingId, setPlayingId] = useState<string | null>(null);
-  const audioRef = useRef<HTMLAudioElement | null>(null); // For playing original audio if available
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
-    fetchTranslationEditions().then(setAvailableTranslations);
+    setTranslationLang(getQuranEditionForLanguage(currentLanguage));
+  }, [currentLanguage]);
+
+  useEffect(() => {
+    fetchTranslationEditions().then(setAvailableTranslations).catch(() => {});
   }, []);
 
-  const filteredDoa = DOA_LIST.filter(d => 
-    d.title.toLowerCase().includes(search.toLowerCase()) ||
-    d.translation.toLowerCase().includes(search.toLowerCase()) ||
-    d.arabic.includes(search) // Also search in Arabic
-  );
+  const localizedDoas = DOA_LIST.map((d) => ({
+    ...d,
+    localizedTitle: t(`doa_${d.id}_title` as TranslationKeys),
+    localizedTranslation: t(`doa_${d.id}_translation` as TranslationKeys),
+    localizedSource: t(`doa_${d.id}_source` as TranslationKeys),
+  }));
 
-  const handleCopy = (doa: any) => {
-    const text = `${doa.arabic}\n\n${doa.translation}\n(${doa.source})\n\nShare via Iqro Quran Digital | by Te_eR™ Inovative`;
+  const filteredDoa = localizedDoas.filter(d => {
+    const q = search.toLowerCase();
+    return (
+      d.localizedTitle.toLowerCase().includes(q) ||
+      d.localizedTranslation.toLowerCase().includes(q) ||
+      d.latin.toLowerCase().includes(q) ||
+      d.arabic.includes(search)
+    );
+  });
+
+  const handleCopy = (doa: typeof localizedDoas[number]) => {
+    const text = `${doa.arabic}\n\n${doa.localizedTranslation}\n(${doa.localizedSource})\n\nShare via Iqro Quran Digital | by Te_eR™ Inovative`;
     navigator.clipboard.writeText(text);
     setCopiedId(doa.id);
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  const handleNativeShare = async (doa: any) => {
+  const handleNativeShare = async (doa: typeof localizedDoas[number]) => {
     const shareData = {
-      title: t('doaTitle' as TranslationKeys) + ' - ' + doa.title,
-      text: `${doa.arabic}\n\n${doa.translation}\n(${doa.source})\n\nShare via Iqro Quran Digital | by Te_eR™ Inovative`,
+      title: t('doaTitle' as TranslationKeys) + ' - ' + doa.localizedTitle,
+      text: `${doa.arabic}\n\n${doa.localizedTranslation}\n(${doa.localizedSource})\n\nShare via Iqro Quran Digital | by Te_eR™ Inovative`,
       url: window.location.href
     };
     if (navigator.share) {
@@ -48,9 +64,8 @@ const DoaModule: React.FC = () => { // Removed t prop, will use useTranslation h
     }
   };
 
-  const handlePlayDoa = async (doa: any) => {
+  const handlePlayDoa = async (doa: typeof localizedDoas[number]) => {
     if (playingId === doa.id) {
-        // Stop current playback
         if (audioRef.current) audioRef.current.pause();
         setPlayingId(null);
         return;
@@ -59,15 +74,13 @@ const DoaModule: React.FC = () => { // Removed t prop, will use useTranslation h
     setPlayingId(doa.id);
 
     try {
-        // First, try playing Arabic text
         const arabicPlayback = await generateSpeech(doa.arabic, 'Arabic', 'Kore', true);
         const arabicControls = arabicPlayback.play();
         
         arabicControls.controls.onended = async () => {
-            // After Arabic, if translation is shown, play translation
             if (showTranslation) {
-                const langName = availableTranslations.find(et => et.identifier === translationLang)?.language || 'Indonesian';
-                const translationPlayback = await generateSpeech(doa.translation, langName, 'Kore', false); // Translation is not Arabic
+                const langName = getLanguageDisplayName(currentLanguage);
+                const translationPlayback = await generateSpeech(doa.localizedTranslation, langName, 'Kore', false);
                 const translationControls = translationPlayback.play();
                 translationControls.controls.onended = () => setPlayingId(null);
             } else {
@@ -114,7 +127,7 @@ const DoaModule: React.FC = () => { // Removed t prop, will use useTranslation h
         </div>
       </div>
 
-      {showTranslation && (
+      {showTranslation && availableTranslations.length > 0 && (
         <div className="flex items-center gap-2 bg-slate-50 dark:bg-slate-800 px-3 py-1 rounded-xl border border-slate-200 dark:border-slate-700 flex-shrink min-w-0 mb-6">
           <Languages size={14} className="text-emerald-500 flex-shrink-0" />
           <select 
@@ -138,35 +151,35 @@ const DoaModule: React.FC = () => { // Removed t prop, will use useTranslation h
               className="group bg-white dark:bg-dark-blue-card p-6 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-800 relative overflow-hidden transition-all duration-300 open:ring-2 open:ring-emerald-500/20"
             >
               <summary className="list-none cursor-pointer flex justify-between items-start font-bold text-lg text-slate-900 dark:text-white group-hover:text-emerald-600 transition-colors mb-4 min-h-[44px]">
-                <h2 className="flex-grow text-left pr-4">{doa.title}</h2>
-                <span className="text-xs font-black bg-emerald-light/20 text-emerald-dark dark:text-emerald-light px-3 py-1 rounded-full shrink-0">{doa.source}</span>
+                <h2 className="flex-grow text-left pr-4">{doa.localizedTitle}</h2>
+                <span className="text-xs font-black bg-emerald-light/20 text-emerald-dark dark:text-emerald-light px-3 py-1 rounded-full shrink-0">{doa.localizedSource}</span>
                 <ChevronDown className="text-gray-400 group-open:rotate-180 transition-transform ml-2 shrink-0" size={20} />
               </summary>
                 <div className="space-y-3 pt-4 border-t border-slate-100 dark:border-slate-700">
                     <p className="text-right font-arabic text-2xl text-slate-900 dark:text-white leading-relaxed mb-6" dir="rtl">{doa.arabic}</p>
                     <div className="space-y-3 mb-4">
                         {showLatin && <p className="text-emerald-600 dark:text-emerald-400 text-sm italic">{doa.latin}</p>}
-                        {showTranslation && <p className="text-slate-600 dark:text-slate-400 font-medium leading-relaxed">"{formatHonorifics(doa.translation)}"</p>}
+                        {showTranslation && <p className="text-slate-600 dark:text-slate-400 font-medium leading-relaxed">"{formatHonorifics(doa.localizedTranslation)}"</p>}
                     </div>
                     <div className="flex flex-wrap items-center gap-2 justify-end pt-4 border-t border-slate-100 dark:border-slate-700">
                       <button 
                         onClick={() => handlePlayDoa(doa)} 
                         className={`p-2.5 rounded-xl transition shadow-sm min-h-[44px] min-w-[44px] ${playingId === doa.id ? 'bg-emerald-600 text-white animate-pulse' : 'bg-slate-50 dark:bg-slate-800 text-slate-400'}`}
-                        aria-label={`${t('playDoa' as TranslationKeys)} ${doa.title}`}
+                        aria-label={`${t('playDoa' as TranslationKeys)} ${doa.localizedTitle}`}
                       >
                         <Play size={16} fill={playingId === doa.id ? "white" : "none"} />
                       </button>
                       <button 
                         onClick={() => handleCopy(doa)}
                         className={`p-2.5 rounded-xl transition shadow-sm min-h-[44px] min-w-[44px] ${copiedId === doa.id ? 'bg-blue-600 text-white' : 'bg-slate-50 dark:bg-slate-800 text-slate-400 hover:text-blue-500'}`}
-                        aria-label={`${t('copyDoa' as TranslationKeys)} ${doa.title}`}
+                        aria-label={`${t('copyDoa' as TranslationKeys)} ${doa.localizedTitle}`}
                       >
                         {copiedId === doa.id ? <Check size={16} /> : <Copy size={16} />}
                       </button>
                       <button 
                         onClick={() => handleNativeShare(doa)} 
                         className="p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-400 rounded-xl hover:bg-emerald-600 hover:text-white transition shadow-sm min-h-[44px] min-w-[44px]"
-                        aria-label={`${t('shareDoa' as TranslationKeys)} ${doa.title}`}
+                        aria-label={`${t('shareDoa' as TranslationKeys)} ${doa.localizedTitle}`}
                       >
                         <Share2 size={16} />
                       </button>
