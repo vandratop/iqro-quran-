@@ -103,7 +103,7 @@ const BookmarksView: React.FC<BookmarksViewProps> = ({ onNavigate }) => {
                                     <button 
                                         onClick={() => toggleBookmark(item)} 
                                         className="p-2 text-gray-400 group-hover:text-red-500 transition-colors rounded-full min-h-[44px] min-w-[44px] flex items-center justify-center"
-                                        aria-label={t('Hapus bookmark untuk' as TranslationKeys) + ` ${item.latin}`}
+                                        aria-label={`${t('removeBookmark')} ${item.latin}`}
                                     >
                                         <BookmarkMinus size={18} />
                                     </button>

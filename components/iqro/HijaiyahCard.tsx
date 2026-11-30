@@ -1,10 +1,11 @@
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Loader2, Bookmark, CheckCircle2, Info, X } from 'lucide-react';
 import { useIqroProgress } from '../../hooks/useIqroProgress';
 import { useIqroBookmarks, IqroBookmark } from '../../hooks/useIqroBookmarks';
 import { IqroItem } from '../../types';
 import { useTranslation } from '../../contexts/LanguageContext';
+import { translateQuranMeaning } from '../../utils/quranTranslations';
 
 interface HijaiyahCardProps {
     id: string;
@@ -33,8 +34,24 @@ export const HijaiyahCard: React.FC<HijaiyahCardProps> = ({
 }) => {
     const { progress } = useIqroProgress();
     const { isBookmarked, toggleBookmark } = useIqroBookmarks();
-    const { t } = useTranslation();
+    const { t, currentLanguage } = useTranslation();
     const [showTooltip, setShowTooltip] = useState(false);
+    const [translatedTip, setTranslatedTip] = useState<string | null>(null);
+
+    useEffect(() => {
+        setTranslatedTip(null);
+    }, [currentLanguage, item.keterangan]);
+
+    useEffect(() => {
+        if (!showTooltip || !item.keterangan || currentLanguage === 'id') return;
+        let cancelled = false;
+        translateQuranMeaning(`iqro_tip_${id}`, item.keterangan, currentLanguage).then((translated) => {
+            if (!cancelled) setTranslatedTip(translated);
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [showTooltip, item.keterangan, currentLanguage, id]);
 
     const bookmarked = isBookmarked(id);
     const isCompleted = progress[id];
@@ -134,7 +151,9 @@ export const HijaiyahCard: React.FC<HijaiyahCardProps> = ({
                             <p className="font-bold mb-1 text-emerald-light border-b border-slate-700 pb-1 flex items-center gap-1 uppercase tracking-tighter">
                                 <Info size={12} /> {t('tipTitle')}
                             </p>
-                            <p className="leading-relaxed opacity-90 italic">{item.keterangan}</p>
+                            <p className="leading-relaxed opacity-90 italic">
+                                {currentLanguage === 'id' ? item.keterangan : (translatedTip ?? item.keterangan)}
+                            </p>
                             <div className="absolute bottom-full right-3 -mb-1 border-8 border-transparent border-b-slate-900"></div>
                         </div>
                     )}
