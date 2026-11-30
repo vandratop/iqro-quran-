@@ -110,7 +110,7 @@ export interface CertificateData {
   score: number; // For Setoran Berhadiah, or could be level completion for Iqro
   badge?: 'gold' | 'silver' | 'bronze' | null;
   date: string;
-  appLanguage: 'id' | 'en' | 'ar'; // For localization of certificate text
+  appLanguage: string; // For localization of certificate text
 }
 
 // NEW INTERFACE: VoiceTrigger

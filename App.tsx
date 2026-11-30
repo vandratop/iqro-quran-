@@ -172,6 +172,7 @@ interface MainLayoutProps {
 
 const MainLayout: React.FC<MainLayoutProps> = ({ isLoggedIn, handleLogout }) => {
   const { theme } = useTheme();
+  const { isRTL } = useTranslation();
   const { isReadingMode, zoom } = useUI();
   const [isSidebarOpen, setSidebarOpen] = useState(false);
   const [isSettingsOpen, setSettingsOpen] = useState(false);
@@ -206,7 +207,15 @@ const MainLayout: React.FC<MainLayoutProps> = ({ isLoggedIn, handleLogout }) => 
       <div className="bg-soft-white dark:bg-dark-blue text-gray-800 dark:text-gray-200 min-h-screen w-full max-w-full overflow-x-clip">
         <div className="flex w-full min-w-0">
           {!isReadingMode && <Sidebar isSidebarOpen={isSidebarOpen} setSidebarOpen={setSidebarOpen} />}
-          <div className={`flex-1 min-w-0 w-full flex flex-col transition-all duration-300 ${isReadingMode ? 'md:ml-0' : 'md:ml-56 lg:ml-64'}`}>
+          <div
+            className={`flex-1 min-w-0 w-full flex flex-col transition-all duration-300 ${
+              isReadingMode
+                ? 'md:ml-0 md:mr-0'
+                : isRTL
+                ? 'md:mr-56 lg:mr-64'
+                : 'md:ml-56 lg:ml-64'
+            }`}
+          >
              {!isReadingMode && <Header 
                 onMenuClick={() => setSidebarOpen(!isSidebarOpen)} 
                 onSettingsClick={() => setSettingsOpen(!isSettingsOpen)}
@@ -310,7 +319,7 @@ const Header: React.FC<HeaderProps> = ({ onMenuClick, onSettingsClick, isSetting
 
 const Sidebar: React.FC<{ isSidebarOpen: boolean; setSidebarOpen: (isOpen: boolean) => void }> = ({ isSidebarOpen, setSidebarOpen }) => {
     const location = useLocation();
-    const { t } = useTranslation();
+    const { t, isRTL } = useTranslation();
     const navItems = [
         { path: '/', icon: HomeIcon, label: t('dashboard' as TranslationKeys) },
         { path: '/mushaf', icon: BookOpen, label: t('mushaf' as TranslationKeys) },
@@ -333,8 +342,12 @@ const Sidebar: React.FC<{ isSidebarOpen: boolean; setSidebarOpen: (isOpen: boole
         { path: '/donation', icon: Coins, label: t('donation' as TranslationKeys) },
     ];
 
+    const drawerPositionClass = isRTL
+      ? `right-0 border-l ${isSidebarOpen ? 'translate-x-0' : 'translate-x-full'}`
+      : `left-0 border-r ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'}`;
+
     return (
-        <aside className={`fixed top-0 left-0 h-full bg-white dark:bg-dark-blue-card w-64 md:w-56 lg:w-64 z-40 transform ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'} md:translate-x-0 transition-transform duration-300 ease-in-out border-r border-gray-200 dark:border-gray-700 flex flex-col`}>
+        <aside className={`fixed top-0 ${drawerPositionClass} h-full bg-white dark:bg-dark-blue-card w-64 md:w-56 lg:w-64 z-40 transform md:translate-x-0 transition-transform duration-300 ease-in-out border-gray-200 dark:border-gray-700 flex flex-col`}>
             <div className="flex items-center justify-between p-4 border-b border-gray-200 dark:border-gray-700">
                 <div className="flex items-center gap-2">
                     <img

@@ -117,24 +117,35 @@ function extractPiSession(req: express.Request): VerifiedPiSession | null {
   return verifyPiSessionToken(cookies[PI_SESSION_COOKIE_NAME]);
 }
 
-function setPiSessionCookie(res: express.Response, token: string): void {
+function isHttpsRequest(req: express.Request): boolean {
+  const forwardedProto = String(req.headers["x-forwarded-proto"] || "").toLowerCase();
+  return req.secure || forwardedProto.split(",")[0].trim() === "https";
+}
+
+function setPiSessionCookie(
+  req: express.Request,
+  res: express.Response,
+  token: string
+): void {
+  const isHttps = isHttpsRequest(req);
   res.cookie(PI_SESSION_COOKIE_NAME, token, {
     httpOnly: true,
-    secure: true,
-    sameSite: "none",
+    secure: isHttps,
+    sameSite: isHttps ? "none" : "lax",
     path: "/",
     maxAge: 24 * 60 * 60 * 1000,
-    partitioned: true,
+    ...(isHttps ? { partitioned: true } : {}),
   } as express.CookieOptions);
 }
 
-function clearPiSessionCookie(res: express.Response): void {
+function clearPiSessionCookie(req: express.Request, res: express.Response): void {
+  const isHttps = isHttpsRequest(req);
   res.clearCookie(PI_SESSION_COOKIE_NAME, {
     httpOnly: true,
-    secure: true,
-    sameSite: "none",
+    secure: isHttps,
+    sameSite: isHttps ? "none" : "lax",
     path: "/",
-    partitioned: true,
+    ...(isHttps ? { partitioned: true } : {}),
   } as express.CookieOptions);
 }
 
@@ -349,10 +360,11 @@ async function startServer() {
         uid: verifiedUid,
         username: verifiedUsername,
       });
-      setPiSessionCookie(res, sessionToken);
+      setPiSessionCookie(req, res, sessionToken);
 
       res.json({
         token: sessionToken,
+        sessionToken,
         authType: "pi",
         user: {
           uid: verifiedUid,
@@ -387,7 +399,7 @@ async function startServer() {
   });
 
   app.post("/api/pi/auth/logout", (req, res) => {
-    clearPiSessionCookie(res);
+    clearPiSessionCookie(req, res);
     res.json({ success: true });
   });
 
