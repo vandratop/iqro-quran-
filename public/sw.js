@@ -1,13 +1,9 @@
-const CACHE_NAME = 'iqro-quran-v3';
+const CACHE_NAME = 'iqro-quran-v4';
 const MUROTAL_AUDIO_CACHE = 'iqro-murotal-audio-v1';
 const ASSETS_TO_CACHE = [
-  '/',
-  '/index.html',
   '/manifest.json',
-  '/index.css',
-  '/index.tsx',
-  'https://cdn.tailwindcss.com',
-  'https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Poppins:wght@300;400;600&display=swap'
+  '/favicon.gif',
+  '/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg',
 ];
 
 self.addEventListener('install', (event) => {
@@ -90,7 +86,22 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
 
   // Never intercept non-GET requests or local backend API calls
-  if (request.method !== 'GET' || (url.origin === self.location.origin && url.pathname.startsWith('/api/'))) {
+  if (
+    request.method !== 'GET' ||
+    (url.origin === self.location.origin && url.pathname.startsWith('/api/'))
+  ) {
+    return;
+  }
+
+  // Never cache Vite dev module files or HMR resources
+  if (
+    url.origin === self.location.origin &&
+    (url.pathname.startsWith('/@') ||
+      url.pathname.startsWith('/node_modules/') ||
+      url.pathname.endsWith('.tsx') ||
+      url.pathname.endsWith('.ts') ||
+      url.pathname === '/sw.js')
+  ) {
     return;
   }
 
@@ -109,7 +120,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Strategy for Quran & Reciter metadata APIs (Cache with network refresh / offline fallback)
+  // Strategy for Quran & Reciter metadata APIs (Network-first with offline fallback)
   if (url.origin === 'https://api.alquran.cloud' || url.hostname.endsWith('mp3quran.net')) {
     event.respondWith(
       caches.open(CACHE_NAME).then((cache) => {
@@ -126,22 +137,25 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Strategy for static assets
+  // Strategy for HTML/app shell & static assets: Network-First so app updates appear immediately
   event.respondWith(
-    caches.match(request).then((response) => {
-      return response || fetch(request).then((networkResponse) => {
-        if (request.method === 'GET' && networkResponse && networkResponse.status === 200) {
+    fetch(request)
+      .then((networkResponse) => {
+        if (networkResponse && networkResponse.status === 200 && url.origin === self.location.origin) {
           const responseToCache = networkResponse.clone();
           caches.open(CACHE_NAME).then((cache) => {
             cache.put(request, responseToCache);
           });
         }
         return networkResponse;
-      });
-    }).catch(() => {
-      if (request.mode === 'navigate') {
-        return caches.match('/index.html');
-      }
-    })
+      })
+      .catch(async () => {
+        const cached = await caches.match(request);
+        if (cached) return cached;
+        if (request.mode === 'navigate') {
+          return caches.match('/index.html');
+        }
+        return Response.error();
+      })
   );
 });
