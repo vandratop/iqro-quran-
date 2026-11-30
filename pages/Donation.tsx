@@ -12,6 +12,11 @@ import {
 } from 'lucide-react';
 import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
 import { usePiAuth } from '../contexts/PiAuthContext';
+import {
+  isPiBrowserOrSandbox,
+  PiAuthError,
+  redirectToPiBrowserApp,
+} from '../services/piService';
 import { triggerHaptic } from '../utils/haptics';
 
 const PRESET_AMOUNTS = [1, 3, 5, 10];
@@ -73,13 +78,24 @@ const Donation: React.FC = () => {
     triggerHaptic('tap');
     setPhase('idle');
     setStatusMessage('');
+
+    if (!isPiBrowserOrSandbox()) {
+      setStatusMessage(t('piRedirectingNotice' as TranslationKeys));
+      redirectToPiBrowserApp();
+      return;
+    }
+
     try {
       await signInWithPi();
       triggerHaptic('success');
     } catch (err: any) {
       triggerHaptic('error');
       setPhase('error');
-      setStatusMessage(err?.message || t('donationErrorGeneric' as TranslationKeys));
+      const translatedMsg =
+        err instanceof PiAuthError
+          ? t(err.translationKey)
+          : err?.message || t('donationErrorGeneric' as TranslationKeys);
+      setStatusMessage(translatedMsg);
     }
   };
 
@@ -134,7 +150,11 @@ const Donation: React.FC = () => {
     } catch (err: any) {
       triggerHaptic('error');
       setPhase('error');
-      setStatusMessage(err?.message || t('donationErrorGeneric' as TranslationKeys));
+      const translatedMsg =
+        err instanceof PiAuthError
+          ? t(err.translationKey)
+          : err?.message || t('donationErrorGeneric' as TranslationKeys);
+      setStatusMessage(translatedMsg);
     }
   };
 
