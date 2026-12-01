@@ -1,26 +1,12 @@
-type Request = {
-  method?: string;
-};
+import type { ServerResponse } from 'node:http';
+import { sendJson, setPiSessionCookieHeader, type ServerlessRequest } from '../_shared';
 
-type Response = {
-  setHeader: (name: string, value: string | string[]) => void;
-  status: (code: number) => Response;
-  json: (body: unknown) => void;
-};
-
-export default function handler(req: Request, res: Response) {
-  res.setHeader('Cache-Control', 'no-store');
-
+export default function handler(req: ServerlessRequest, res: ServerResponse): void {
   if (req.method !== 'POST') {
-    res.setHeader('Allow', 'POST');
-    return res.status(405).json({ error: 'Method not allowed.' });
+    sendJson(res, 405, { error: 'Method not allowed.' });
+    return;
   }
 
-  // Atribut cookie harus cocok dengan cookie yang dipasang oleh login.ts.
-  res.setHeader(
-    'Set-Cookie',
-    'iqro_pi_session=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; Secure; SameSite=None; Partitioned'
-  );
-
-  return res.status(200).json({ success: true });
+  setPiSessionCookieHeader(req, res, '', 0);
+  sendJson(res, 200, { success: true });
 }
