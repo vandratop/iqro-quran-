@@ -38,6 +38,7 @@ import CertificatePage from './pages/CertificatePage'; // NEW IMPORT
 import AdminStats from './pages/AdminStats';
 import AdminLogin from './pages/AdminLogin';
 import Donation from './pages/Donation';
+import { triggerHaptic } from './utils/haptics';
 
 // Custom Emoji Icon component for 🗣️
 const SpeakingHeadIcon: React.FC<{ className?: string }> = ({ className }) => (
@@ -276,38 +277,47 @@ const Header: React.FC<HeaderProps> = ({ onMenuClick, onSettingsClick, isSetting
     };
 
     return (
-        <header className="sticky top-0 w-full bg-soft-white/80 dark:bg-dark-blue/80 backdrop-blur-sm z-40 flex items-center justify-between gap-2 px-3 py-3 sm:p-4 border-b border-gray-200 dark:border-gray-700">
-            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-                <button onClick={onMenuClick} className="md:hidden p-1.5 sm:p-2 rounded-full hover:bg-gray-200 dark:hover:bg-dark-blue-card min-h-[40px] min-w-[40px] flex items-center justify-center shrink-0" aria-label={t('openMenu' as TranslationKeys)}>
+        <header className="sticky top-0 w-full bg-soft-white/80 dark:bg-dark-blue/80 backdrop-blur-sm z-40 flex items-center justify-between gap-1.5 sm:gap-2 px-2.5 py-2.5 sm:p-4 border-b border-gray-200 dark:border-gray-700">
+            <div className="flex items-center gap-1.5 sm:gap-3 min-w-0 flex-1">
+                <button onClick={onMenuClick} className="md:hidden p-1.5 sm:p-2 rounded-full hover:bg-gray-200 dark:hover:bg-dark-blue-card min-h-[36px] min-w-[36px] sm:min-h-[40px] sm:min-w-[40px] flex items-center justify-center shrink-0" aria-label={t('openMenu' as TranslationKeys)}>
                     <Menu className="h-5 w-5 sm:h-6 sm:w-6 text-emerald-dark dark:text-emerald-light" />
                 </button>
-                 <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                 <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
                     <img
                       src="/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg"
                       alt="IQRO Quran Logo"
                       className="w-7 h-7 sm:w-8 sm:h-8 rounded-full object-cover shadow-sm border border-emerald-dark/20 dark:border-emerald-light/30 shrink-0"
                     />
-                    <h1 className="text-base sm:text-xl font-bold text-emerald-dark dark:text-emerald-light truncate">IQRO Quran</h1>
+                    <h1 className="text-sm sm:text-xl font-bold text-emerald-dark dark:text-emerald-light truncate">IQRO Quran</h1>
+                    <Link
+                      to="/donation"
+                      onClick={() => triggerHaptic('tap')}
+                      className="inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full bg-gradient-to-r from-[#7030A0] to-emerald-dark hover:opacity-90 text-white text-[11px] sm:text-xs font-semibold shadow-sm transition shrink-0 whitespace-nowrap"
+                      aria-label={t('donation' as TranslationKeys)}
+                    >
+                      <Coins className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                      <span>{t('donation' as TranslationKeys)}</span>
+                    </Link>
                 </div>
             </div>
             <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
                 {installPrompt && ( // NEW: Show install button if prompt is available
                     <button 
                         onClick={handleInstallClick} 
-                        className="p-1.5 sm:p-2 rounded-full hover:bg-gray-200 dark:hover:bg-dark-blue-card min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center" 
+                        className="p-1.5 sm:p-2 rounded-full hover:bg-gray-200 dark:hover:bg-dark-blue-card min-h-[36px] min-w-[36px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center" 
                         aria-label={t('installApp' as TranslationKeys)}
                     >
                         <Download className="h-5 w-5 sm:h-6 sm:w-6 text-emerald-dark dark:text-emerald-light" />
                     </button>
                 )}
-                <button className="p-1.5 sm:p-2 rounded-full hover:bg-gray-200 dark:hover:bg-dark-blue-card min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center" aria-label={t('accessibilitySettings' as TranslationKeys)} onClick={() => alert(t('accessibilityComingSoon' as TranslationKeys))}>
+                <button className="p-1.5 sm:p-2 rounded-full hover:bg-gray-200 dark:hover:bg-dark-blue-card min-h-[36px] min-w-[36px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center" aria-label={t('accessibilitySettings' as TranslationKeys)} onClick={() => alert(t('accessibilityComingSoon' as TranslationKeys))}>
                     <Accessibility className="h-5 w-5 sm:h-6 sm:w-6 text-emerald-dark dark:text-emerald-light" />
                 </button>
-                <Link to="/" className="p-1.5 sm:p-2 rounded-full hover:bg-gray-200 dark:hover:bg-dark-blue-card min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center" aria-label={t('goToHomePage' as TranslationKeys)}>
+                <Link to="/" className="p-1.5 sm:p-2 rounded-full hover:bg-gray-200 dark:hover:bg-dark-blue-card min-h-[36px] min-w-[36px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center" aria-label={t('goToHomePage' as TranslationKeys)}>
                     <HomeIcon className="h-5 w-5 sm:h-6 sm:w-6 text-emerald-dark dark:text-emerald-light" />
                 </Link>
                 <div className="relative">
-                    <button onClick={onSettingsClick} className="p-1.5 sm:p-2 rounded-full hover:bg-gray-200 dark:hover:bg-dark-blue-card min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center" aria-label={t('openSettings' as TranslationKeys)}>
+                    <button onClick={onSettingsClick} className="p-1.5 sm:p-2 rounded-full hover:bg-gray-200 dark:hover:bg-dark-blue-card min-h-[36px] min-w-[36px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center" aria-label={t('openSettings' as TranslationKeys)}>
                         <Cog className="h-5 w-5 sm:h-6 sm:w-6 text-emerald-dark dark:text-emerald-light" />
                     </button>
                     <SettingsDropdown isOpen={isSettingsOpen} onClose={() => setSettingsOpen(false)} isLoggedIn={isLoggedIn} handleLogout={handleLogout} />

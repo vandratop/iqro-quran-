@@ -345,8 +345,13 @@ async function startServer() {
         typeof verifiedUsername !== "string" ||
         !verifiedUsername
       ) {
-        console.warn("[pi/auth/login] App Studio verification failed:", appStudioRes.status);
+        console.warn(
+          "[pi/auth/login] App Studio verification failed:",
+          appStudioRes.status,
+          appStudioData?.error || appStudioData?.message || ""
+        );
         res.status(401).json({
+          appStudioAttempted: true,
           errorCode: "piErrServerVerifyFailed",
           error:
             appStudioData?.error ||
@@ -374,6 +379,7 @@ async function startServer() {
     } catch (error: any) {
       console.error("Pi App Studio login exchange error:", error);
       res.status(502).json({
+        appStudioAttempted: true,
         errorCode: "piErrNetwork",
         error: "Gagal menghubungi layanan autentikasi Pi Network.",
       });
