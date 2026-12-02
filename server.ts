@@ -3,7 +3,6 @@ import http from "http";
 import path from "path";
 import crypto from "crypto";
 import dotenv from "dotenv";
-import { createServer as createViteServer } from "vite";
 import { WebSocketServer, WebSocket } from "ws";
 import { GoogleGenAI, Modality, ThinkingLevel, Type } from "@google/genai";
 import type { LiveServerMessage } from "@google/genai";
@@ -260,7 +259,7 @@ function sendWsJson(ws: WebSocket, payload: Record<string, unknown>) {
 
 async function startServer() {
   const app = express();
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT) || 3000;
 
   app.set("trust proxy", 1);
 
@@ -310,7 +309,7 @@ async function startServer() {
     });
   });
 
-  // Server-side exchange of Pi SDK accessToken with App Studio
+  // Server-side exchange of Pi SDK accessToken (App Studio first, then Pi Platform /v2/me fallback)
   app.post("/api/pi/auth/login", async (req, res) => {
     try {
       const { accessToken } = req.body || {};
@@ -324,39 +323,87 @@ async function startServer() {
         return;
       }
 
-      const appStudioRes = await fetch(PI_APP_STUDIO_LOGIN_URL, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ accessToken: accessToken.trim() }),
-        signal: AbortSignal.timeout(15000),
-      });
+      const trimmedToken = accessToken.trim();
+      let verifiedUid: string | undefined;
+      let verifiedUsername: string | undefined;
+      let lastStatus = 401;
+      let lastErrorMessage = "";
 
-      const appStudioData = await appStudioRes.json().catch(() => ({}));
-      const verifiedUid = appStudioData?.user?.uid || appStudioData?.uid;
-      const verifiedUsername =
-        appStudioData?.user?.username || appStudioData?.username;
+      try {
+        const appStudioRes = await fetch(PI_APP_STUDIO_LOGIN_URL, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ accessToken: trimmedToken }),
+          signal: AbortSignal.timeout(15000),
+        });
 
-      if (
-        !appStudioRes.ok ||
-        typeof verifiedUid !== "string" ||
-        !verifiedUid ||
-        typeof verifiedUsername !== "string" ||
-        !verifiedUsername
-      ) {
+        const appStudioData = await appStudioRes.json().catch(() => ({}));
+        const candidateUid = appStudioData?.user?.uid || appStudioData?.uid;
+        const candidateUsername =
+          appStudioData?.user?.username || appStudioData?.username;
+
+        if (
+          appStudioRes.ok &&
+          typeof candidateUid === "string" &&
+          candidateUid &&
+          typeof candidateUsername === "string" &&
+          candidateUsername
+        ) {
+          verifiedUid = candidateUid;
+          verifiedUsername = candidateUsername;
+        } else {
+          lastStatus = appStudioRes.status;
+          lastErrorMessage =
+            appStudioData?.error || appStudioData?.message || "";
+        }
+      } catch (appStudioErr: any) {
+        lastErrorMessage = appStudioErr?.message || "";
+      }
+
+      // Fallback per Pi Platform APIs docs (GET /v2/me with Bearer accessToken)
+      // for standard Pi Developer Portal apps registered with Pi Sign-In / OAuth Client ID
+      if (!verifiedUid || !verifiedUsername) {
+        const platformRes = await fetch(`${PI_PLATFORM_API_BASE}/me`, {
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${trimmedToken}`,
+          },
+          signal: AbortSignal.timeout(15000),
+        });
+        const platformData = await platformRes.json().catch(() => ({}));
+        if (
+          platformRes.ok &&
+          typeof platformData?.uid === "string" &&
+          platformData.uid &&
+          typeof platformData?.username === "string" &&
+          platformData.username
+        ) {
+          verifiedUid = platformData.uid;
+          verifiedUsername = platformData.username;
+        } else {
+          lastStatus = platformRes.status;
+          lastErrorMessage =
+            platformData?.error_message ||
+            platformData?.error ||
+            platformData?.message ||
+            lastErrorMessage;
+        }
+      }
+
+      if (!verifiedUid || !verifiedUsername) {
         console.warn(
-          "[pi/auth/login] App Studio verification failed:",
-          appStudioRes.status,
-          appStudioData?.error || appStudioData?.message || ""
+          "[pi/auth/login] Pi verification failed:",
+          lastStatus,
+          lastErrorMessage
         );
         res.status(401).json({
           appStudioAttempted: true,
           errorCode: "piErrServerVerifyFailed",
           error:
-            appStudioData?.error ||
-            appStudioData?.message ||
-            "Verifikasi token Pi Network dengan App Studio gagal.",
+            lastErrorMessage ||
+            "Verifikasi token Pi Network dengan server Pi gagal.",
         });
         return;
       }
@@ -377,7 +424,7 @@ async function startServer() {
         },
       });
     } catch (error: any) {
-      console.error("Pi App Studio login exchange error:", error);
+      console.error("Pi login verification error:", error);
       res.status(502).json({
         appStudioAttempted: true,
         errorCode: "piErrNetwork",
@@ -882,6 +929,7 @@ async function startServer() {
 
   // Vite middleware for development or static serving for production
   if (process.env.NODE_ENV !== "production") {
+    const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: "spa",
@@ -889,7 +937,11 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     app.use(express.static("dist"));
-    app.get("*", (req, res) => {
+    app.use((req, res, next) => {
+      if (req.method !== "GET" && req.method !== "HEAD") {
+        next();
+        return;
+      }
       res.sendFile(path.resolve("dist", "index.html"));
     });
   }
