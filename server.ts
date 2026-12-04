@@ -183,6 +183,87 @@ function getGeminiApiKey(): string | undefined {
   return process.env.GEMINI_API_KEY || process.env.API_KEY || undefined;
 }
 
+let rejectedGeminiKey: string | null = null;
+
+function isCurrentGeminiKeyRejected(): boolean {
+  const key = getGeminiApiKey();
+  return Boolean(key && rejectedGeminiKey === key);
+}
+
+function isKeyRejectionError(parsed: { status: number; code?: string; message: string }): boolean {
+  return (
+    parsed.status === 403 ||
+    parsed.status === 401 ||
+    parsed.code === "PERMISSION_DENIED" ||
+    parsed.code === "API_KEY_INVALID" ||
+    /api key|leaked|permission_denied|not configured/i.test(parsed.message)
+  );
+}
+
+function markGeminiKeyRejectedIfApplicable(parsed: { status: number; code?: string; message: string }): boolean {
+  const key = getGeminiApiKey();
+  if (!key) return true;
+  if (isKeyRejectionError(parsed)) {
+    if (rejectedGeminiKey !== key) {
+      console.warn(
+        "[Gemini] API key unavailable or rejected upstream; using graceful local fallback until GEMINI_API_KEY is updated."
+      );
+    }
+    rejectedGeminiKey = key;
+    return true;
+  }
+  return false;
+}
+
+function parseGeminiError(error: any, fallbackMessage: string): { status: number; message: string; code?: string } {
+  const rawMessage = typeof error?.message === "string" ? error.message.trim() : "";
+  let parsedStatus: number | undefined =
+    error?.status && Number.isInteger(error.status) ? error.status : undefined;
+  let parsedCode: string | undefined =
+    typeof error?.code === "string" ? error.code : undefined;
+  let parsedMessage = rawMessage;
+
+  // @google/genai ApiError often embeds raw JSON inside error.message
+  if (rawMessage.startsWith("{")) {
+    try {
+      const json = JSON.parse(rawMessage);
+      const inner = json?.error || json;
+      if (typeof inner?.code === "number" && !parsedStatus) {
+        parsedStatus = inner.code;
+      }
+      if (typeof inner?.status === "string") {
+        parsedCode = inner.status;
+      }
+      if (typeof inner?.message === "string" && inner.message.trim()) {
+        parsedMessage = inner.message.trim();
+      }
+    } catch {
+      // Keep original message if not JSON
+    }
+  }
+
+  const status = parsedStatus && parsedStatus >= 400 && parsedStatus < 600 ? parsedStatus : 500;
+  const isKeyRejected =
+    status === 403 ||
+    parsedCode === "PERMISSION_DENIED" ||
+    parsedCode === "API_KEY_INVALID" ||
+    /api key|leaked|permission_denied/i.test(parsedMessage);
+
+  if (isKeyRejected) {
+    return {
+      status: status === 500 ? 403 : status,
+      code: parsedCode || "PERMISSION_DENIED",
+      message: `${parsedMessage || "Gemini API key was rejected."} Please update GEMINI_API_KEY in the Settings > Secrets panel.`,
+    };
+  }
+
+  return {
+    status,
+    code: parsedCode,
+    message: parsedMessage || fallbackMessage,
+  };
+}
+
 function getGeminiClient(): GoogleGenAI {
   const apiKey = getGeminiApiKey();
   if (!apiKey) {
@@ -283,10 +364,120 @@ async function startServer() {
 
   // Health & Admin API routes
   app.get("/api/health", (req, res) => {
+    const geminiConfigured = Boolean(getGeminiApiKey());
     res.json({
       status: "ok",
-      geminiConfigured: Boolean(getGeminiApiKey()),
+      geminiConfigured,
+      geminiAvailable: geminiConfigured && !isCurrentGeminiKeyRejected(),
       piPaymentsConfigured: Boolean(getPiApiKey()),
+    });
+  });
+
+  const COUNTRY_TO_SPEECH_LOCALE: Record<string, string> = {
+    ID: "id-ID",
+    MY: "ms-MY",
+    SG: "en-SG",
+    BN: "ms-BN",
+    SA: "ar-SA",
+    AE: "ar-AE",
+    EG: "ar-EG",
+    QA: "ar-QA",
+    KW: "ar-KW",
+    BH: "ar-BH",
+    OM: "ar-OM",
+    JO: "ar-JO",
+    LB: "ar-LB",
+    IQ: "ar-IQ",
+    MA: "ar-MA",
+    DZ: "ar-DZ",
+    TN: "ar-TN",
+    US: "en-US",
+    GB: "en-GB",
+    AU: "en-AU",
+    CA: "en-CA",
+    NZ: "en-NZ",
+    IE: "en-IE",
+    NL: "nl-NL",
+    BE: "nl-BE",
+    DE: "de-DE",
+    AT: "de-AT",
+    CH: "de-CH",
+    FR: "fr-FR",
+    ES: "es-ES",
+    MX: "es-MX",
+    AR: "es-AR",
+    IT: "it-IT",
+    TR: "tr-TR",
+    RU: "ru-RU",
+    JP: "ja-JP",
+    KR: "ko-KR",
+    CN: "zh-CN",
+    TW: "zh-TW",
+    HK: "zh-HK",
+    IN: "hi-IN",
+    PK: "ur-PK",
+    TH: "th-TH",
+    VN: "vi-VN",
+    PH: "fil-PH",
+    IR: "fa-IR",
+    PT: "pt-PT",
+    BR: "pt-BR",
+    PL: "pl-PL",
+    SE: "sv-SE",
+    UZ: "uz-UZ",
+  };
+
+  app.get("/api/device-locale", async (req, res) => {
+    const headerCountry = String(
+      req.headers["cf-ipcountry"] ||
+        req.headers["x-vercel-ip-country"] ||
+        req.headers["x-appengine-country"] ||
+        req.headers["x-country-code"] ||
+        ""
+    )
+      .trim()
+      .toUpperCase();
+
+    let countryCode = /^[A-Z]{2}$/.test(headerCountry) && headerCountry !== "XX" && headerCountry !== "T1"
+      ? headerCountry
+      : "";
+
+    const rawForwarded = String(req.headers["x-forwarded-for"] || "");
+    const candidateIp = (rawForwarded.split(",")[0] || req.ip || "").trim().replace(/^::ffff:/, "");
+    const isPrivateIp =
+      !candidateIp ||
+      candidateIp === "127.0.0.1" ||
+      candidateIp === "::1" ||
+      candidateIp.startsWith("10.") ||
+      candidateIp.startsWith("192.168.") ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(candidateIp);
+
+    if (!countryCode && !isPrivateIp) {
+      try {
+        const geoRes = await fetch(`https://ipwho.is/${encodeURIComponent(candidateIp)}?fields=success,country_code`, {
+          signal: AbortSignal.timeout(1500),
+        });
+        if (geoRes.ok) {
+          const geoData = (await geoRes.json().catch(() => null)) as { success?: boolean; country_code?: string } | null;
+          if (geoData?.success && typeof geoData.country_code === "string" && /^[A-Z]{2}$/i.test(geoData.country_code)) {
+            countryCode = geoData.country_code.toUpperCase();
+          }
+        }
+      } catch {
+        // Ignore IP geo timeout and fall back to Accept-Language
+      }
+    }
+
+    const acceptLangHeader = String(req.headers["accept-language"] || "");
+    const primaryAcceptLang = acceptLangHeader.split(",")[0]?.split(";")[0]?.trim() || "";
+    const resolvedLocale =
+      (countryCode && COUNTRY_TO_SPEECH_LOCALE[countryCode]) ||
+      (/^[a-z]{2,3}(-[a-zA-Z0-9]{2,4})?$/.test(primaryAcceptLang) ? primaryAcceptLang : "") ||
+      "en-US";
+
+    res.json({
+      countryCode: countryCode || null,
+      locale: resolvedLocale,
     });
   });
 
@@ -669,6 +860,15 @@ async function startServer() {
         return;
       }
 
+      if (!getGeminiApiKey() || isCurrentGeminiKeyRejected()) {
+        res.json({
+          unavailable: true,
+          reason: "GEMINI_KEY_UNAVAILABLE",
+          message: "Gemini speech service unavailable; use Web Speech fallback.",
+        });
+        return;
+      }
+
       const ai = getGeminiClient();
       const response = await withRetry(() => ai.models.generateContent({
         model: "gemini-3.8-flash-lite-tts",
@@ -699,9 +899,18 @@ async function startServer() {
         mimeType: inlineData.mimeType || "audio/wav",
       });
     } catch (error: any) {
+      const parsed = parseGeminiError(error, "Failed to generate speech.");
+      if (markGeminiKeyRejectedIfApplicable(parsed)) {
+        res.json({
+          unavailable: true,
+          reason: "GEMINI_KEY_UNAVAILABLE",
+          errorCode: "GEMINI_KEY_UNAVAILABLE",
+          message: parsed.message,
+        });
+        return;
+      }
       console.error("Server Gemini speech error:", error);
-      const status = error?.status && Number.isInteger(error.status) ? error.status : 500;
-      res.status(status).json({ error: error?.message || "Failed to generate speech." });
+      res.status(parsed.status).json({ error: parsed.message, code: parsed.code });
     }
   });
 
@@ -711,6 +920,16 @@ async function startServer() {
       const { texts, targetLanguage } = req.body || {};
       if (!texts || typeof texts !== "object" || !targetLanguage || typeof targetLanguage !== "string") {
         res.status(400).json({ error: "Missing 'texts' object or 'targetLanguage' string." });
+        return;
+      }
+
+      if (!getGeminiApiKey() || isCurrentGeminiKeyRejected()) {
+        res.json({
+          unavailable: true,
+          reason: "GEMINI_KEY_UNAVAILABLE",
+          translations: null,
+          message: "Translation API key unavailable; using bundled strings.",
+        });
         return;
       }
 
@@ -769,9 +988,19 @@ async function startServer() {
       const translations = JSON.parse(cleanedJsonString);
       res.json({ translations });
     } catch (error: any) {
+      const parsed = parseGeminiError(error, "Failed to translate texts.");
+      if (markGeminiKeyRejectedIfApplicable(parsed)) {
+        res.json({
+          unavailable: true,
+          reason: "GEMINI_KEY_UNAVAILABLE",
+          errorCode: "GEMINI_KEY_UNAVAILABLE",
+          translations: null,
+          message: parsed.message,
+        });
+        return;
+      }
       console.error("Server Gemini translation error:", error);
-      const status = error?.status && Number.isInteger(error.status) ? error.status : 500;
-      res.status(status).json({ error: error?.message || "Failed to translate texts." });
+      res.status(parsed.status).json({ error: parsed.message, code: parsed.code });
     }
   });
 
@@ -781,6 +1010,16 @@ async function startServer() {
       const { audioBase64, mimeType, textToAnalyze, languageHint = "Arabic" } = req.body || {};
       if (!audioBase64 || typeof audioBase64 !== "string" || !mimeType || typeof mimeType !== "string") {
         res.status(400).json({ error: "Missing 'audioBase64' or 'mimeType'." });
+        return;
+      }
+
+      if (!getGeminiApiKey() || isCurrentGeminiKeyRejected()) {
+        res.json({
+          unavailable: true,
+          reason: "GEMINI_KEY_UNAVAILABLE",
+          errorCode: "GEMINI_KEY_UNAVAILABLE",
+          message: "Gemini recitation analysis is currently unavailable; using local fallback.",
+        });
         return;
       }
 
@@ -865,11 +1104,21 @@ async function startServer() {
         modelAudio,
       });
     } catch (error: any) {
+      const parsed = parseGeminiError(error, "Failed to analyze recitation.");
+      if (markGeminiKeyRejectedIfApplicable(parsed)) {
+        res.json({
+          unavailable: true,
+          reason: "GEMINI_KEY_UNAVAILABLE",
+          errorCode: "GEMINI_KEY_UNAVAILABLE",
+          message: parsed.message,
+        });
+        return;
+      }
       console.error("Server Gemini recitation analysis error:", error);
-      const status = error?.status && Number.isInteger(error.status) ? error.status : 500;
-      res.status(status).json({
-        feedback: `Gagal menganalisis bacaan: ${error?.message || "Unknown error"}`,
-        error: error?.message || "Failed to analyze recitation.",
+      res.status(parsed.status).json({
+        feedback: `Gagal menganalisis bacaan: ${parsed.message}`,
+        error: parsed.message,
+        code: parsed.code,
       });
     }
   });
@@ -880,6 +1129,17 @@ async function startServer() {
       const { audioBase64, mimeType, languageHint } = req.body || {};
       if (!audioBase64 || typeof audioBase64 !== "string" || !mimeType || typeof mimeType !== "string") {
         res.status(400).json({ error: "Missing 'audioBase64' or 'mimeType'." });
+        return;
+      }
+
+      if (!getGeminiApiKey() || isCurrentGeminiKeyRejected()) {
+        res.json({
+          unavailable: true,
+          reason: "GEMINI_KEY_UNAVAILABLE",
+          errorCode: "GEMINI_KEY_UNAVAILABLE",
+          transcription: null,
+          message: "Gemini transcription is currently unavailable; using browser fallback.",
+        });
         return;
       }
 
@@ -907,9 +1167,19 @@ async function startServer() {
       const transcription = (response.text ?? "").trim();
       res.json({ transcription });
     } catch (error: any) {
+      const parsed = parseGeminiError(error, "Failed to transcribe audio.");
+      if (markGeminiKeyRejectedIfApplicable(parsed)) {
+        res.json({
+          unavailable: true,
+          reason: "GEMINI_KEY_UNAVAILABLE",
+          errorCode: "GEMINI_KEY_UNAVAILABLE",
+          transcription: null,
+          message: parsed.message,
+        });
+        return;
+      }
       console.error("Server Gemini transcription error:", error);
-      const status = error?.status && Number.isInteger(error.status) ? error.status : 500;
-      res.status(status).json({ error: error?.message || "Failed to transcribe audio." });
+      res.status(parsed.status).json({ error: parsed.message, code: parsed.code });
     }
   });
 
@@ -983,6 +1253,19 @@ async function startServer() {
           if (liveSession || isConnecting) return;
           isConnecting = true;
 
+          if (!getGeminiApiKey() || isCurrentGeminiKeyRejected()) {
+            sendWsJson(clientWs, {
+              type: "fallback",
+              code: "GEMINI_KEY_UNAVAILABLE",
+              message: "Gemini Live API unavailable; switching to local recorder.",
+            });
+            isConnecting = false;
+            if (clientWs.readyState === WebSocket.OPEN) {
+              clientWs.close(1000, "Fallback to local recorder");
+            }
+            return;
+          }
+
           try {
             const ai = getGeminiClient();
             const session = await ai.live.connect({
@@ -1025,14 +1308,23 @@ async function startServer() {
                   }
                 },
                 onerror: (err: any) => {
-                  console.error("Gemini Live session error:", err);
-                  sendWsJson(clientWs, {
-                    type: "error",
-                    message: err?.message || "Gemini Live API error.",
-                  });
+                  const parsed = parseGeminiError(err, "Gemini Live API error.");
+                  if (markGeminiKeyRejectedIfApplicable(parsed)) {
+                    sendWsJson(clientWs, {
+                      type: "fallback",
+                      code: "GEMINI_KEY_UNAVAILABLE",
+                      message: parsed.message,
+                    });
+                  } else {
+                    console.error("Gemini Live session error:", err);
+                    sendWsJson(clientWs, {
+                      type: "error",
+                      message: parsed.message,
+                    });
+                  }
                   cleanupSession();
                   if (clientWs.readyState === WebSocket.OPEN) {
-                    clientWs.close();
+                    clientWs.close(1000, "Session ended");
                   }
                 },
                 onclose: () => {
@@ -1054,13 +1346,22 @@ async function startServer() {
               sendWsJson(clientWs, { type: "ready" });
             }
           } catch (err: any) {
-            console.error("Failed to connect Gemini Live session:", err);
-            sendWsJson(clientWs, {
-              type: "error",
-              message: err?.message || "Failed to connect to Gemini Live API.",
-            });
+            const parsed = parseGeminiError(err, "Failed to connect to Gemini Live API.");
+            if (markGeminiKeyRejectedIfApplicable(parsed)) {
+              sendWsJson(clientWs, {
+                type: "fallback",
+                code: "GEMINI_KEY_UNAVAILABLE",
+                message: parsed.message,
+              });
+            } else {
+              console.error("Failed to connect Gemini Live session:", err);
+              sendWsJson(clientWs, {
+                type: "error",
+                message: parsed.message,
+              });
+            }
             if (clientWs.readyState === WebSocket.OPEN) {
-              clientWs.close();
+              clientWs.close(1000, "Session ended");
             }
           } finally {
             isConnecting = false;

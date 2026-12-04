@@ -228,18 +228,9 @@ const MainLayout: React.FC<MainLayoutProps> = ({ isLoggedIn, handleLogout }) => 
                 setInstallPrompt={setInstallPrompt} // NEW: Pass setInstallPrompt
              />}
             <main className="flex-1 min-w-0 w-full max-w-full p-3 sm:p-4 md:p-6 pb-24 md:pb-8 overflow-y-auto overflow-x-clip">
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={location.pathname}
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -10 }}
-                  transition={{ duration: 0.2, ease: "easeOut" }}
-                  className="h-full min-w-0 w-full"
-                >
-                  <Outlet />
-                </motion.div>
-              </AnimatePresence>
+              <div className="h-full min-w-0 w-full">
+                <Outlet />
+              </div>
             </main>
           </div>
         </div>
@@ -277,26 +268,31 @@ const Header: React.FC<HeaderProps> = ({ onMenuClick, onSettingsClick, isSetting
     };
 
     return (
-        <header className="sticky top-0 w-full bg-soft-white/80 dark:bg-dark-blue/80 backdrop-blur-sm z-40 flex items-center justify-between gap-1.5 sm:gap-2 px-2.5 py-2.5 sm:p-4 border-b border-gray-200 dark:border-gray-700">
-            <div className="flex items-center gap-1.5 sm:gap-3 min-w-0 flex-1">
-                <button onClick={onMenuClick} className="md:hidden p-1.5 sm:p-2 rounded-full hover:bg-gray-200 dark:hover:bg-dark-blue-card min-h-[36px] min-w-[36px] sm:min-h-[40px] sm:min-w-[40px] flex items-center justify-center shrink-0" aria-label={t('openMenu' as TranslationKeys)}>
+        <header dir={useTranslation().isRTL ? 'rtl' : 'ltr'} className="sticky top-0 w-full bg-soft-white/95 dark:bg-dark-blue/95 z-40 flex items-center justify-between gap-1.5 sm:gap-2 px-2.5 py-2.5 sm:p-4 border-b border-gray-200 dark:border-gray-700">
+            <div className="flex items-center gap-1.5 sm:gap-3 min-w-0 flex-1 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={onMenuClick}
+                  className="md:hidden p-1.5 sm:p-2 rounded-xl bg-emerald-dark/5 dark:bg-emerald-light/10 hover:bg-emerald-dark/15 dark:hover:bg-emerald-light/20 border border-emerald-dark/15 dark:border-emerald-light/20 min-h-[38px] min-w-[38px] sm:min-h-[42px] sm:min-w-[42px] flex items-center justify-center shrink-0 transition-colors"
+                  aria-label={t('openMenu' as TranslationKeys)}
+                >
                     <Menu className="h-5 w-5 sm:h-6 sm:w-6 text-emerald-dark dark:text-emerald-light" />
                 </button>
-                 <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
+                 <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 flex-1 overflow-hidden">
                     <img
                       src="/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg"
                       alt="IQRO Quran Logo"
                       className="w-7 h-7 sm:w-8 sm:h-8 rounded-full object-cover shadow-sm border border-emerald-dark/20 dark:border-emerald-light/30 shrink-0"
                     />
-                    <h1 className="text-sm sm:text-xl font-bold text-emerald-dark dark:text-emerald-light truncate">IQRO Quran</h1>
+                    <h1 className="text-sm sm:text-xl font-bold text-emerald-dark dark:text-emerald-light truncate min-w-0">IQRO Quran</h1>
                     <Link
                       to="/donation"
                       onClick={() => triggerHaptic('tap')}
-                      className="inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full bg-gradient-to-r from-[#7030A0] to-emerald-dark hover:opacity-90 text-white text-[11px] sm:text-xs font-semibold shadow-sm transition shrink-0 whitespace-nowrap"
+                      className="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 sm:py-1.5 rounded-full bg-gradient-to-r from-[#7030A0] to-emerald-dark hover:opacity-90 text-white text-[11px] sm:text-xs font-semibold shadow-sm transition shrink-0 max-w-[125px] sm:max-w-none"
                       aria-label={t('donation' as TranslationKeys)}
                     >
                       <Coins className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                      <span>{t('donation' as TranslationKeys)}</span>
+                      <span className="truncate">{t('donation' as TranslationKeys)}</span>
                     </Link>
                 </div>
             </div>
@@ -353,62 +349,74 @@ const Sidebar: React.FC<{ isSidebarOpen: boolean; setSidebarOpen: (isOpen: boole
     ];
 
     const drawerPositionClass = isRTL
-      ? `right-0 border-l ${isSidebarOpen ? 'translate-x-0' : 'translate-x-full'}`
-      : `left-0 border-r ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'}`;
+      ? `right-0 border-l ${isSidebarOpen ? 'translate-x-0 pointer-events-auto visible' : 'translate-x-full pointer-events-none invisible md:pointer-events-auto md:visible md:translate-x-0'}`
+      : `left-0 border-r ${isSidebarOpen ? 'translate-x-0 pointer-events-auto visible' : '-translate-x-full pointer-events-none invisible md:pointer-events-auto md:visible md:translate-x-0'}`;
 
     return (
-        <aside className={`fixed top-0 ${drawerPositionClass} h-full bg-white dark:bg-dark-blue-card w-64 md:w-56 lg:w-64 z-40 transform md:translate-x-0 transition-transform duration-300 ease-in-out border-gray-200 dark:border-gray-700 flex flex-col`}>
-            <div className="flex items-center justify-between p-4 border-b border-gray-200 dark:border-gray-700">
-                <div className="flex items-center gap-2">
-                    <img
-                      src="/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg"
-                      alt="IQRO Quran Logo"
-                      className="w-8 h-8 rounded-full object-cover shadow-sm border border-emerald-dark/20 dark:border-emerald-light/30 shrink-0"
-                    />
-                    <h1 className="text-xl font-bold text-emerald-dark dark:text-emerald-light">IQRO</h1>
-                </div>
-                <button onClick={() => setSidebarOpen(false)} className="md:hidden p-2 min-h-[44px] min-w-[44px]" aria-label={t('closeMenu' as TranslationKeys)}>
-                    <X className="h-6 w-6" />
-                </button>
-            </div>
-            <nav className="p-4 flex-grow overflow-y-auto">
-              <ul>
-                  {navItems.map(item => (
-                      <li key={item.path}>
-                          <Link to={item.path} onClick={() => setSidebarOpen(false)} className={`flex items-center space-x-3 px-3 py-3 my-1 rounded-lg transition-colors min-h-[44px] ${location.pathname === item.path ? 'bg-emerald-light/30 text-emerald-dark dark:bg-emerald-dark/50 dark:text-white' : 'hover:bg-gray-100 dark:hover:bg-gray-700'}`}>
-                              { item.label === t('learnIqro' as TranslationKeys)
-                                ? <item.icon className="w-5 text-center text-xl" />
-                                : <item.icon className="h-5 w-5" />
-                              }
-                              <span className="font-medium">{item.label}</span>
-                          </Link>
-                      </li>
-                  ))}
-              </ul>
-              <hr className="my-4 border-gray-200 dark:border-gray-700" />
-               <ul>
-                  {staticItems.map(item => (
-                      <li key={item.label}>
-                        {item.type === 'link' ? (
-                            <a href={item.href} target={item.href.startsWith('http') ? '_blank' : '_self'} rel="noopener noreferrer" className="flex items-center space-x-3 px-3 py-3 my-1 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 min-h-[44px]">
-                               <item.icon className="h-5 w-5" />
-                               <span className="font-medium">{item.label}</span>
-                            </a>
-                        ) : (
-                          <Link to={item.path!} onClick={() => setSidebarOpen(false)} className={`flex items-center space-x-3 px-3 py-3 my-1 rounded-lg transition-colors min-h-[44px] ${location.pathname === item.path ? 'bg-emerald-light/30 text-emerald-dark dark:bg-emerald-dark/50 dark:text-white' : 'hover:bg-gray-100 dark:hover:bg-gray-700'}`}>
-                              <item.icon className="h-5 w-5" />
-                              <span className="font-medium">{item.label}</span>
-                          </Link>
-                        )}
-                      </li>
-                  ))}
-              </ul>
-            </nav>
-             <div className="text-center text-xs text-gray-400 p-4 border-t border-gray-200 dark:border-gray-700">
-                <p className="mb-1 font-mono">System V.2.0</p>
-                <p>Te_eR™ Inovative @2026</p>
-            </div>
-        </aside>
+        <>
+          {isSidebarOpen && (
+            <div
+              className="fixed inset-0 bg-black/40 z-40 md:hidden transition-opacity"
+              onClick={() => setSidebarOpen(false)}
+              aria-hidden="true"
+            />
+          )}
+          <aside
+            dir={isRTL ? 'rtl' : 'ltr'}
+            className={`fixed top-0 ${drawerPositionClass} h-full bg-white dark:bg-dark-blue-card w-64 md:w-56 lg:w-64 z-50 md:z-40 transform transition-transform duration-300 ease-in-out border-gray-200 dark:border-gray-700 flex flex-col shadow-xl md:shadow-none`}
+          >
+              <div className="flex items-center justify-between p-4 border-b border-gray-200 dark:border-gray-700">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                      <img
+                        src="/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg"
+                        alt="IQRO Quran Logo"
+                        className="w-8 h-8 rounded-full object-cover shadow-sm border border-emerald-dark/20 dark:border-emerald-light/30 shrink-0"
+                      />
+                      <h1 className="text-xl font-bold text-emerald-dark dark:text-emerald-light truncate">IQRO</h1>
+                  </div>
+                  <button onClick={() => setSidebarOpen(false)} className="md:hidden p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 min-h-[44px] min-w-[44px] flex items-center justify-center shrink-0" aria-label={t('closeMenu' as TranslationKeys)}>
+                      <X className="h-6 w-6" />
+                  </button>
+              </div>
+              <nav className="p-3 sm:p-4 flex-grow overflow-y-auto">
+                <ul className="space-y-1">
+                    {navItems.map(item => (
+                        <li key={item.path}>
+                            <Link to={item.path} onClick={() => setSidebarOpen(false)} className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors min-h-[44px] text-start ${location.pathname === item.path ? 'bg-emerald-light/30 text-emerald-dark dark:bg-emerald-dark/50 dark:text-white' : 'hover:bg-gray-100 dark:hover:bg-gray-700'}`}>
+                                { item.label === t('learnIqro' as TranslationKeys)
+                                  ? <item.icon className="w-5 text-center text-xl shrink-0" />
+                                  : <item.icon className="h-5 w-5 shrink-0" />
+                                }
+                                <span className="font-medium leading-snug break-words min-w-0">{item.label}</span>
+                            </Link>
+                        </li>
+                    ))}
+                </ul>
+                <hr className="my-4 border-gray-200 dark:border-gray-700" />
+                 <ul className="space-y-1">
+                    {staticItems.map(item => (
+                        <li key={item.label}>
+                          {item.type === 'link' ? (
+                              <a href={item.href} target={item.href.startsWith('http') ? '_blank' : '_self'} rel="noopener noreferrer" className="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 min-h-[44px] text-start">
+                                 <item.icon className="h-5 w-5 shrink-0" />
+                                 <span className="font-medium leading-snug break-words min-w-0">{item.label}</span>
+                              </a>
+                          ) : (
+                            <Link to={item.path!} onClick={() => setSidebarOpen(false)} className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors min-h-[44px] text-start ${location.pathname === item.path ? 'bg-emerald-light/30 text-emerald-dark dark:bg-emerald-dark/50 dark:text-white' : 'hover:bg-gray-100 dark:hover:bg-gray-700'}`}>
+                                <item.icon className="h-5 w-5 shrink-0" />
+                                <span className="font-medium leading-snug break-words min-w-0">{item.label}</span>
+                            </Link>
+                          )}
+                        </li>
+                    ))}
+                </ul>
+              </nav>
+               <div className="text-center text-xs text-gray-400 p-4 border-t border-gray-200 dark:border-gray-700">
+                  <p className="mb-1 font-mono">System V.2.0</p>
+                  <p>Te_eR™ Inovative @2026</p>
+              </div>
+          </aside>
+        </>
     );
 };
 
