@@ -1,3 +1,9 @@
+import {
+  resolveAccentLocale,
+  speakWithWebSpeech,
+  stopWebSpeech,
+} from '../utils/webSpeech';
+
 // Audio Decoding Functions (as per guidelines)
 export function decodeAudio(base64: string): Uint8Array {
   const binaryString = atob(base64);
@@ -37,22 +43,6 @@ export async function decodeAudioData(
   return buffer;
 }
 
-function isWavBytes(bytes: Uint8Array): boolean {
-  return (
-    bytes.length > 12 &&
-    bytes[0] === 0x52 && // R
-    bytes[1] === 0x49 && // I
-    bytes[2] === 0x46 && // F
-    bytes[3] === 0x46 && // F
-    bytes[8] === 0x57 && // W
-    bytes[9] === 0x41 && // A
-    bytes[10] === 0x56 && // V
-    bytes[11] === 0x45    // E
-  );
-}
-
-const outputAudioContext = new (window.AudioContext || (window as any).webkitAudioContext)({ sampleRate: 24000 });
-
 // NEW INTERFACE: AudioPlaybackControls represents the immediate result of starting playback
 export interface AudioPlaybackControls {
     sourceNode: AudioBufferSourceNode | null; // Can be null for Web Speech API
@@ -75,12 +65,26 @@ async function parseJsonResponse<T>(response: Response, context: string): Promis
     if (trimmed && !trimmed.startsWith('<')) {
       try {
         const errData = JSON.parse(trimmed);
-        errMsg = errData.error || errData.message || errMsg;
+        const rawErr = errData?.error?.message || errData?.error || errData?.message;
+        if (typeof rawErr === 'string' && rawErr.trim()) {
+          if (rawErr.trim().startsWith('{')) {
+            try {
+              const nested = JSON.parse(rawErr.trim());
+              errMsg = nested?.error?.message || nested?.message || rawErr.trim();
+            } catch {
+              errMsg = rawErr.trim();
+            }
+          } else {
+            errMsg = rawErr.trim();
+          }
+        }
       } catch {
         errMsg = `${errMsg}: ${trimmed.slice(0, 120)}`;
       }
     }
-    throw new Error(errMsg);
+    const err = new Error(errMsg) as Error & { status?: number };
+    err.status = response.status;
+    throw err;
   }
 
   if (!trimmed) {
@@ -98,239 +102,102 @@ async function parseJsonResponse<T>(response: Response, context: string): Promis
   }
 }
 
-// Web Speech API fallback function with voice selection
-const webSpeechSpeak = (text: string, lang: string = 'id-ID'): Promise<'completed' | 'interrupted'> => {
-  return new Promise((resolve, reject) => {
-    if (!('speechSynthesis' in window)) {
-      console.warn("Web Speech API not supported in this browser.");
-      reject(new Error("Web Speech API not supported."));
-      return;
-    }
-
-    if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
-      window.speechSynthesis.cancel();
-    }
-
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.volume = 1; // 0 to 1
-    utterance.rate = 0.9; // Slightly slower for clarity
-    utterance.pitch = 1; // 0 to 2
-    
-    // Attempt to find a suitable voice
-    const voices = window.speechSynthesis.getVoices();
-
-    // Prioritize specific Arabic voice if lang starts with 'ar'
-    if (lang.startsWith('ar')) {
-        utterance.lang = 'ar-SA'; // Explicitly set for Arabic
-        const arabicVoice = voices.find(v => v.lang.startsWith('ar') && (v.name.includes('Arabic') || v.name.includes('Amira') || v.name.includes('Tarab') || v.name.includes('Laila')));
-        if (arabicVoice) {
-            utterance.voice = arabicVoice;
-        }
-    } else {
-        utterance.lang = lang;
-        // Find voice for the requested language or a generic local one
-        const localVoice = voices.find((voice) => voice.lang.startsWith(lang.substring(0, 2)) && voice.localService) 
-                           || voices.find((voice) => voice.lang.startsWith(lang.substring(0,2)));
-        if (localVoice) {
-            utterance.voice = localVoice;
-        }
-    }
-
-    utterance.onend = () => {
-        resolve('completed');
-    };
-    utterance.onerror = (event) => {
-        if (event.error === 'interrupted' || event.error === 'canceled') {
-            resolve('interrupted');
-            return;
-        }
-        console.warn("Web Speech API error:", event.error || 'unknown');
-        reject(new Error(event.error || 'Web Speech API error'));
-    };
-    window.speechSynthesis.speak(utterance);
+const webSpeechSpeak = async (
+  text: string,
+  lang: string = 'id-ID',
+  isArabic: boolean = false,
+  rate?: number
+): Promise<'completed' | 'interrupted'> => {
+  const status = await speakWithWebSpeech({
+    text,
+    lang,
+    isArabic,
+    rate: rate ?? (isArabic ? 0.88 : 0.95),
   });
+  return status === 'interrupted' ? 'interrupted' : 'completed';
 };
 
-// Updated generateSpeech to call server-side Gemini TTS with Web Speech API fallback
+// Native Web Speech API playback controller (supports Android TTS, iOS Speech, Windows, Huawei OS)
 export const generateSpeech = async (
-  text: string, 
+  text: string,
   languageHint: string = "Indonesian",
-  voice: string = "Kore", // Gemini voice
-  isArabic: boolean = false, // Flag to indicate if text is Arabic
-  latinText?: string, // Optional for Iqro: to speak after Arabic
-  isIqroContent: boolean = false // NEW: Flag to force Web Speech API for Iqro
+  _voice: string = "Kore",
+  isArabic: boolean = false,
+  latinText?: string,
+  _isIqroContent: boolean = false,
+  options?: {
+    hasExplicitTarget?: boolean;
+    selectedLangCode?: string;
+    arabicRate?: number;
+    latinRate?: number;
+  }
 ): Promise<AudioPlayback> => {
   const controls = { onended: null as (() => void) | null, onpaused: null as (() => void) | null };
-  // Determine fallback language codes
-  const arabicLangCode = 'ar-SA';
-  const localLangCode = languageHint.toLowerCase().includes('indonesian') ? 'id-ID' : navigator.language || 'en-US';
+  const targetLocale = await resolveAccentLocale({
+    selectedLangCode: options?.selectedLangCode,
+    editionLanguage: languageHint,
+    hasExplicitTarget: options?.hasExplicitTarget,
+  });
 
-  // Determine the primary language for Web Speech API
-  const primaryWebSpeechLang = isArabic ? arabicLangCode : localLangCode;
+  const primaryWebSpeechLang = isArabic ? 'ar-SA' : targetLocale;
 
-  // --- FORCE WEB SPEECH API for Iqro content ---
-  if (isIqroContent) {
-    console.log("Using Web Speech API for Iqro content:", text, primaryWebSpeechLang);
-    const playFn = (): AudioPlaybackControls => {
-        let isStopped = false;
-        const stopAllPlayback = () => {
-            isStopped = true;
-            if (window.speechSynthesis.speaking) {
-                window.speechSynthesis.cancel();
-            }
-            if (controls.onpaused) controls.onpaused();
-        };
-
-        const speakSequence = async () => {
-            if (isStopped) return;
-            try {
-                // Play main text (Arabic or non-Arabic explanation)
-                const firstStatus = await webSpeechSpeak(text, primaryWebSpeechLang);
-                if (isStopped || firstStatus === 'interrupted') return;
-                
-                // Then, play Latin text if provided (always in local language)
-                if (latinText) {
-                    const secondStatus = await webSpeechSpeak(latinText, localLangCode);
-                    if (secondStatus === 'interrupted') return;
-                }
-            } catch (e) {
-                console.warn("Web Speech API failed for Iqro content:", e);
-            } finally {
-                if (!isStopped && controls.onended) controls.onended();
-            }
-        };
-        speakSequence();
-        return { sourceNode: null, controls, stop: stopAllPlayback };
+  const playFn = (): AudioPlaybackControls => {
+    let isStopped = false;
+    const stopAllPlayback = () => {
+      isStopped = true;
+      stopWebSpeech();
+      if (controls.onpaused) controls.onpaused();
     };
-    return { play: playFn };
-  }
 
-  // --- Otherwise, call server-side Gemini TTS endpoint ---
-  try {
-    const response = await fetch('/api/gemini/speech', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, languageHint, voice, isArabic }),
-    });
+    const speakSequence = async () => {
+      if (isStopped) return;
+      try {
+        const firstStatus = await webSpeechSpeak(
+          text,
+          primaryWebSpeechLang,
+          isArabic,
+          isArabic ? options?.arabicRate ?? 0.88 : options?.latinRate ?? 0.95
+        );
+        if (isStopped || firstStatus === 'interrupted') return;
 
-    const { audio: base64Audio, mimeType } = await parseJsonResponse<{ audio?: string; mimeType?: string }>(response, 'Speech API');
-    if (!base64Audio) {
-      throw new Error("No audio data received from Gemini API.");
-    }
-
-    const audioBytes = decodeAudio(base64Audio);
-    let audioBuffer: AudioBuffer;
-    if ((typeof mimeType === 'string' && mimeType.includes('wav')) || isWavBytes(audioBytes)) {
-      const arrayBufferCopy = audioBytes.buffer.slice(audioBytes.byteOffset, audioBytes.byteOffset + audioBytes.byteLength);
-      audioBuffer = await outputAudioContext.decodeAudioData(arrayBufferCopy);
-    } else {
-      audioBuffer = await decodeAudioData(audioBytes, outputAudioContext, 24000, 1);
-    }
-
-    const geminiPlaybackControls: AudioPlaybackControls = {
-        sourceNode: null,
-        controls: { onended: null, onpaused: null },
-        stop: () => {
-            if (geminiPlaybackControls.sourceNode) {
-                geminiPlaybackControls.sourceNode.stop();
-                geminiPlaybackControls.sourceNode = null;
-            }
+        if (latinText) {
+          const secondStatus = await webSpeechSpeak(
+            latinText,
+            targetLocale,
+            false,
+            options?.latinRate ?? 0.95
+          );
+          if (isStopped || secondStatus === 'interrupted') return;
         }
+      } catch (e) {
+        console.warn("Web Speech API playback failed:", e);
+      } finally {
+        if (!isStopped && controls.onended) controls.onended();
+      }
     };
 
-    (geminiPlaybackControls as any).audioBuffer = audioBuffer;
+    void speakSequence();
+    return { sourceNode: null, controls, stop: stopAllPlayback };
+  };
 
-    const playFn = (): AudioPlaybackControls => {
-        let isStopped = false;
-
-        const stopAllPlayback = () => {
-            isStopped = true;
-            if (geminiPlaybackControls.sourceNode) {
-                geminiPlaybackControls.sourceNode.stop();
-                geminiPlaybackControls.sourceNode = null;
-            }
-            if (window.speechSynthesis.speaking) {
-                window.speechSynthesis.cancel();
-            }
-            if (controls.onpaused) controls.onpaused();
-        };
-
-        const playSequence = async () => {
-            if (isStopped) return;
-
-            try {
-                if (outputAudioContext.state === 'suspended') {
-                    await outputAudioContext.resume();
-                }
-                const source = outputAudioContext.createBufferSource();
-                source.buffer = (geminiPlaybackControls as any).audioBuffer;
-                source.connect(outputAudioContext.destination);
-                
-                geminiPlaybackControls.sourceNode = source;
-                
-                await new Promise<void>((resolve) => {
-                    source.onended = () => {
-                        geminiPlaybackControls.sourceNode = null;
-                        resolve();
-                    };
-                    source.start();
-                });
-            } catch (e) {
-                console.error("Error during Gemini playback:", e);
-                stopAllPlayback();
-            } finally {
-                if (!isStopped && controls.onended) controls.onended();
-            }
-        };
-        
-        playSequence();
-        return { sourceNode: geminiPlaybackControls.sourceNode || null, controls, stop: stopAllPlayback };
-    };
-
-    return { play: playFn };
-
-  } catch (error) {
-    console.warn("Gemini TTS failed, falling back to Web Speech API:", error);
-    // --- Fallback to Web Speech API ---
-    const playFn = (): AudioPlaybackControls => {
-      let isStopped = false;
-
-      const stopAllPlayback = () => {
-          isStopped = true;
-          if (window.speechSynthesis.speaking) {
-              window.speechSynthesis.cancel();
-          }
-          if (controls.onpaused) controls.onpaused();
-      };
-
-      const speakSequence = async () => {
-        if (isStopped) return;
-        try {
-            const firstStatus = await webSpeechSpeak(text, primaryWebSpeechLang);
-            if (isStopped || firstStatus === 'interrupted') return;
-            
-            if (latinText) {
-                const secondStatus = await webSpeechSpeak(latinText, localLangCode);
-                if (isStopped || secondStatus === 'interrupted') return;
-            }
-        } catch (e) {
-            console.warn("Web Speech API fallback failed:", e);
-        } finally {
-            if (!isStopped && controls.onended) controls.onended();
-        }
-      };
-      
-      speakSequence();
-      
-      return { sourceNode: null, controls, stop: stopAllPlayback };
-    };
-    return { play: playFn };
-  }
+  return { play: playFn };
 };
 
-// Added speakText as a wrapper for generateSpeech
-export const speakText = async (text: string, voice: string = "Kore", languageHint: string = "Indonesian", isArabic: boolean = false, latinText?: string, isIqroContent: boolean = false): Promise<AudioPlayback> => {
-  return generateSpeech(text, languageHint, voice, isArabic, latinText, isIqroContent);
+export const speakText = async (
+  text: string,
+  voice: string = "Kore",
+  languageHint: string = "Indonesian",
+  isArabic: boolean = false,
+  latinText?: string,
+  isIqroContent: boolean = false,
+  options?: {
+    hasExplicitTarget?: boolean;
+    selectedLangCode?: string;
+    arabicRate?: number;
+    latinRate?: number;
+  }
+): Promise<AudioPlayback> => {
+  return generateSpeech(text, languageHint, voice, isArabic, latinText, isIqroContent, options);
 };
 
 const buildTranslationChunks = (
@@ -366,17 +233,48 @@ const buildTranslationChunks = (
   return chunks;
 };
 
+let translationApiUnavailable = false;
+
+export const isTranslationApiAvailable = (): boolean => !translationApiUnavailable;
+
+const isNonRetryableHttpStatus = (err: unknown): boolean => {
+  const status = (err as { status?: number } | null)?.status;
+  return status === 400 || status === 401 || status === 403 || status === 404;
+};
+
 const translateChunk = async (
   chunk: Record<string, string>,
   targetLanguage: string
 ): Promise<Record<string, string>> => {
+  if (translationApiUnavailable) {
+    const err = new Error('Translation API unavailable') as Error & { status?: number };
+    err.status = 403;
+    throw err;
+  }
+
   const response = await fetch('/api/gemini/translate', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ texts: chunk, targetLanguage }),
   });
 
-  const data = await parseJsonResponse<{ translations?: Record<string, string> }>(response, 'Translation API');
+  if (response.status === 401 || response.status === 403) {
+    translationApiUnavailable = true;
+  }
+
+  const data = await parseJsonResponse<{
+    translations?: Record<string, string>;
+    unavailable?: boolean;
+    message?: string;
+  }>(response, 'Translation API');
+
+  if (data?.unavailable) {
+    translationApiUnavailable = true;
+    const err = new Error(data.message || 'Translation API unavailable') as Error & { status?: number };
+    err.status = 403;
+    throw err;
+  }
+
   if (!data?.translations || typeof data.translations !== 'object') {
     throw new Error('No response translations from translation API');
   }
@@ -390,10 +288,16 @@ const translateChunkWithRecovery = async (
   try {
     return await translateChunk(chunk, targetLanguage);
   } catch (firstErr) {
+    if (isNonRetryableHttpStatus(firstErr)) {
+      throw firstErr;
+    }
     await new Promise((r) => setTimeout(r, 250));
     try {
       return await translateChunk(chunk, targetLanguage);
-    } catch {
+    } catch (retryErr) {
+      if (isNonRetryableHttpStatus(retryErr)) {
+        throw retryErr;
+      }
       const entries = Object.entries(chunk);
       if (entries.length <= 1) {
         throw firstErr;
@@ -416,6 +320,12 @@ export const translateTexts = async (
 ): Promise<Record<string, string>> => {
   try {
     if (Object.keys(texts).length === 0) return {};
+    if (translationApiUnavailable) {
+      const err = new Error('Translation API unavailable') as Error & { status?: number };
+      err.status = 403;
+      throw err;
+    }
+
     const chunks = buildTranslationChunks(texts, 40, 7500);
     const merged: Record<string, string> = {};
     const concurrency = 2;
@@ -436,6 +346,9 @@ export const translateTexts = async (
           lastError = result.reason;
         }
       }
+      if (translationApiUnavailable) {
+        break;
+      }
     }
 
     if (successCount === 0) {
@@ -444,8 +357,78 @@ export const translateTexts = async (
 
     return merged;
   } catch (error) {
-    console.error(`Error translating to ${targetLanguage}:`, error);
+    if (isNonRetryableHttpStatus(error)) {
+      console.warn(`Translation API unavailable for ${targetLanguage}; using local fallback strings.`);
+    } else {
+      console.warn(`Translation request to ${targetLanguage} failed; using fallback strings:`, error);
+    }
     throw error;
+  }
+};
+
+let transcriptionApiUnavailable = false;
+
+export interface TranscriptionResult {
+  transcription: string;
+  unavailable: boolean;
+  message?: string;
+}
+
+export const transcribeAudioWithStatus = async (
+  audioBase64: string,
+  mimeType: string,
+  languageHint?: string
+): Promise<TranscriptionResult> => {
+  if (transcriptionApiUnavailable) {
+    return {
+      transcription: '',
+      unavailable: true,
+      message: 'Cloud transcription unavailable; using local browser speech fallback.',
+    };
+  }
+
+  try {
+    const response = await fetch('/api/gemini/transcribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ audioBase64, mimeType, languageHint }),
+    });
+
+    if (response.status === 401 || response.status === 403) {
+      transcriptionApiUnavailable = true;
+      return {
+        transcription: '',
+        unavailable: true,
+        message: 'Cloud transcription unavailable; using local browser speech fallback.',
+      };
+    }
+
+    const data = await parseJsonResponse<{
+      transcription?: string | null;
+      unavailable?: boolean;
+      message?: string;
+    }>(response, 'Transcription API');
+
+    if (data.unavailable) {
+      transcriptionApiUnavailable = true;
+      return {
+        transcription: '',
+        unavailable: true,
+        message: data.message,
+      };
+    }
+
+    return {
+      transcription: data.transcription ?? '',
+      unavailable: false,
+    };
+  } catch (err: any) {
+    console.warn('Cloud transcription request failed; using local fallback:', err?.message || err);
+    return {
+      transcription: '',
+      unavailable: true,
+      message: err?.message,
+    };
   }
 };
 
@@ -454,12 +437,6 @@ export const transcribeAudio = async (
   mimeType: string,
   languageHint?: string
 ): Promise<string> => {
-  const response = await fetch('/api/gemini/transcribe', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ audioBase64, mimeType, languageHint }),
-  });
-
-  const data = await parseJsonResponse<{ transcription?: string }>(response, 'Transcription API');
-  return data.transcription ?? '';
+  const res = await transcribeAudioWithStatus(audioBase64, mimeType, languageHint);
+  return res.transcription;
 };
