@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { Sparkles, Share2, RefreshCw, BookOpen, Loader2 } from 'lucide-react';
+import { Sparkles, Share2, RefreshCw, BookOpen, Loader2, Volume2 } from 'lucide-react';
 import { fetchRandomAyah, RandomAyahResult } from '../../services/quranService';
 import { useTranslation, TranslationKeys } from '../../contexts/LanguageContext';
 import ShareModal from '../ShareModal';
@@ -10,6 +10,7 @@ import {
   needsDynamicMeaningTranslation,
   translateQuranMeaning,
 } from '../../utils/quranTranslations';
+import { resolveAccentLocale, speakWithWebSpeech, stopWebSpeech } from '../../utils/webSpeech';
 
 const DAILY_REFLECTION_STORAGE_KEY = 'daily_reflection_ayah';
 
@@ -29,6 +30,13 @@ const ReflectionOfTheDay: React.FC = () => {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isShareOpen, setIsShareOpen] = useState(false);
+  const [isSpeakingTranslation, setIsSpeakingTranslation] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      stopWebSpeech();
+    };
+  }, []);
 
   const loadReflection = useCallback(async (forceRandom: boolean = false) => {
     const todayKey = getTodayDateKey();
@@ -120,6 +128,24 @@ const ReflectionOfTheDay: React.FC = () => {
       : reflection.translationLocalized || reflection.translationEn
     : '';
 
+  const handleToggleTranslationAudio = async () => {
+    if (!displayedTranslation) return;
+    if (isSpeakingTranslation) {
+      stopWebSpeech();
+      setIsSpeakingTranslation(false);
+      return;
+    }
+    const locale = await resolveAccentLocale({ selectedLangCode: currentLanguage });
+    await speakWithWebSpeech({
+      text: displayedTranslation,
+      lang: locale,
+      isArabic: locale.startsWith('ar'),
+      rate: locale.startsWith('ar') ? 0.88 : 0.95,
+      onStart: () => setIsSpeakingTranslation(true),
+      onEnd: () => setIsSpeakingTranslation(false),
+    });
+  };
+
   return (
     <>
       <section
@@ -142,6 +168,20 @@ const ReflectionOfTheDay: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleToggleTranslationAudio()}
+              disabled={!displayedTranslation || loading}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition min-h-[44px] disabled:opacity-50 ${
+                isSpeakingTranslation
+                  ? 'bg-emerald-dark text-white border-emerald-dark animate-pulse'
+                  : 'bg-white dark:bg-slate-700 text-gray-700 dark:text-gray-200 border-gray-200 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-slate-600'
+              }`}
+              aria-label={t('listenTranslation' as TranslationKeys)}
+              title={t('listenTranslation' as TranslationKeys)}
+            >
+              <Volume2 size={15} />
+            </button>
             <button
               type="button"
               onClick={() => loadReflection(true)}

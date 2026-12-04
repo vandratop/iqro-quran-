@@ -1,52 +1,56 @@
-import React, { useMemo, useState, useRef, useEffect } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { BookHeart, Play, Pause, ArrowRight, Loader2 } from 'lucide-react';
+import { BookHeart, Play, Pause, ArrowRight, Volume2 } from 'lucide-react';
 import { getDailyDua } from '../../utils/dailyDua';
 import { formatHonorifics } from '../../utils/honorifics';
-import { generateSpeech, AudioPlaybackControls } from '../../services/geminiService';
 import { useTranslation, TranslationKeys } from '../../contexts/LanguageContext';
+import { resolveAccentLocale, speakWithWebSpeech, stopWebSpeech } from '../../utils/webSpeech';
 
 const DailyDuaWidget: React.FC = () => {
-  const { t } = useTranslation();
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [isLoadingAudio, setIsLoadingAudio] = useState(false);
-  const playbackRef = useRef<AudioPlaybackControls | null>(null);
+  const { t, currentLanguage } = useTranslation();
+  const [playingMode, setPlayingMode] = useState<'arabic' | 'latin' | null>(null);
 
   const dailyDua = useMemo(() => getDailyDua(), []);
 
   useEffect(() => {
     return () => {
-      playbackRef.current?.stop();
+      stopWebSpeech();
     };
   }, []);
 
-  const handleTogglePlay = async () => {
-    if (isPlaying) {
-      playbackRef.current?.stop();
-      playbackRef.current = null;
-      setIsPlaying(false);
+  const handleTogglePlayArabic = async () => {
+    if (playingMode === 'arabic') {
+      stopWebSpeech();
+      setPlayingMode(null);
       return;
     }
 
-    try {
-      setIsLoadingAudio(true);
-      const playback = await generateSpeech(dailyDua.arabic, 'Arabic', 'Kore', true);
-      const controlsObj = playback.play();
-      playbackRef.current = controlsObj;
-      setIsPlaying(true);
-      controlsObj.controls.onended = () => {
-        setIsPlaying(false);
-        playbackRef.current = null;
-      };
-      controlsObj.controls.onpaused = () => {
-        setIsPlaying(false);
-      };
-    } catch (err) {
-      console.warn('Failed to play daily dua audio:', err);
-      setIsPlaying(false);
-    } finally {
-      setIsLoadingAudio(false);
+    await speakWithWebSpeech({
+      text: dailyDua.arabic,
+      isArabic: true,
+      lang: 'ar-SA',
+      rate: 0.88,
+      onStart: () => setPlayingMode('arabic'),
+      onEnd: () => setPlayingMode(null),
+    });
+  };
+
+  const handleTogglePlayLatin = async () => {
+    if (playingMode === 'latin') {
+      stopWebSpeech();
+      setPlayingMode(null);
+      return;
     }
+
+    const locale = await resolveAccentLocale({ selectedLangCode: currentLanguage });
+    await speakWithWebSpeech({
+      text: dailyDua.latin,
+      isArabic: false,
+      lang: locale,
+      rate: 0.94,
+      onStart: () => setPlayingMode('latin'),
+      onEnd: () => setPlayingMode(null),
+    });
   };
 
   return (
@@ -70,25 +74,34 @@ const DailyDuaWidget: React.FC = () => {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleTogglePlay}
-          disabled={isLoadingAudio}
-          className="inline-flex items-center justify-center p-2.5 rounded-full bg-emerald-50 dark:bg-emerald-900/30 text-emerald-dark dark:text-emerald-light hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition min-h-[44px] min-w-[44px]"
-          aria-label={
-            isPlaying
-              ? t('pauseDuaAudio' as TranslationKeys)
-              : t('playDuaAudio' as TranslationKeys)
-          }
-        >
-          {isLoadingAudio ? (
-            <Loader2 size={18} className="animate-spin" />
-          ) : isPlaying ? (
-            <Pause size={18} />
-          ) : (
-            <Play size={18} />
-          )}
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void handleTogglePlayLatin()}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition min-h-[44px] ${
+              playingMode === 'latin'
+                ? 'bg-gold-dark text-white animate-pulse'
+                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700'
+            }`}
+            aria-label={`${t('latin' as TranslationKeys)} ${t('audio' as TranslationKeys)}`}
+          >
+            <Volume2 size={16} />
+            <span>{t('latin' as TranslationKeys)}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleTogglePlayArabic()}
+            className="inline-flex items-center justify-center p-2.5 rounded-full bg-emerald-50 dark:bg-emerald-900/30 text-emerald-dark dark:text-emerald-light hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition min-h-[44px] min-w-[44px]"
+            aria-label={
+              playingMode === 'arabic'
+                ? t('pauseDuaAudio' as TranslationKeys)
+                : t('playDuaAudio' as TranslationKeys)
+            }
+          >
+            {playingMode === 'arabic' ? <Pause size={18} /> : <Play size={18} />}
+          </button>
+        </div>
       </div>
 
       <div className="p-4 sm:p-5 rounded-xl bg-soft-white dark:bg-slate-800/60 border border-gray-100 dark:border-gray-700/80 space-y-3">
