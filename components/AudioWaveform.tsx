@@ -33,6 +33,96 @@ function generateDeterministicWaveformPeaks(seed: number = 1, barCount: number =
   return peaks;
 }
 
+function extractPeaksFromAudioBuffer(buffer: AudioBuffer, barCount: number = 140): number[] {
+  const channelData = buffer.getChannelData(0);
+  if (!channelData || channelData.length === 0) {
+    return generateDeterministicWaveformPeaks(1, barCount);
+  }
+  const blockSize = Math.max(1, Math.floor(channelData.length / barCount));
+  const peaks: number[] = [];
+  for (let i = 0; i < barCount; i++) {
+    const start = i * blockSize;
+    const end = Math.min(channelData.length, start + blockSize);
+    let maxAmp = 0;
+    for (let j = start; j < end; j++) {
+      const absVal = Math.abs(channelData[j]);
+      if (absVal > maxAmp) maxAmp = absVal;
+    }
+    peaks.push(Number(Math.max(0.06, Math.min(1, maxAmp)).toFixed(3)));
+  }
+  return peaks;
+}
+
+async function decodeBlobPeaksAndDuration(blob: Blob): Promise<{ peaks: number[]; duration: number } | null> {
+  const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return null;
+  let ctx: AudioContext | null = null;
+  try {
+    const arrayBuffer = await blob.arrayBuffer();
+    if (!arrayBuffer || arrayBuffer.byteLength === 0) return null;
+    ctx = new AudioCtx();
+    const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
+    if (!Number.isFinite(audioBuffer.duration) || audioBuffer.duration <= 0) {
+      return null;
+    }
+    return {
+      peaks: extractPeaksFromAudioBuffer(audioBuffer, 140),
+      duration: audioBuffer.duration,
+    };
+  } catch {
+    return null;
+  } finally {
+    if (ctx) {
+      ctx.close().catch(() => {});
+    }
+  }
+}
+
+function attachSafeSeekGuards(ws: WaveSurfer, getFallbackDuration: () => number) {
+  const origGetDuration = ws.getDuration.bind(ws);
+  const origSetTime = ws.setTime.bind(ws);
+
+  ws.getDuration = (): number => {
+    const d = origGetDuration();
+    if (Number.isFinite(d) && d > 0) {
+      return d;
+    }
+    const fallback = getFallbackDuration();
+    return Number.isFinite(fallback) && fallback > 0 ? fallback : 0;
+  };
+
+  ws.setTime = (time: number): void => {
+    if (!Number.isFinite(time) || time < 0) {
+      return;
+    }
+    const dur = ws.getDuration();
+    if (!Number.isFinite(dur) || dur <= 0) {
+      return;
+    }
+    const clamped = Math.max(0, Math.min(dur, time));
+    if (!Number.isFinite(clamped)) {
+      return;
+    }
+    origSetTime(clamped);
+  };
+
+  ws.seekTo = (progress: number): void => {
+    if (!Number.isFinite(progress)) {
+      return;
+    }
+    const dur = ws.getDuration();
+    if (!Number.isFinite(dur) || dur <= 0) {
+      return;
+    }
+    const safeProgress = Math.max(0, Math.min(1, progress));
+    const targetTime = dur * safeProgress;
+    if (!Number.isFinite(targetTime)) {
+      return;
+    }
+    ws.setTime(targetTime);
+  };
+}
+
 const AudioWaveform: React.FC<AudioWaveformProps> = ({
   mode,
   stream = null,
@@ -50,6 +140,7 @@ const AudioWaveform: React.FC<AudioWaveformProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const wavesurferRef = useRef<WaveSurfer | null>(null);
+  const resolvedBlobDurationRef = useRef<number>(0);
   const { theme } = useTheme();
 
   const isDark = theme === 'dark';
@@ -124,6 +215,7 @@ const AudioWaveform: React.FC<AudioWaveformProps> = ({
   useEffect(() => {
     if (mode !== 'blob') return;
     const container = containerRef.current;
+    resolvedBlobDurationRef.current = 0;
     if (!container || !audioBlob) {
       wavesurferRef.current?.destroy();
       wavesurferRef.current = null;
@@ -131,44 +223,100 @@ const AudioWaveform: React.FC<AudioWaveformProps> = ({
     }
 
     let cancelled = false;
-    const ws = WaveSurfer.create({
-      container,
-      height,
-      waveColor,
-      progressColor,
-      cursorColor,
-      cursorWidth: 2,
-      barWidth: 3,
-      barGap: 2,
-      barRadius: 3,
-      dragToSeek: true,
-      normalize: true,
-      media: mediaElement || undefined,
-    });
+    let ws: WaveSurfer | null = null;
+    let unsubInteract: (() => void) | null = null;
 
-    wavesurferRef.current = ws;
+    const initBlobWaveform = async () => {
+      const decoded = await decodeBlobPeaksAndDuration(audioBlob);
+      if (cancelled) return;
 
-    const unsubInteract = ws.on('interaction', () => {
-      triggerHaptic('tap');
-    });
+      const mediaDur = mediaElement?.duration;
+      const safeDuration =
+        decoded?.duration && Number.isFinite(decoded.duration) && decoded.duration > 0
+          ? decoded.duration
+          : Number.isFinite(mediaDur) && (mediaDur ?? 0) > 0
+            ? (mediaDur as number)
+            : Number.isFinite(duration) && duration > 0
+              ? duration
+              : 0;
 
-    ws.loadBlob(audioBlob).catch((err) => {
-      if (!cancelled) {
-        console.warn('WaveSurfer loadBlob warning:', err);
+      resolvedBlobDurationRef.current = safeDuration;
+
+      const existingSrc = mediaElement?.currentSrc || mediaElement?.src || '';
+      const peaks = decoded?.peaks || fallbackPeaks;
+
+      ws = WaveSurfer.create({
+        container,
+        height,
+        waveColor,
+        progressColor,
+        cursorColor,
+        cursorWidth: 2,
+        barWidth: 3,
+        barGap: 2,
+        barRadius: 3,
+        dragToSeek: safeDuration > 0,
+        interact: safeDuration > 0,
+        normalize: true,
+        media: mediaElement || undefined,
+        ...(existingSrc && safeDuration > 0
+          ? {
+              url: existingSrc,
+              peaks: [peaks],
+              duration: safeDuration,
+            }
+          : {}),
+      });
+
+      attachSafeSeekGuards(ws, () => {
+        const currentMediaDur = mediaElement?.duration;
+        if (Number.isFinite(currentMediaDur) && (currentMediaDur ?? 0) > 0) {
+          return currentMediaDur as number;
+        }
+        return resolvedBlobDurationRef.current;
+      });
+
+      wavesurferRef.current = ws;
+
+      unsubInteract = ws.on('interaction', () => {
+        triggerHaptic('tap');
+      });
+
+      if (!existingSrc || safeDuration <= 0) {
+        try {
+          await ws.loadBlob(
+            audioBlob,
+            peaks ? [peaks] : undefined,
+            safeDuration > 0 ? safeDuration : undefined
+          );
+          if (!cancelled && ws) {
+            const loadedDur = ws.getDuration();
+            if (Number.isFinite(loadedDur) && loadedDur > 0) {
+              resolvedBlobDurationRef.current = loadedDur;
+              ws.toggleInteraction(true);
+            }
+          }
+        } catch (err) {
+          if (!cancelled) {
+            console.warn('WaveSurfer loadBlob warning:', err);
+          }
+        }
       }
-    });
+    };
+
+    void initBlobWaveform();
 
     return () => {
       cancelled = true;
-      unsubInteract();
+      unsubInteract?.();
       try {
-        ws.destroy();
+        ws?.destroy();
       } catch {}
-      if (wavesurferRef.current === ws) {
+      if (ws && wavesurferRef.current === ws) {
         wavesurferRef.current = null;
       }
     };
-  }, [mode, audioBlob, mediaElement, height, waveColor, progressColor, cursorColor]);
+  }, [mode, audioBlob, mediaElement, duration, fallbackPeaks, height, waveColor, progressColor, cursorColor]);
 
   // Remote or cached MediaElement playback mode
   useEffect(() => {
@@ -181,7 +329,7 @@ const AudioWaveform: React.FC<AudioWaveformProps> = ({
     }
 
     let cancelled = false;
-    const resolvedDuration = duration > 0 ? duration : 180;
+    const resolvedDuration = Number.isFinite(duration) && duration > 0 ? duration : 180;
 
     const ws = WaveSurfer.create({
       container,
@@ -205,6 +353,13 @@ const AudioWaveform: React.FC<AudioWaveformProps> = ({
           }),
     });
 
+    attachSafeSeekGuards(ws, () => {
+      const mDur = mediaElement.duration;
+      if (Number.isFinite(mDur) && mDur > 0) return mDur;
+      if (Number.isFinite(duration) && duration > 0) return duration;
+      return resolvedDuration;
+    });
+
     wavesurferRef.current = ws;
 
     const unsubInteract = ws.on('interaction', () => {
@@ -213,10 +368,14 @@ const AudioWaveform: React.FC<AudioWaveformProps> = ({
 
     const unsubError = ws.on('error', () => {
       if (cancelled) return;
+      const fallbackDur =
+        Number.isFinite(mediaElement.duration) && mediaElement.duration > 0
+          ? mediaElement.duration
+          : resolvedDuration;
       // Gracefully render deterministic envelope peaks if decoding fails
       ws.setOptions({
         peaks: [fallbackPeaks],
-        duration: mediaElement.duration > 0 ? mediaElement.duration : resolvedDuration,
+        duration: fallbackDur,
       });
     });
 
@@ -243,7 +402,7 @@ const AudioWaveform: React.FC<AudioWaveformProps> = ({
       ws.setOptions({ waveColor: liveWaveColor, progressColor: liveWaveColor });
       return;
     }
-    if (mode === 'media' && !isObjectUrl && duration > 0) {
+    if (mode === 'media' && !isObjectUrl && Number.isFinite(duration) && duration > 0) {
       ws.setOptions({
         waveColor,
         progressColor,

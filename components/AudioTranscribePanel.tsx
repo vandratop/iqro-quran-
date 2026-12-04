@@ -1,16 +1,23 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Mic, StopCircle, Loader2, Copy, Check, Trash2, FileText, AlertCircle, Play, Pause } from 'lucide-react';
-import { transcribeAudio } from '../services/geminiService';
+import { transcribeAudioWithStatus } from '../services/geminiService';
 import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
 import AudioWaveform from './AudioWaveform';
 
+const HINT_TO_RECOGNITION_LANG: Record<string, string> = {
+  Arabic: 'ar-SA',
+  Indonesian: 'id-ID',
+  English: 'en-US',
+};
+
 const AudioTranscribePanel: React.FC = () => {
-  const { t } = useTranslation();
+  const { t, currentLanguage } = useTranslation();
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [languageHint, setLanguageHint] = useState<string>('');
   const [transcriptionText, setTranscriptionText] = useState<string>('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [infoNotice, setInfoNotice] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [recordedUrl, setRecordedUrl] = useState<string | null>(null);
   const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null);
@@ -22,10 +29,15 @@ const AudioTranscribePanel: React.FC = () => {
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
+  const speechRecognitionRef = useRef<any>(null);
+  const localTranscriptRef = useRef<string>('');
 
   useEffect(() => {
     return () => {
       setActiveMicStream(null);
+      try {
+        speechRecognitionRef.current?.stop();
+      } catch {}
       if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
         mediaRecorderRef.current.stop();
       }
@@ -37,8 +49,56 @@ const AudioTranscribePanel: React.FC = () => {
     };
   }, [recordedUrl]);
 
+  const startLocalSpeechRecognition = () => {
+    localTranscriptRef.current = '';
+    const SpeechRec =
+      (window as unknown as { SpeechRecognition?: any; webkitSpeechRecognition?: any }).SpeechRecognition ||
+      (window as unknown as { SpeechRecognition?: any; webkitSpeechRecognition?: any }).webkitSpeechRecognition;
+    if (!SpeechRec) return;
+
+    try {
+      const recognition = new SpeechRec();
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.lang =
+        (languageHint && HINT_TO_RECOGNITION_LANG[languageHint]) ||
+        (currentLanguage === 'ar' ? 'ar-SA' : currentLanguage === 'id' ? 'id-ID' : navigator.language || 'id-ID');
+
+      let finalText = '';
+      recognition.onresult = (event: any) => {
+        let interim = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const transcript = event.results[i]?.[0]?.transcript || '';
+          if (event.results[i].isFinal) {
+            finalText += `${transcript} `;
+          } else {
+            interim += transcript;
+          }
+        }
+        localTranscriptRef.current = `${finalText}${interim}`.trim();
+      };
+      recognition.onerror = () => {
+        // Silently ignore browser speech recognition permission/network quirks
+      };
+      recognition.start();
+      speechRecognitionRef.current = recognition;
+    } catch {
+      speechRecognitionRef.current = null;
+    }
+  };
+
+  const stopLocalSpeechRecognition = () => {
+    if (speechRecognitionRef.current) {
+      try {
+        speechRecognitionRef.current.stop();
+      } catch {}
+      speechRecognitionRef.current = null;
+    }
+  };
+
   const startRecording = async () => {
     setErrorMessage(null);
+    setInfoNotice(null);
     if (recordedUrl) {
       URL.revokeObjectURL(recordedUrl);
       setRecordedUrl(null);
@@ -63,6 +123,7 @@ const AudioTranscribePanel: React.FC = () => {
       };
 
       recorder.onstop = async () => {
+        stopLocalSpeechRecognition();
         setActiveMicStream(null);
         stream.getTracks().forEach((track) => track.stop());
         const mimeType = recorder.mimeType || 'audio/webm';
@@ -86,20 +147,38 @@ const AudioTranscribePanel: React.FC = () => {
             reader.readAsDataURL(blob);
           });
 
-          const text = await transcribeAudio(base64Audio, mimeType, languageHint || undefined);
-          setTranscriptionText(text);
+          const result = await transcribeAudioWithStatus(base64Audio, mimeType, languageHint || undefined);
+          if (!result.unavailable) {
+            setTranscriptionText(result.transcription);
+          } else {
+            // Brief wait so SpeechRecognition flushes any trailing final utterance
+            await new Promise((r) => setTimeout(r, 250));
+            const localText = localTranscriptRef.current.trim();
+            if (localText) {
+              setTranscriptionText(localText);
+              setInfoNotice(t('usingLocalRecorder' as TranslationKeys));
+            } else {
+              setInfoNotice(t('automaticallyUsingLocalRecorder' as TranslationKeys));
+            }
+          }
         } catch (err: any) {
-          console.error('Audio transcription error:', err);
-          setErrorMessage(err?.message || t('transcriptionErrorMsg' as TranslationKeys));
+          console.warn('Audio transcription fallback triggered:', err?.message || err);
+          const localText = localTranscriptRef.current.trim();
+          if (localText) {
+            setTranscriptionText(localText);
+          } else {
+            setErrorMessage(err?.message || t('transcriptionErrorMsg' as TranslationKeys));
+          }
         } finally {
           setIsTranscribing(false);
         }
       };
 
+      startLocalSpeechRecognition();
       recorder.start();
       setIsRecording(true);
     } catch (err: any) {
-      console.error('Microphone access error:', err);
+      console.warn('Microphone access error:', err?.message || err);
       setErrorMessage(t('failedToAccessMic' as TranslationKeys));
       setIsRecording(false);
       setActiveMicStream(null);
@@ -107,6 +186,7 @@ const AudioTranscribePanel: React.FC = () => {
   };
 
   const stopRecording = () => {
+    stopLocalSpeechRecognition();
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
       mediaRecorderRef.current.stop();
     }
@@ -126,6 +206,7 @@ const AudioTranscribePanel: React.FC = () => {
   const handleClear = () => {
     setTranscriptionText('');
     setErrorMessage(null);
+    setInfoNotice(null);
     if (recordedUrl) {
       URL.revokeObjectURL(recordedUrl);
       setRecordedUrl(null);
@@ -231,6 +312,13 @@ const AudioTranscribePanel: React.FC = () => {
             </>
           )}
         </button>
+
+        {infoNotice && (
+          <div className="p-3 bg-amber-50 dark:bg-amber-900/20 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/40 rounded-xl flex items-center justify-center gap-2 text-xs sm:text-sm max-w-md mx-auto">
+            <AlertCircle size={18} className="shrink-0" />
+            <span className="break-words min-w-0">{infoNotice}</span>
+          </div>
+        )}
 
         {errorMessage && (
           <div className="p-3 bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 rounded-xl flex items-center justify-center gap-2 text-xs sm:text-sm max-w-md mx-auto">

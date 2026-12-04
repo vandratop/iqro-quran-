@@ -45,7 +45,7 @@ const SettingsDropdown: React.FC<SettingsDropdownProps> = ({
     hapticsSupported,
     toggleHaptics,
   } = useUI();
-  const { changeLanguage, currentLanguage, isLoading, translationError, t } = useTranslation();
+  const { changeLanguage, currentLanguage, isRTL, isLoading, translationError, t } = useTranslation();
   const { piUser } = usePiAuth();
   const dropdownRef = useRef<HTMLDivElement>(null);
   const [installPrompt, setInstallPrompt] = useState<any>(null);
@@ -104,11 +104,12 @@ const SettingsDropdown: React.FC<SettingsDropdownProps> = ({
   return (
     <div
       ref={dropdownRef}
-      className="absolute top-full right-0 mt-2 w-80 bg-soft-white dark:bg-dark-blue-card rounded-2xl shadow-2xl p-4 z-[60] border border-gray-200 dark:border-gray-700"
+      dir={isRTL ? 'rtl' : 'ltr'}
+      className={`absolute top-full ${isRTL ? 'left-0' : 'right-0'} mt-2 w-[min(20rem,calc(100vw-1rem))] bg-soft-white dark:bg-dark-blue-card rounded-2xl shadow-2xl p-4 z-[60] border border-gray-200 dark:border-gray-700`}
     >
       <button
         onClick={onClose}
-        className="absolute top-3 right-3 p-1.5 text-gray-500 hover:text-gray-800 dark:hover:text-white rounded-full hover:bg-gray-200 dark:hover:bg-gray-700 transition"
+        className={`absolute top-3 ${isRTL ? 'left-3' : 'right-3'} p-1.5 text-gray-500 hover:text-gray-800 dark:hover:text-white rounded-full hover:bg-gray-200 dark:hover:bg-gray-700 transition`}
         aria-label={t('closeSettings')}
       >
         <X size={20} />
@@ -148,7 +149,7 @@ const SettingsDropdown: React.FC<SettingsDropdownProps> = ({
           <div className="relative">
             <Search
               size={14}
-              className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
+              className={`absolute ${isRTL ? 'right-2.5' : 'left-2.5'} top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none`}
             />
             <input
               type="text"
@@ -156,14 +157,14 @@ const SettingsDropdown: React.FC<SettingsDropdownProps> = ({
               onChange={(e) => setLangFilter(e.target.value)}
               placeholder={t('searchLanguage')}
               aria-label={t('searchLanguage')}
-              className="w-full pl-8 pr-3 py-1.5 bg-gray-100 dark:bg-dark-blue border border-gray-200 dark:border-gray-700 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-emerald-dark"
+              className={`w-full ${isRTL ? 'pr-8 pl-3' : 'pl-8 pr-3'} py-1.5 bg-gray-100 dark:bg-dark-blue border border-gray-200 dark:border-gray-700 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-emerald-dark`}
             />
           </div>
 
           <div
             role="listbox"
             aria-label={t('language')}
-            className="max-h-48 overflow-y-auto space-y-1 pr-1 custom-scrollbar"
+            className="max-h-48 overflow-y-auto space-y-1 pe-1 custom-scrollbar"
           >
             {filteredLanguages.map((lang) => {
               const isSelected = currentLanguage === lang.code;
@@ -176,7 +177,7 @@ const SettingsDropdown: React.FC<SettingsDropdownProps> = ({
                   aria-selected={isSelected}
                   disabled={isLoading}
                   onClick={() => handleSelectLanguage(lang.code)}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold text-left transition ${
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold text-start transition ${
                     isSelected
                       ? 'bg-emerald-dark text-white shadow-sm'
                       : 'bg-gray-100/80 dark:bg-dark-blue text-gray-700 dark:text-gray-200 hover:bg-emerald-50 dark:hover:bg-slate-700'
@@ -279,6 +280,7 @@ const SettingsDropdown: React.FC<SettingsDropdownProps> = ({
             </div>
             <button
               type="button"
+              dir="ltr"
               role="switch"
               aria-checked={hapticsEnabled}
               aria-label={t('hapticFeedback')}

@@ -28,7 +28,7 @@ const IqroModule: React.FC<IqroModuleProps> = ({ t, levelData }) => {
   }
 
   return (
-      <div className="w-full min-w-0 overflow-hidden bg-white dark:bg-dark-blue-card p-3.5 sm:p-6 rounded-2xl shadow-md">
+      <div className="w-full min-w-0 bg-white dark:bg-dark-blue-card p-3.5 sm:p-6 rounded-2xl shadow-md">
         {/* Mode Tabs */}
         <div className="grid grid-cols-2 sm:flex sm:justify-center sm:flex-wrap gap-2 mb-5 sm:mb-6">
             <button onClick={() => setViewMode('study')} className={`px-3 sm:px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg flex items-center justify-center gap-1.5 sm:gap-2 min-w-0 ${viewMode === 'study' ? 'bg-emerald-dark text-white' : 'bg-gray-100 dark:bg-dark-blue'} min-h-[44px]`}>
@@ -43,7 +43,7 @@ const IqroModule: React.FC<IqroModuleProps> = ({ t, levelData }) => {
 
             <button onClick={() => setViewMode('bookmarks')} className={`px-3 sm:px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg flex items-center justify-center gap-1.5 sm:gap-2 min-w-0 relative ${viewMode === 'bookmarks' ? 'bg-emerald-dark text-white' : 'bg-gray-100 dark:bg-dark-blue'} min-h-[44px]`}>
               <Bookmark size={16} className="shrink-0"/> <span className="truncate">{t('bookmarksMode')}</span>
-              {bookmarks.length > 0 && <span className="absolute -top-1 -right-1 w-4 h-4 text-xs bg-red-500 text-white rounded-full flex items-center justify-center">{bookmarks.length}</span>}
+              {bookmarks.length > 0 && <span className="absolute -top-1 -end-1 w-4 h-4 text-xs bg-red-500 text-white rounded-full flex items-center justify-center">{bookmarks.length}</span>}
             </button>
         </div>
 

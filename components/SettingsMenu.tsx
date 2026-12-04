@@ -29,7 +29,7 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ darkMode, setDarkMode, zoom
       {isOpen && (
         <>
           <div className="fixed inset-0 z-[60] backdrop-blur-sm bg-black/30" onClick={() => setIsOpen(false)}></div>
-          <div className="absolute top-full mt-4 right-0 w-80 bg-white dark:bg-slate-900 rounded-[3rem] shadow-[0_30px_100px_-20px_rgba(0,0,0,0.5)] border-2 border-slate-50 dark:border-slate-800 z-[70] p-10 animate-in slide-in-from-top-4 zoom-in-95 duration-500">
+          <div className="absolute top-full mt-4 end-0 w-[min(20rem,calc(100vw-1rem))] bg-white dark:bg-slate-900 rounded-[3rem] shadow-[0_30px_100px_-20px_rgba(0,0,0,0.5)] border-2 border-slate-50 dark:border-slate-800 z-[70] p-10 animate-in slide-in-from-top-4 zoom-in-95 duration-500">
             <div className="flex items-center justify-between mb-8">
               <h3 className="font-black text-2xl tracking-tight text-slate-900 dark:text-white">Settings</h3>
               <button onClick={() => setIsOpen(false)} className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors min-h-[44px] min-w-[44px]"><X size={24} /></button>

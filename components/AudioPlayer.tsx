@@ -114,6 +114,7 @@ const AudioPlayer: React.FC = () => { // Removed t prop, will use useTranslation
             </div>
           </div>
         </div>
+      </div>
 
       <div className="bg-emerald-50/50 dark:bg-emerald-900/10 rounded-[3rem] p-10 border-2 border-emerald-100 dark:border-emerald-800 shadow-xl">
          <h3 className="text-2xl font-black flex items-center gap-3 text-emerald-900 dark:text-emerald-400 mb-8 tracking-tight">
