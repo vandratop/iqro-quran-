@@ -1,12 +1,15 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { ArrowLeft, ArrowRight, SkipForward, BookText, Mic, StopCircle, Trash2, AlertCircle, Loader2, Play, Pause } from 'lucide-react';
+import { ArrowLeft, ArrowRight, SkipForward, BookText, Mic, StopCircle, AlertCircle, Loader2, Play, Pause } from 'lucide-react';
 import { HijaiyahCard } from './HijaiyahCard';
-import { speakText, AudioPlaybackControls } from '../../services/geminiService';
 import { useIqroProgress } from '../../hooks/useIqroProgress';
 import { useTranslation, TranslationKeys } from '../../contexts/LanguageContext';
 import { IqroLevelData } from '../../types';
-import { analyzeRecitation } from '../../services/vocalStudioService';
+import { analyzeRecitation, processAudioForGemini } from '../../services/vocalStudioService';
+import {
+    speakWithWebSpeech,
+    stopWebSpeech,
+} from '../../utils/webSpeech';
 
 interface PracticeViewProps {
     levelData: IqroLevelData;
@@ -19,9 +22,7 @@ const PracticeView: React.FC<PracticeViewProps> = ({ levelData }) => {
     const { markAsCompleted } = useIqroProgress();
     const { t } = useTranslation();
 
-    const [loadingAudio, setLoadingAudio] = useState<string | null>(null);
     const [playingAudio, setPlayingAudio] = useState<string | null>(null);
-    const currentAudioPlaybackRef = useRef<AudioPlaybackControls | null>(null);
 
     // Recording state
     const [isRecording, setIsRecording] = useState(false);
@@ -31,16 +32,26 @@ const PracticeView: React.FC<PracticeViewProps> = ({ levelData }) => {
     const mediaRecorderRef = useRef<MediaRecorder | null>(null);
     const audioChunksRef = useRef<Blob[]>([]);
     const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
+    const hoverTimerRef = useRef<number | null>(null);
     const [isPlayingRecorded, setIsPlayingRecorded] = useState(false);
+
+    const clearHoverTimer = useCallback(() => {
+        if (hoverTimerRef.current !== null) {
+            window.clearTimeout(hoverTimerRef.current);
+            hoverTimerRef.current = null;
+        }
+    }, []);
 
     useEffect(() => {
         audioPlayerRef.current = new Audio();
         return () => {
+            clearHoverTimer();
+            stopWebSpeech();
             if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
                 mediaRecorderRef.current.stop();
             }
         };
-    }, []);
+    }, [clearHoverTimer]);
 
     const startRecording = async () => {
         setRecordingFeedback(null);
@@ -66,22 +77,16 @@ const PracticeView: React.FC<PracticeViewProps> = ({ levelData }) => {
                 setIsProcessing(true);
                 setRecordingFeedback(t('analyzingRecitation'));
                 try {
-                    const reader = new FileReader();
-                    reader.readAsDataURL(audioBlob);
-                    reader.onloadend = async () => {
-                        if (typeof reader.result === 'string') {
-                            const base64Audio = reader.result.split(',')[1];
-                            const result = await analyzeRecitation({
-                                audioBase64: base64Audio,
-                                mimeType: audioBlob.type,
-                                textToAnalyze: currentItem.char,
-                                languageHint: 'Arabic'
-                            });
-                            setRecordingFeedback(result.feedback);
-                        }
-                    };
+                    const base64Audio = await processAudioForGemini(audioBlob);
+                    const result = await analyzeRecitation({
+                        audioBase64: base64Audio,
+                        mimeType: audioBlob.type,
+                        textToAnalyze: currentItem.char,
+                        languageHint: 'Arabic'
+                    });
+                    setRecordingFeedback(result.feedback);
                 } catch (err) {
-                    console.error("Error analyzing recitation:", err);
+                    console.warn("Error analyzing recitation:", err);
                     setRecordingFeedback(t('failedToAnalyzeRecitationRetry'));
                 } finally {
                     setIsProcessing(false);
@@ -124,61 +129,68 @@ const PracticeView: React.FC<PracticeViewProps> = ({ levelData }) => {
                 ...item, 
                 id: `${levelData.level}-${sectionIndex}-${itemIndex}`,
                 sectionTitle: section.title,
-                sectionInfo: section.info // Include section info for display
+                sectionInfo: section.info
             }))
         );
         setAllItems(flattenedItems);
         setCurrentIndex(0);
     }, [levelData]);
 
+    const currentItem = allItems[currentIndex];
+
     const goToNext = useCallback(() => {
-        if (currentAudioPlaybackRef.current) {
-            currentAudioPlaybackRef.current.stop();
-            setPlayingAudio(null);
-        }
+        clearHoverTimer();
+        stopWebSpeech();
+        setPlayingAudio(null);
         setRecordingFeedback(null);
         setRecordedAudioURL(null);
         setCurrentIndex(prev => Math.min(prev + 1, allItems.length - 1));
-    }, [allItems.length]);
+    }, [allItems.length, clearHoverTimer]);
 
     const goToPrev = () => {
-        if (currentAudioPlaybackRef.current) {
-            currentAudioPlaybackRef.current.stop();
-            setPlayingAudio(null);
-        }
+        clearHoverTimer();
+        stopWebSpeech();
+        setPlayingAudio(null);
         setRecordingFeedback(null);
         setRecordedAudioURL(null);
         setCurrentIndex(prev => Math.max(prev - 1, 0));
     };
 
-    const handlePlayAudio = useCallback(async (char: string, latin: string, id: string) => {
-        if (loadingAudio) return;
-        
-        if (currentAudioPlaybackRef.current) {
-            currentAudioPlaybackRef.current.stop();
-            if (playingAudio === id) {
-                setPlayingAudio(null);
-                currentAudioPlaybackRef.current = null;
-                return;
-            }
-        }
-
-        setLoadingAudio(id);
-        try {
-            // Requirement: Middle Eastern Arabic accent, ALWAYS use Web Speech API for Iqro practice
-            const playback = await speakText(char, 'Kore', 'Arabic', true, undefined, true); // isIqroContent: true
-            const controls = playback.play();
-            currentAudioPlaybackRef.current = controls;
+    const handleHoverArabic = useCallback((char: string, id: string) => {
+        clearHoverTimer();
+        hoverTimerRef.current = window.setTimeout(async () => {
             setPlayingAudio(id);
-            controls.controls.onended = () => setPlayingAudio(null);
-        } catch (error) {
-            console.error("Error speech:", error);
-        } finally {
-            setLoadingAudio(null);
-        }
-    }, [loadingAudio, playingAudio]);
+            const status = await speakWithWebSpeech({
+                text: char,
+                isArabic: true,
+                lang: 'ar-SA',
+                rate: 0.72,
+            });
+            if (status !== 'interrupted') {
+                setPlayingAudio(null);
+            }
+        }, 90);
+    }, [clearHoverTimer]);
 
-    const currentItem = allItems[currentIndex];
+    const handlePlayAudio = useCallback(async (char: string, _latin: string, id: string) => {
+        clearHoverTimer();
+        if (playingAudio === id) {
+            stopWebSpeech();
+            setPlayingAudio(null);
+            return;
+        }
+        setPlayingAudio(id);
+        const status = await speakWithWebSpeech({
+            text: char,
+            isArabic: true,
+            lang: 'ar-SA',
+            rate: 0.72,
+        });
+        if (status !== 'interrupted') {
+            setPlayingAudio(null);
+        }
+    }, [clearHoverTimer, playingAudio]);
+
     const currentSectionTitle = currentItem?.sectionTitle ? t(currentItem.sectionTitle as TranslationKeys) : '';
     const currentSectionInfo = currentItem?.sectionInfo ? t(currentItem.sectionInfo as TranslationKeys) : '';
 
@@ -188,13 +200,15 @@ const PracticeView: React.FC<PracticeViewProps> = ({ levelData }) => {
         <div className="flex flex-col space-y-5 sm:space-y-6 w-full max-w-lg mx-auto min-w-0">
             {/* Header: Section Title and Info */}
             <div className="space-y-3 sm:space-y-4 min-w-0">
-                <div className="flex items-center gap-3 border-b-2 border-emerald-100 dark:border-emerald-900 pb-3 min-w-0">
-                    <div className="bg-emerald-600 text-white p-2 rounded-xl shrink-0">
-                        <BookText size={20} />
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-emerald-100 dark:border-emerald-900 pb-3 min-w-0">
+                    <div className="flex items-center gap-3 min-w-0">
+                        <div className="bg-emerald-600 text-white p-2 rounded-xl shrink-0">
+                            <BookText size={20} />
+                        </div>
+                        <h3 className="font-bold text-lg sm:text-xl text-emerald-dark dark:text-white min-w-0 break-words">
+                            {currentSectionTitle}
+                        </h3>
                     </div>
-                    <h3 className="font-bold text-lg sm:text-xl text-emerald-dark dark:text-white min-w-0 break-words">
-                        {currentSectionTitle}
-                    </h3>
                 </div>
                 
                 {currentSectionInfo && (
@@ -206,19 +220,29 @@ const PracticeView: React.FC<PracticeViewProps> = ({ levelData }) => {
                 )}
             </div>
 
-            {/* Practice Card - Arabic ONLY */}
+            {/* Practice Card - Arabic-only speech trigger */}
             <div className="w-full space-y-4 min-w-0">
                 <HijaiyahCard 
                     id={currentItem.id}
                     item={currentItem}
                     level={levelData.level}
                     sectionTitle={currentItem.sectionTitle}
-                    isLoading={loadingAudio === currentItem.id}
+                    isLoading={false}
                     isPlaying={playingAudio === currentItem.id}
-                    onPlay={(char, latin) => handlePlayAudio(char, latin, currentItem.id)}
+                    onPlay={(char, latin) => void handlePlayAudio(char, latin, currentItem.id)}
+                    onHoverArabic={(char, cardId) => handleHoverArabic(char, cardId)}
+                    onHoverLeave={clearHoverTimer}
                     isLarge={true}
-                    showLatinText={false} // Requirement for Iqro 1 Practice tab
+                    showLatinText={false}
                 />
+
+                {currentItem.latin && (
+                    <div className="flex justify-center">
+                        <span className="inline-flex items-center px-4 py-2 rounded-xl text-xs font-bold border bg-white dark:bg-dark-blue-card text-emerald-dark dark:text-emerald-light border-emerald-dark/20 dark:border-emerald-light/25 select-text">
+                            {t('latin' as TranslationKeys)}: {currentItem.latin}
+                        </span>
+                    </div>
+                )}
 
                 {/* AI Recitation Checker */}
                 <div className="bg-white dark:bg-dark-blue-card rounded-2xl p-4 sm:p-6 shadow-lg border border-emerald-100 dark:border-emerald-900/50 min-w-0">

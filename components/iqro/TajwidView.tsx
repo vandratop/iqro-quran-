@@ -1,10 +1,8 @@
-
-import React, { useState, useCallback, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { tajwidData } from '../../data/tajwidData';
-import { Volume2, Loader2, ChevronDown } from 'lucide-react';
-import { speakText, AudioPlaybackControls } from '../../services/geminiService';
+import { Volume2, ChevronDown } from 'lucide-react';
 import { useTranslation, TranslationKeys } from '../../contexts/LanguageContext';
-import { getLanguageDisplayName } from '../../utils/quranTranslations';
+import { speakWithWebSpeech, stopWebSpeech } from '../../utils/webSpeech';
 
 // Define color mapping for Tajwid rules
 const tajwidColors: { [key: string]: string } = {
@@ -18,10 +16,23 @@ const tajwidColors: { [key: string]: string } = {
 };
 
 const TajwidView: React.FC = () => {
-    const { t, currentLanguage } = useTranslation();
-    const [loadingAudio, setLoadingAudio] = useState<string | null>(null);
+    const { t } = useTranslation();
     const [playingAudio, setPlayingAudio] = useState<string | null>(null);
-    const currentAudioPlaybackRef = useRef<AudioPlaybackControls | null>(null);
+    const hoverTimerRef = useRef<number | null>(null);
+
+    const clearHoverTimer = useCallback(() => {
+        if (hoverTimerRef.current !== null) {
+            window.clearTimeout(hoverTimerRef.current);
+            hoverTimerRef.current = null;
+        }
+    }, []);
+
+    useEffect(() => {
+        return () => {
+            clearHoverTimer();
+            stopWebSpeech();
+        };
+    }, [clearHoverTimer]);
 
     const renderHighlighted = (text: string, highlight?: string, ruleColorClass?: string) => {
         if (!highlight) return text;
@@ -33,44 +44,43 @@ const TajwidView: React.FC = () => {
         )}</>;
     };
 
-    const playAudio = useCallback(async (text: string, id: string, isArabicContent: boolean = false) => {
-        if (loadingAudio) return;
-        
-        if (currentAudioPlaybackRef.current) {
-            currentAudioPlaybackRef.current.stop();
-            if (playingAudio === id) {
-                setPlayingAudio(null);
-                currentAudioPlaybackRef.current = null;
-                return;
-            }
-        }
-        
-        setLoadingAudio(id);
-        try {
-            const langHint = isArabicContent ? 'Arabic' : getLanguageDisplayName(currentLanguage);
-
-            const playback = await speakText(
-                text, 
-                'Kore', 
-                langHint, 
-                isArabicContent, 
-                undefined, 
-                true
-            );
-            
-            const controls = playback.play();
-            currentAudioPlaybackRef.current = controls;
+    // Arabic-only slow Middle-Eastern TTS on cursor hover
+    const hoverArabicAudio = useCallback((text: string, id: string) => {
+        clearHoverTimer();
+        hoverTimerRef.current = window.setTimeout(async () => {
             setPlayingAudio(id);
-            controls.controls.onended = () => {
+            const status = await speakWithWebSpeech({
+                text,
+                isArabic: true,
+                lang: 'ar-SA',
+                rate: 0.72,
+            });
+            if (status !== 'interrupted') {
                 setPlayingAudio(null);
-                currentAudioPlaybackRef.current = null;
-            };
-        } catch (error) {
-            console.error("Error playing Tajwid example/explanation:", error);
-        } finally {
-            setLoadingAudio(null);
+            }
+        }, 90);
+    }, [clearHoverTimer]);
+
+    // Arabic-only slow Middle-Eastern TTS on click
+    const playArabicAudio = useCallback(async (text: string, id: string) => {
+        clearHoverTimer();
+        if (playingAudio === id) {
+            stopWebSpeech();
+            setPlayingAudio(null);
+            return;
         }
-    }, [loadingAudio, playingAudio, currentLanguage]);
+        
+        setPlayingAudio(id);
+        const status = await speakWithWebSpeech({
+            text,
+            isArabic: true,
+            lang: 'ar-SA',
+            rate: 0.72,
+        });
+        if (status !== 'interrupted') {
+            setPlayingAudio(null);
+        }
+    }, [clearHoverTimer, playingAudio]);
 
     return (
         <div className="space-y-3 sm:space-y-4 min-w-0">
@@ -83,36 +93,25 @@ const TajwidView: React.FC = () => {
                 return (
                     <details key={index} className="group bg-gray-50 dark:bg-dark-blue rounded-lg transition-all duration-300 open:bg-emerald-light/10 dark:open:bg-emerald-dark/20 overflow-hidden min-w-0">
                         <summary className="font-semibold text-base sm:text-lg cursor-pointer list-none flex justify-between items-center gap-2 text-emerald-dark dark:text-white p-3.5 sm:p-4 min-w-0">
-                            <span 
-                                className={`flex-grow text-left min-w-0 break-words ${ruleColorClass}`} 
-                                onClick={(e) => { e.stopPropagation(); playAudio(`${localizedRuleName}. ${localizedRuleExp}`, `${ruleId}-summary`, false); }}
-                                style={{ minHeight: '44px', display: 'flex', alignItems: 'center' }}
-                                aria-label={t('listenRuleExplanation', { rule: localizedRuleName })}
-                            >
+                            <span className={`flex-grow text-left min-w-0 break-words min-h-[44px] flex items-center ${ruleColorClass}`}>
                                 {localizedRuleName}
                             </span>
                             <ChevronDown className="text-gray-400 group-open:rotate-180 transition-transform shrink-0" />
                         </summary>
                         <div className="px-3.5 sm:px-4 pb-4 space-y-3 text-gray-700 dark:text-gray-300 min-w-0">
                             <p className="text-sm break-words">
-                                <span 
-                                    onClick={() => playAudio(localizedRuleExp, `${ruleId}-explanation`, false)}
-                                    className="cursor-pointer hover:underline"
-                                    aria-label={t('listenExplanation', { rule: localizedRuleName })}
-                                >
-                                    {localizedRuleExp}
-                                </span>
+                                {localizedRuleExp}
                             </p>
                             {rule.letters && (
                                 <p className="break-words">
-                                    <strong
-                                        onClick={() => playAudio(`${t('tajwidLettersLabel')} ${rule.letters}`, `${ruleId}-letters`, false)}
-                                        className="cursor-pointer hover:underline"
-                                        aria-label={t('listenRuleLetters', { rule: localizedRuleName })}
+                                    <strong>{t('tajwidLettersLabel')}</strong>{' '}
+                                    <span
+                                        onClick={() => void playArabicAudio(rule.letters || '', `${ruleId}-letters-ar`)}
+                                        onMouseEnter={() => hoverArabicAudio(rule.letters || '', `${ruleId}-letters-ar`)}
+                                        onMouseLeave={clearHoverTimer}
+                                        className={`font-arabic text-xl cursor-pointer ${ruleColorClass}`}
+                                        dir="rtl"
                                     >
-                                        {t('tajwidLettersLabel')}
-                                    </strong>{' '}
-                                    <span className={`font-arabic text-xl ${ruleColorClass}`} dir="rtl">
                                         {rule.letters}
                                     </span>
                                 </p>
@@ -124,23 +123,32 @@ const TajwidView: React.FC = () => {
                                 {rule.examples.map((ex, exIndex) => (
                                     <div key={exIndex} className="flex items-center justify-between gap-2 p-2.5 sm:p-3 rounded-md bg-gray-100 dark:bg-dark-blue-card min-w-0">
                                         <div 
-                                            onClick={() => playAudio(ex.arabic, `ex-${ruleId}-${exIndex}`, true)}
-                                            className="cursor-pointer flex-grow min-w-0 min-h-[44px] flex flex-col justify-center"
+                                            className="flex-grow min-w-0 min-h-[44px] flex flex-col justify-center"
                                             aria-label={t('listenExampleLabel', { latin: ex.latin })}
                                         >
-                                            <p className={`font-arabic text-xl sm:text-2xl break-words ${ruleColorClass}`} dir="rtl">{renderHighlighted(ex.arabic, ex.highlight, ruleColorClass)}</p>
-                                            <p className="text-xs sm:text-sm italic text-emerald-dark dark:text-emerald-light break-words">{ex.latin}</p>
+                                            <p
+                                                onClick={() => void playArabicAudio(ex.arabic, `ex-${ruleId}-${exIndex}`)}
+                                                onMouseEnter={() => hoverArabicAudio(ex.arabic, `ex-${ruleId}-${exIndex}`)}
+                                                onMouseLeave={clearHoverTimer}
+                                                className={`font-arabic text-xl sm:text-2xl break-words cursor-pointer ${ruleColorClass}`}
+                                                dir="rtl"
+                                            >
+                                                {renderHighlighted(ex.arabic, ex.highlight, ruleColorClass)}
+                                            </p>
+                                            <p className="text-xs sm:text-sm italic text-emerald-dark dark:text-emerald-light break-words">
+                                                {ex.latin}
+                                            </p>
                                         </div>
-                                        <button 
-                                            onClick={() => playAudio(ex.arabic, `ex-btn-${ruleId}-${exIndex}`, true)}
-                                            className="p-2 rounded-full hover:bg-gray-200 dark:hover:bg-gray-700 transition min-h-[44px] min-w-[44px] shrink-0 flex items-center justify-center"
-                                            aria-label={t('listenExampleLabel', { latin: ex.latin })}
-                                        >
-                                            {loadingAudio === `ex-btn-${ruleId}-${exIndex}` 
-                                                ? <Loader2 className="animate-spin" />
-                                                : <Volume2 className={playingAudio === `ex-btn-${ruleId}-${exIndex}` ? 'text-gold-dark' : ''}/>
-                                            }
-                                        </button>
+                                        <div className="flex items-center gap-1 shrink-0">
+                                            <button 
+                                                type="button"
+                                                onClick={() => void playArabicAudio(ex.arabic, `ex-btn-${ruleId}-${exIndex}`)}
+                                                className="p-2 rounded-full hover:bg-gray-200 dark:hover:bg-gray-700 transition min-h-[44px] min-w-[44px] flex items-center justify-center"
+                                                aria-label={t('listenExampleLabel', { latin: ex.latin })}
+                                            >
+                                                <Volume2 className={playingAudio === `ex-btn-${ruleId}-${exIndex}` ? 'text-gold-dark animate-pulse' : ''}/>
+                                            </button>
+                                        </div>
                                     </div>
                                 ))}
                             </div>
@@ -154,43 +162,41 @@ const TajwidView: React.FC = () => {
 
                                 return (
                                     <div key={subIndex} className="ml-2 sm:ml-4 border-l-2 border-emerald-dark/50 pl-3 sm:pl-4 py-2 space-y-2 min-w-0">
-                                        <h4 
-                                            className={`font-semibold break-words ${subRuleColorClass}`}
-                                            onClick={() => playAudio(`${localizedSubName}. ${localizedSubExp}`, `${subRuleId}-summary`, false)}
-                                            style={{ minHeight: '44px', display: 'flex', alignItems: 'center' }}
-                                            aria-label={t('listenRuleExplanation', { rule: localizedSubName })}
-                                        >
+                                        <h4 className={`font-semibold break-words min-h-[44px] flex items-center ${subRuleColorClass}`}>
                                             {localizedSubName}
                                         </h4>
                                         <p className="text-sm break-words">
-                                            <span 
-                                                onClick={() => playAudio(localizedSubExp, `${subRuleId}-explanation`, false)}
-                                                className="cursor-pointer hover:underline"
-                                                aria-label={t('listenExplanation', { rule: localizedSubName })}
-                                            >
-                                                {localizedSubExp}
-                                            </span>
+                                            {localizedSubExp}
                                         </p>
                                         {sub.examples.map((ex, exSubIndex) => (
                                             <div key={exSubIndex} className="flex items-center justify-between gap-2 p-2.5 sm:p-3 rounded-md bg-gray-100 dark:bg-dark-blue-card min-w-0">
                                                 <div 
-                                                    onClick={() => playAudio(ex.arabic, `ex-${subRuleId}-${exSubIndex}`, true)}
-                                                    className="cursor-pointer flex-grow min-w-0 min-h-[44px] flex flex-col justify-center"
+                                                    className="flex-grow min-w-0 min-h-[44px] flex flex-col justify-center"
                                                     aria-label={t('listenExampleLabel', { latin: ex.latin })}
                                                 >
-                                                    <p className={`font-arabic text-xl sm:text-2xl break-words ${subRuleColorClass}`} dir="rtl">{renderHighlighted(ex.arabic, ex.highlight, subRuleColorClass)}</p>
-                                                    <p className="text-xs sm:text-sm italic text-emerald-dark dark:text-emerald-light break-words">{ex.latin}</p>
+                                                    <p
+                                                        onClick={() => void playArabicAudio(ex.arabic, `ex-${subRuleId}-${exSubIndex}`)}
+                                                        onMouseEnter={() => hoverArabicAudio(ex.arabic, `ex-${subRuleId}-${exSubIndex}`)}
+                                                        onMouseLeave={clearHoverTimer}
+                                                        className={`font-arabic text-xl sm:text-2xl break-words cursor-pointer ${subRuleColorClass}`}
+                                                        dir="rtl"
+                                                    >
+                                                        {renderHighlighted(ex.arabic, ex.highlight, subRuleColorClass)}
+                                                    </p>
+                                                    <p className="text-xs sm:text-sm italic text-emerald-dark dark:text-emerald-light break-words">
+                                                        {ex.latin}
+                                                    </p>
                                                 </div>
-                                                <button 
-                                                    onClick={() => playAudio(ex.arabic, `ex-btn-${subRuleId}-${exSubIndex}`, true)}
-                                                    className="p-2 rounded-full hover:bg-gray-200 dark:hover:bg-gray-700 transition min-h-[44px] min-w-[44px] shrink-0 flex items-center justify-center"
-                                                    aria-label={t('listenExampleLabel', { latin: ex.latin })}
-                                                >
-                                                    {loadingAudio === `ex-btn-${subRuleId}-${exSubIndex}` 
-                                                        ? <Loader2 className="animate-spin" />
-                                                        : <Volume2 className={playingAudio === `ex-btn-${subRuleId}-${exSubIndex}` ? 'text-gold-dark' : ''}/>
-                                                    }
-                                                </button>
+                                                <div className="flex items-center gap-1 shrink-0">
+                                                    <button 
+                                                        type="button"
+                                                        onClick={() => void playArabicAudio(ex.arabic, `ex-btn-${subRuleId}-${exSubIndex}`)}
+                                                        className="p-2 rounded-full hover:bg-gray-200 dark:hover:bg-gray-700 transition min-h-[44px] min-w-[44px] flex items-center justify-center"
+                                                        aria-label={t('listenExampleLabel', { latin: ex.latin })}
+                                                    >
+                                                        <Volume2 className={playingAudio === `ex-btn-${subRuleId}-${exSubIndex}` ? 'text-gold-dark animate-pulse' : ''}/>
+                                                    </button>
+                                                </div>
                                             </div>
                                         ))}
                                     </div>

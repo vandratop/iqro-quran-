@@ -1,10 +1,13 @@
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { correctSound, incorrectSound } from '../../assets/sounds';
 import { useTranslation, TranslationKeys } from '../../contexts/LanguageContext';
 import { HijaiyahCard } from './HijaiyahCard';
 import { IqroLevelData } from '../../types';
-import { speakText } from '../../services/geminiService'; // Import speakText
+import {
+    speakWithWebSpeech,
+    stopWebSpeech,
+} from '../../utils/webSpeech';
 
 interface QuizViewProps {
     levelData: IqroLevelData;
@@ -17,102 +20,141 @@ const QuizView: React.FC<QuizViewProps> = ({ levelData }) => {
     const [selectedAnswer, setSelectedAnswer] = useState<string | null>(null);
     const [isCorrect, setIsCorrect] = useState<boolean | null>(null);
     const [quizFinished, setQuizFinished] = useState(false);
+    const [isPlayingQuestion, setIsPlayingQuestion] = useState(false);
     const { t } = useTranslation();
+    const hoverTimerRef = useRef<number | null>(null);
 
-    // Flatten all items from all sections into a single array for quiz generation
-    // FIX: Add 'id' property to each item when flattening
+    const clearHoverTimer = useCallback(() => {
+        if (hoverTimerRef.current !== null) {
+            window.clearTimeout(hoverTimerRef.current);
+            hoverTimerRef.current = null;
+        }
+    }, []);
+
     const allItems = useMemo(() =>
         levelData.sections.flatMap((section, sectionIndex) =>
             section.items.map((item, itemIndex) => ({
                 ...item,
-                id: `${levelData.level}-${sectionIndex}-${itemIndex}`, // Add unique ID
+                id: `${levelData.level}-${sectionIndex}-${itemIndex}`,
             }))
         ),
     [levelData]);
     
-    // Function to generate quiz questions
     const generateQuestions = useCallback(() => {
-        // Ensure there are enough unique items to create meaningful questions and options
-        if (allItems.length < 4) { // Need at least 4 items for 1 question with 3 distractor options
+        if (allItems.length < 4) {
             setQuestions([]);
             return;
         }
 
-        const numberOfQuestions = Math.min(10, allItems.length); // Max 10 questions or less if not enough items
+        const numberOfQuestions = Math.min(10, allItems.length);
         const newQuestions = [];
-        const usedItems = new Set<string>(); // To prevent duplicate questions
+        const usedItems = new Set<string>();
 
         while (newQuestions.length < numberOfQuestions) {
-            // Select a random item for the question
             const questionItem = allItems[Math.floor(Math.random() * allItems.length)];
-            
-            // Ensure this item hasn't been used as a question before
-            if (usedItems.has(questionItem.id)) { // FIX: Use the 'id' property
+            if (usedItems.has(questionItem.id)) {
                 continue;
             }
-            usedItems.add(questionItem.id); // FIX: Use the 'id' property
+            usedItems.add(questionItem.id);
 
             const correctAnswer = questionItem.latin;
             let options = [correctAnswer];
             
-            // Generate 3 unique incorrect options
             while (options.length < 4) {
                 const randomDistractor = allItems[Math.floor(Math.random() * allItems.length)];
-                // Ensure distractor is not the correct answer and not already in options
                 if (randomDistractor.latin !== correctAnswer && !options.includes(randomDistractor.latin)) {
                     options.push(randomDistractor.latin);
                 }
             }
             
-            // Shuffle options
             options = options.sort(() => 0.5 - Math.random());
 
             newQuestions.push({
                 char: questionItem.char,
-                latin: questionItem.latin, // This is the actual correct Latin
+                latin: questionItem.latin,
                 options: options,
                 correctAnswer: correctAnswer,
             });
         }
         setQuestions(newQuestions);
     }, [allItems]);
-    
-    useEffect(() => {
-        resetQuiz();
-    }, [levelData]); // Regenerate questions if level data changes
 
     const resetQuiz = useCallback(() => {
+        clearHoverTimer();
+        stopWebSpeech();
         generateQuestions();
         setCurrentQuestionIndex(0);
         setScore(0);
         setSelectedAnswer(null);
         setIsCorrect(null);
         setQuizFinished(false);
-    }, [generateQuestions]);
+    }, [clearHoverTimer, generateQuestions]);
+    
+    useEffect(() => {
+        resetQuiz();
+        return () => {
+            clearHoverTimer();
+            stopWebSpeech();
+        };
+    }, [levelData, resetQuiz, clearHoverTimer]);
+
+    const currentQ = questions[currentQuestionIndex];
 
     const handleAnswer = (answer: string) => {
-        if (selectedAnswer) return; // Prevent multiple answers
+        if (selectedAnswer) return;
         setSelectedAnswer(answer);
         const correct = answer === questions[currentQuestionIndex].correctAnswer;
         setIsCorrect(correct);
         
-        // Play sound feedback
         const audio = new Audio(correct ? correctSound : incorrectSound);
         audio.play().catch(() => {});
 
         if (correct) setScore(s => s + 1);
 
-        // Move to next question after a short delay
         setTimeout(() => {
             if (currentQuestionIndex < questions.length - 1) {
                 setCurrentQuestionIndex(i => i + 1);
                 setSelectedAnswer(null);
                 setIsCorrect(null);
             } else {
-                setQuizFinished(true); // End quiz
+                setQuizFinished(true);
             }
         }, 1500);
     };
+
+    const handleHoverArabic = useCallback((char: string) => {
+        clearHoverTimer();
+        hoverTimerRef.current = window.setTimeout(async () => {
+            setIsPlayingQuestion(true);
+            const status = await speakWithWebSpeech({
+                text: char,
+                isArabic: true,
+                lang: 'ar-SA',
+                rate: 0.72,
+            });
+            if (status !== 'interrupted') {
+                setIsPlayingQuestion(false);
+            }
+        }, 90);
+    }, [clearHoverTimer]);
+
+    const handlePlayQuestionAudio = useCallback(async (char: string) => {
+        clearHoverTimer();
+        if (isPlayingQuestion) {
+            stopWebSpeech();
+            setIsPlayingQuestion(false);
+            return;
+        }
+        setIsPlayingQuestion(true);
+        const arabicStatus = await speakWithWebSpeech({
+            text: char,
+            isArabic: true,
+            lang: 'ar-SA',
+            rate: 0.72,
+        });
+        if (arabicStatus === 'interrupted') return;
+        setIsPlayingQuestion(false);
+    }, [clearHoverTimer, isPlayingQuestion]);
 
     if (questions.length === 0) {
         return (
@@ -134,18 +176,6 @@ const QuizView: React.FC<QuizViewProps> = ({ levelData }) => {
             </div>
         );
     }
-    
-    const currentQ = questions[currentQuestionIndex];
-
-    const handlePlayQuestionAudio = useCallback(async (char: string, latin?: string) => {
-        try {
-            // ALWAYS use Web Speech API for Iqro quiz questions
-            // Play Arabic char first, then Latin pronunciation
-            await speakText(char, 'Kore', 'Arabic', true, latin, true).then(pb => pb.play());
-        } catch (error) {
-            console.error("Error playing quiz question audio:", error);
-        }
-    }, []);
 
     return (
         <div className="space-y-8 animate-in fade-in duration-500">
@@ -154,37 +184,44 @@ const QuizView: React.FC<QuizViewProps> = ({ levelData }) => {
                 <h3 className="text-xl font-bold mt-1 text-slate-800 dark:text-white">{t('whatIsTheReading' as TranslationKeys)}</h3>
             </div>
 
-            {/* Quiz Card - Arabic TOP, Latin BOTTOM (handled by prop) */}
-            <div className="max-w-[240px] mx-auto">
+            {/* Quiz Card - Arabic TOP, Latin BOTTOM (visual only) */}
+            <div className="max-w-[280px] sm:max-w-[340px] mx-auto">
                 <HijaiyahCard 
-                    id={`quiz-card-${currentQuestionIndex}`} // Unique ID for each question
-                    item={{ char: currentQ.char, latin: currentQ.latin }} // Pass correct latin for display
+                    id={`quiz-card-${currentQuestionIndex}`}
+                    item={{ char: currentQ.char, latin: currentQ.latin }}
                     level={levelData.level}
                     sectionTitle=""
                     isLoading={false}
-                    isPlaying={false}
-                    onPlay={() => handlePlayQuestionAudio(currentQ.char, currentQ.latin)} // Play both Arabic and Latin
+                    isPlaying={isPlayingQuestion}
+                    onPlay={() => void handlePlayQuestionAudio(currentQ.char)}
+                    onHoverArabic={(char) => handleHoverArabic(char)}
+                    onHoverLeave={clearHoverTimer}
                     isLarge={true}
                     showLatinText={true}
-                    isQuizMode={true} // Triggers top-bottom layout in HijaiyahCard
+                    isQuizMode={true}
                 />
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
-                {currentQ.options.map((opt: string) => (
-                    <button 
-                        key={opt}
-                        onClick={() => handleAnswer(opt)}
-                        disabled={!!selectedAnswer} // Disable buttons once an answer is selected
-                        className={`p-5 rounded-2xl font-black text-lg shadow-md transition-all border-2
-                            ${selectedAnswer === opt 
-                                ? (isCorrect ? 'bg-emerald-600 border-emerald-500 text-white scale-105' : 'bg-red-500 border-red-400 text-white animate-shake') 
-                                : (selectedAnswer && opt === currentQ.correctAnswer ? 'bg-emerald-100 border-emerald-300 text-emerald-700' : 'bg-white dark:bg-dark-blue border-slate-100 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-emerald-200')}
-                            disabled:cursor-not-allowed min-h-[64px]`}
-                    >
-                        {opt}
-                    </button>
-                ))}
+            <div className="grid grid-cols-2 gap-3 sm:gap-4">
+                {currentQ.options.map((opt: string) => {
+                    const isLongOpt = opt.length > 16;
+                    const optTextClasses = isLongOpt ? 'text-xs sm:text-sm p-3 sm:p-4' : 'text-base sm:text-lg p-4 sm:p-5';
+                    return (
+                        <button 
+                            key={opt}
+                            onClick={() => handleAnswer(opt)}
+                            disabled={!!selectedAnswer}
+                            className={`rounded-2xl font-black shadow-md transition-all border-2 break-words
+                                ${optTextClasses}
+                                ${selectedAnswer === opt 
+                                    ? (isCorrect ? 'bg-emerald-600 border-emerald-500 text-white scale-105' : 'bg-red-500 border-red-400 text-white animate-shake') 
+                                    : (selectedAnswer && opt === currentQ.correctAnswer ? 'bg-emerald-100 border-emerald-300 text-emerald-700' : 'bg-white dark:bg-dark-blue border-slate-100 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-emerald-200')}
+                                disabled:cursor-not-allowed min-h-[64px]`}
+                        >
+                            {opt}
+                        </button>
+                    );
+                })}
             </div>
         </div>
     );
