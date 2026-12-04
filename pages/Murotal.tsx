@@ -482,8 +482,8 @@ const Murotal: React.FC = () => {
                 <input 
                   type="range"
                   aria-label={t('seekTrack' as TranslationKeys)}
-                  value={currentTime}
-                  max={duration || 0}
+                  value={Number.isFinite(currentTime) ? currentTime : 0}
+                  max={Number.isFinite(duration) && duration > 0 ? duration : 0}
                   onChange={handleSeek}
                   className="w-full h-2 bg-slate-200 dark:bg-slate-800 rounded-lg appearance-none cursor-pointer accent-emerald-600"
                   disabled={isAudioLoading || !!error}

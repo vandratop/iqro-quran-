@@ -2,27 +2,31 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { 
-  Play, Share2, Loader2, 
+  Play, Pause, Share2, Loader2, 
   ZoomIn, ZoomOut, Copy, Check, Languages, Volume2, 
   ChevronLeft, ChevronRight, Bookmark, Eye, EyeOff,
   MessageCircle
 } from 'lucide-react';
 import { fetchJuz, fetchTranslationEditions } from '../services/quranService';
-import { generateSpeech } from '../services/geminiService';
 import ShareModal from '../components/ShareModal';
 import { formatHonorifics } from '../utils/honorifics';
-import { toArabicNumerals } from '../utils/arabicNumbers';
 import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
 import { useBookmarks } from '../contexts/BookmarkContext';
 import { useReadingProgress } from '../hooks/useReadingProgress';
 import { Ayah, Surah } from '../types'; 
-import { ErrorMessage } from '../components/ui/Feedback'; // Import ErrorMessage
+import { ErrorMessage } from '../components/ui/Feedback';
+import { RtlHighlightedAyah } from '../components/mushaf/RtlHighlightedAyah';
 import {
   getQuranEditionForLanguage,
-  getLanguageDisplayName,
   needsDynamicMeaningTranslation,
   translateQuranMeaning,
 } from '../utils/quranTranslations';
+import {
+  isExplicitLanguageSelected,
+  resolveAccentLocale,
+  speakWithWebSpeech,
+  stopWebSpeech,
+} from '../utils/webSpeech';
 
 const JuzDetail: React.FC = () => {
   const { number } = useParams<{ number: string }>();
@@ -36,21 +40,33 @@ const JuzDetail: React.FC = () => {
   const [showTranslation, setShowTranslation] = useState(false);
   const { t, currentLanguage } = useTranslation();
   const [translationLang, setTranslationLang] = useState(() => getQuranEditionForLanguage(currentLanguage));
+  const [hasManualTranslationChange, setHasManualTranslationChange] = useState(false);
   const [availableTranslations, setAvailableTranslations] = useState<any[]>([]);
   const [dynamicMeanings, setDynamicMeanings] = useState<Record<number, string>>({});
   
   const [shareVerse, setShareVerse] = useState<any>(null);
   const [playingAyah, setPlayingAyah] = useState<number | null>(null);
+  const [ayahProgress, setAyahProgress] = useState<number>(0);
   const [playingTTS, setPlayingTTS] = useState<number | null>(null);
   const [copiedId, setCopiedId] = useState<number | null>(null);
   const { addBookmark, removeBookmark, isBookmarked } = useBookmarks();
   const { markReadingActivity } = useReadingProgress();
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const rafRef = useRef<number | null>(null);
 
   useEffect(() => {
     setTranslationLang(getQuranEditionForLanguage(currentLanguage));
+    setHasManualTranslationChange(false);
   }, [currentLanguage]);
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      audioRef.current?.pause();
+      stopWebSpeech();
+    };
+  }, []);
 
   const load = async () => {
     if (!number) return;
@@ -106,31 +122,108 @@ const JuzDetail: React.FC = () => {
     };
   }, [data, currentLanguage, translationLang, number]);
 
+  useEffect(() => {
+    if (playingAyah === null) {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      return;
+    }
+
+    const updateProgress = () => {
+      const audio = audioRef.current;
+      if (audio && Number.isFinite(audio.duration) && audio.duration > 0) {
+        setAyahProgress(Math.min(1, audio.currentTime / audio.duration));
+      }
+      rafRef.current = requestAnimationFrame(updateProgress);
+    };
+
+    rafRef.current = requestAnimationFrame(updateProgress);
+    return () => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+  }, [playingAyah]);
+
   const handlePlayAyah = (ayahNum: number) => {
+    stopWebSpeech();
+    setPlayingTTS(null);
+
     if (playingAyah === ayahNum) {
       audioRef.current?.pause();
       setPlayingAyah(null);
+      setAyahProgress(0);
       return;
     }
-    setPlayingAyah(ayahNum);
+
     const audioUrl = `https://cdn.islamic.network/quran/audio/128/ar.alafasy/${ayahNum}.mp3`;
     const audio = audioRef.current || new Audio();
+    audio.pause();
     audio.src = audioUrl;
-    audio.play();
-    audio.onended = () => setPlayingAyah(null);
+    audio.currentTime = 0;
+    setAyahProgress(0);
+    setPlayingAyah(ayahNum);
+
+    audio.ontimeupdate = () => {
+      if (Number.isFinite(audio.duration) && audio.duration > 0) {
+        setAyahProgress(Math.min(1, audio.currentTime / audio.duration));
+      }
+    };
+    audio.onended = () => {
+      setPlayingAyah(null);
+      setAyahProgress(0);
+    };
+    audio.onerror = () => {
+      setPlayingAyah(null);
+      setAyahProgress(0);
+    };
     audioRef.current = audio;
+    void audio.play().catch((err) => {
+      console.error("Failed to play Qori audio:", err);
+      setPlayingAyah(null);
+      setAyahProgress(0);
+    });
   };
 
+  // Mushaf Web Speech TTS applies ONLY to translation text per ayah (never Arabic or Latin)
   const handleTTS = async (text: string, ayahNum: number) => {
-    if (playingTTS === ayahNum) return;
+    audioRef.current?.pause();
+    setPlayingAyah(null);
+    setAyahProgress(0);
+
+    if (playingTTS === ayahNum) {
+      stopWebSpeech();
+      setPlayingTTS(null);
+      return;
+    }
+
     setPlayingTTS(ayahNum);
     try {
-      const langName =
-        availableTranslations.find(et => et.identifier === translationLang)?.language ||
-        getLanguageDisplayName(currentLanguage);
-      const playback = await generateSpeech(text, langName, 'Kore', false, undefined); 
-      const { controls } = playback.play();
-      controls.onended = () => setPlayingTTS(null);
+      const editionLanguage =
+        needsDynamicMeaningTranslation(currentLanguage) && translationLang === 'en.sahih'
+          ? currentLanguage
+          : availableTranslations.find((et) => et.identifier === translationLang)?.language;
+
+      const hasExplicitTarget = hasManualTranslationChange || isExplicitLanguageSelected();
+      const targetLocale = await resolveAccentLocale({
+        selectedLangCode: currentLanguage,
+        editionLanguage,
+        hasExplicitTarget,
+      });
+
+      const status = await speakWithWebSpeech({
+        text,
+        lang: targetLocale,
+        isArabic: targetLocale.startsWith('ar'),
+        rate: targetLocale.startsWith('ar') ? 0.88 : 0.95,
+      });
+
+      if (status !== 'interrupted') {
+        setPlayingTTS(null);
+      }
     } catch (e) {
       console.error("TTS failed:", e);
       setPlayingTTS(null);
@@ -228,7 +321,10 @@ const JuzDetail: React.FC = () => {
              <Languages size={14} className="text-emerald-500" />
              <select 
                 value={translationLang}
-                onChange={(e) => setTranslationLang(e.target.value)}
+                onChange={(e) => {
+                  setTranslationLang(e.target.value);
+                  setHasManualTranslationChange(true);
+                }}
                 className="bg-transparent text-[11px] font-bold outline-none cursor-pointer max-w-[120px] min-h-[44px] px-2 py-1"
                 aria-label={t('selectTranslationLanguage' as TranslationKeys)}
               >
@@ -266,6 +362,7 @@ const JuzDetail: React.FC = () => {
           const formattedTranslation = formatHonorifics(translationText);
           const latinText = transliterationEd?.ayahs[index]?.text || "";
           const isBookmarkedAyah = isBookmarked(ayah.number);
+          const isActivePlayingAyah = playingAyah === ayah.number;
 
           return (
             <React.Fragment key={ayah.number}>
@@ -281,7 +378,13 @@ const JuzDetail: React.FC = () => {
                     </div>
                  )}
 
-                <div className={`group animate-fade-in p-4 rounded-3xl transition-colors border border-transparent ${playingAyah === ayah.number ? 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-100 dark:border-emerald-800' : 'hover:bg-slate-50/50 dark:hover:bg-slate-800/30'}`}>
+                <div
+                  className={`group animate-fade-in p-4 rounded-3xl transition-colors border ${
+                    isActivePlayingAyah
+                      ? 'bg-emerald-50/90 dark:bg-emerald-900/25 border-emerald-400/70 dark:border-emerald-500/50 shadow-md ring-2 ring-emerald-500/20'
+                      : 'border-transparent hover:bg-slate-50/50 dark:hover:bg-slate-800/30'
+                  }`}
+                >
                   <div className="flex flex-col gap-6">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
@@ -293,14 +396,15 @@ const JuzDetail: React.FC = () => {
                         </span>
                       </div>
                     </div>
-                    <div className="text-right">
-                      <p className="font-arabic leading-[2.8]" style={{ fontSize: `${fontSize}px` }} dir="rtl">
-                        {verseText}
-                        <span className="ayah-circle">
-                          {toArabicNumerals(ayah.numberInSurah)}
-                        </span>
-                      </p>
-                    </div>
+
+                    <RtlHighlightedAyah
+                      verseText={verseText}
+                      isPlaying={isActivePlayingAyah}
+                      progress={isActivePlayingAyah ? ayahProgress : 0}
+                      ayahNumberInSurah={ayah.numberInSurah}
+                      ayahCircleAriaLabel={`${t('ayahCircleLabel' as TranslationKeys)} ${ayah.numberInSurah}`}
+                      fontSize={fontSize}
+                    />
 
                     <div className="space-y-4">
                       {showLatin && latinText && (
@@ -327,7 +431,7 @@ const JuzDetail: React.FC = () => {
                       </button>
                       {showTranslation && (
                         <button 
-                          onClick={() => handleTTS(translationText, ayah.number)}
+                          onClick={() => void handleTTS(translationText, ayah.number)}
                           className={`p-2.5 rounded-xl transition-all shadow-sm min-h-[44px] min-w-[44px] ${playingTTS === ayah.number ? 'bg-purple-600 text-white animate-pulse' : 'bg-slate-50 dark:bg-slate-800 text-slate-400 hover:text-purple-500'}`}
                           title={t('listenTranslation' as TranslationKeys)} aria-label={t('listenTranslation' as TranslationKeys)}
                         >
@@ -336,10 +440,10 @@ const JuzDetail: React.FC = () => {
                       )}
                       <button 
                         onClick={() => handlePlayAyah(ayah.number)}
-                        className={`p-2.5 rounded-xl transition-all shadow-sm min-h-[44px] min-w-[44px] ${playingAyah === ayah.number ? 'bg-emerald-600 text-white animate-pulse' : 'bg-slate-50 dark:bg-slate-800 text-slate-400 hover:text-emerald-500'}`}
+                        className={`p-2.5 rounded-xl transition-all shadow-sm min-h-[44px] min-w-[44px] ${isActivePlayingAyah ? 'bg-emerald-600 text-white animate-pulse' : 'bg-slate-50 dark:bg-slate-800 text-slate-400 hover:text-emerald-500'}`}
                         aria-label={t('playAyahMurottal' as TranslationKeys)}
                       >
-                        <Play size={18} fill={playingAyah === ayah.number ? "white" : "none"} />
+                        {isActivePlayingAyah ? <Pause size={18} /> : <Play size={18} />}
                       </button>
                       <button 
                         onClick={() => copyAyah(ayah, formattedTranslation)}

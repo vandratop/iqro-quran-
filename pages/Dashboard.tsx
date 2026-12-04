@@ -6,7 +6,8 @@ import LiveTvMurotal from '../components/LiveTvMurotal';
 import { fetchAllSurahs, fetchSurah } from '../services/quranService';
 import { LoadingSpinner, ErrorMessage } from '../components/ui/Feedback'; // Import ErrorMessage
 import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
-import { Play, Pause, Loader2 } from 'lucide-react';
+import { Play, Pause, Loader2, HeartHandshake, Coins, ArrowRight, Volume2 } from 'lucide-react';
+import { triggerHaptic } from '../utils/haptics';
 import MediaCarousel from '../components/ui/MediaCarousel';
 import HadithCard from '../components/ui/HadithCard';
 import PopupDisplay from '../components/ui/PopupDisplay';
@@ -24,7 +25,13 @@ import {
   needsDynamicMeaningTranslation,
   translateQuranMeaning,
 } from '../utils/quranTranslations';
+import {
+  resolveAccentLocale,
+  speakWithWebSpeech,
+  stopWebSpeech,
+} from '../utils/webSpeech';
 
+const BISMILLAH_ARABIC = 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ';
 const COLORS = ['#036666', '#D4AF37']; // Emerald and Gold
 
 const Dashboard: React.FC = () => {
@@ -57,7 +64,9 @@ const Dashboard: React.FC = () => {
   return (
     <div className="space-y-6 sm:space-y-8 w-full min-w-0 max-w-6xl mx-auto">
       <div className="text-center px-2">
-        <p className="font-arabic text-2xl sm:text-3xl md:text-4xl text-emerald-dark dark:text-emerald-light leading-relaxed break-words">بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ</p>
+        <p className="font-arabic text-2xl sm:text-3xl md:text-4xl text-emerald-dark dark:text-emerald-light leading-relaxed break-words">
+          {BISMILLAH_ARABIC}
+        </p>
       </div>
 
       <AyahOfTheDay />
@@ -129,6 +138,38 @@ const Dashboard: React.FC = () => {
       {/* NEW: Live TV Murotal Section */}
       <LiveTvMurotal t={t} />
 
+      {/* Bottom Donation Banner for IQRO Quran WebApp Development */}
+      <section
+        aria-label={t('dashboardDonationBannerTitle' as TranslationKeys)}
+        className="rounded-2xl bg-gradient-to-br from-[#4f1d7a] via-[#6b21a8] to-emerald-dark text-white p-5 sm:p-6 shadow-lg border border-purple-400/20 overflow-hidden min-w-0"
+      >
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6">
+          <div className="space-y-2 min-w-0 flex-1">
+            <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-amber-300">
+              <HeartHandshake className="w-4 h-4 shrink-0" />
+              <span>{t('dashboardDonationBannerBadge' as TranslationKeys)}</span>
+            </div>
+            <h2 className="text-lg sm:text-xl font-bold leading-snug">
+              {t('dashboardDonationBannerTitle' as TranslationKeys)}
+            </h2>
+            <p className="text-xs sm:text-sm text-purple-100/90 leading-relaxed max-w-2xl">
+              {t('dashboardDonationBannerDesc' as TranslationKeys)}
+            </p>
+          </div>
+          <div className="shrink-0">
+            <Link
+              to="/donation"
+              onClick={() => triggerHaptic('tap')}
+              className="w-full md:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#3b125c] font-bold text-sm shadow-md transition min-h-[44px]"
+            >
+              <Coins className="w-4 h-4 shrink-0" />
+              <span>{t('dashboardDonationBannerCta' as TranslationKeys)}</span>
+              <ArrowRight className="w-4 h-4 shrink-0" />
+            </Link>
+          </div>
+        </div>
+      </section>
+
       <DailyDuaToast />
     </div>
   );
@@ -146,6 +187,7 @@ const AyahOfTheDay: React.FC = () => {
     const [error, setError] = useState<string | null>(null); // NEW: Error state
     const [audio, setAudio] = useState<HTMLAudioElement | null>(null);
     const [isPlaying, setIsPlaying] = useState(false);
+    const [isSpeakingTranslation, setIsSpeakingTranslation] = useState(false);
 
     useEffect(() => {
         let cancelled = false;
@@ -197,6 +239,8 @@ const AyahOfTheDay: React.FC = () => {
 
     const playAudio = () => {
         if (!dailyAyah) return;
+        stopWebSpeech();
+        setIsSpeakingTranslation(false);
 
         if (audio && isPlaying) {
             audio.pause();
@@ -211,9 +255,33 @@ const AyahOfTheDay: React.FC = () => {
             newAudio.onended = () => setIsPlaying(false);
         }
     };
+
+    const handleSpeakTranslation = async () => {
+        if (!dailyAyah?.ayah.translation) return;
+        if (isSpeakingTranslation) {
+            stopWebSpeech();
+            setIsSpeakingTranslation(false);
+            return;
+        }
+        audio?.pause();
+        setIsPlaying(false);
+
+        const locale = await resolveAccentLocale({ selectedLangCode: currentLanguage });
+        await speakWithWebSpeech({
+            text: dailyAyah.ayah.translation,
+            lang: locale,
+            isArabic: locale.startsWith('ar'),
+            rate: locale.startsWith('ar') ? 0.88 : 0.95,
+            onStart: () => setIsSpeakingTranslation(true),
+            onEnd: () => setIsSpeakingTranslation(false),
+        });
+    };
     
     useEffect(() => {
-        return () => audio?.pause();
+        return () => {
+            audio?.pause();
+            stopWebSpeech();
+        };
     }, [audio]);
 
     return (
@@ -222,10 +290,24 @@ const AyahOfTheDay: React.FC = () => {
               <div className="min-w-0">
                 <h2 className="text-base sm:text-lg font-bold mb-2">{t('ayahOfTheDay' as TranslationKeys)}</h2>
               </div>
-              <button onClick={playAudio} className="p-2 rounded-full bg-white/20 hover:bg-white/40 transition min-h-[44px] min-w-[44px] shrink-0 flex items-center justify-center" disabled={!dailyAyah || loading || !!error}
-              aria-label={isPlaying ? t('pause' as TranslationKeys) : t('play' as TranslationKeys)}>
-                {isPlaying ? <Pause size={20} /> : <Play size={20} />}
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void handleSpeakTranslation()}
+                  disabled={!dailyAyah || loading || !!error}
+                  className={`p-2 rounded-full transition min-h-[44px] min-w-[44px] flex items-center justify-center ${
+                    isSpeakingTranslation ? 'bg-amber-400 text-slate-900 animate-pulse' : 'bg-white/20 hover:bg-white/40'
+                  }`}
+                  aria-label={t('listenTranslation' as TranslationKeys)}
+                  title={t('listenTranslation' as TranslationKeys)}
+                >
+                  <Volume2 size={20} />
+                </button>
+                <button onClick={playAudio} className="p-2 rounded-full bg-white/20 hover:bg-white/40 transition min-h-[44px] min-w-[44px] flex items-center justify-center" disabled={!dailyAyah || loading || !!error}
+                aria-label={isPlaying ? t('pause' as TranslationKeys) : t('play' as TranslationKeys)}>
+                  {isPlaying ? <Pause size={20} /> : <Play size={20} />}
+                </button>
+              </div>
             </div>
             {loading ? (
                 <div className="flex justify-center items-center h-32">

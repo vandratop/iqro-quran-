@@ -3,7 +3,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { Mic, StopCircle, Trash2, Download, Loader2, AlertCircle, Headphones, MessageSquareText, Play, Pause, X, FileText } from 'lucide-react';
 import { encodeAudio, decodeAudio, decodeAudioData } from '../services/geminiService';
 import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
-import { analyzeRecitation, RecitationAnalysisResponse } from '../services/vocalStudioService';
+import { analyzeRecitation, processAudioForGemini, RecitationAnalysisResponse } from '../services/vocalStudioService';
 import { useApiHealth } from '../contexts/ApiHealthContext';
 import AudioTranscribePanel from '../components/AudioTranscribePanel';
 import AudioWaveform from '../components/AudioWaveform';
@@ -255,24 +255,26 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
             nextStartTimeRef.current = 0;
           } else if (msg.type === 'turnComplete') {
             setFeedback(t('aiFeedbackComplete' as TranslationKeys));
-          } else if (msg.type === 'error') {
-            console.error("Live API Error:", msg.message);
+          } else if (msg.type === 'fallback' || msg.type === 'error') {
+            if (msg.type === 'error') {
+              console.warn("Live API fallback triggered:", msg.message);
+            }
             isFallingBack = true;
-            setFeedback(t('connectionError' as TranslationKeys));
+            setFeedback(t('usingLocalRecorder' as TranslationKeys));
             setVocalStudioApiHealthy(false);
             stopLiveSession();
             startHapticFeedback([100, 30, 100]);
             startLocalRecordingFallback();
           }
         } catch (err) {
-          console.error("Error processing Live WebSocket message:", err);
+          console.warn("Error processing Live WebSocket message:", err);
         }
       };
 
-      ws.onerror = (e) => {
-        console.error("Live WebSocket Error:", e);
+      ws.onerror = () => {
+        console.warn("Live WebSocket unavailable; switching to local recorder.");
         isFallingBack = true;
-        setFeedback(t('connectionError' as TranslationKeys));
+        setFeedback(t('usingLocalRecorder' as TranslationKeys));
         setVocalStudioApiHealthy(false);
         stopLiveSession();
         startHapticFeedback([100, 30, 100]);
@@ -368,36 +370,29 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
         setIsProcessing(true);
         setFeedback(t('aiGeneratingFeedback' as TranslationKeys));
         try {
-            const reader = new FileReader();
-            reader.readAsDataURL(blob);
-            reader.onloadend = async () => {
-                if (typeof reader.result === 'string') {
-                    const base64Audio = reader.result.split(',')[1];
-                    const analysis = await analyzeRecitation(
-                        {
-                            audioBase64: base64Audio,
-                            mimeType: blob.type,
-                            languageHint: 'Arabic',
-                        }
-                    );
-                    setAnalysisResult(analysis);
-                    setFeedback(analysis.feedback);
-                    
-                    // NEW: If analysis itself has an error, mark API as unhealthy
-                    if (analysis.error) {
-                      setVocalStudioApiHealthy(false);
-                      setFeedback(`${t('failedToAnalyzeRecording' as TranslationKeys)}: ${analysis.error}`);
-                    }
+          const base64Audio = await processAudioForGemini(blob);
+          const analysis = await analyzeRecitation({
+            audioBase64: base64Audio,
+            mimeType: blob.type || 'audio/webm',
+            languageHint: 'Arabic',
+          });
+          setAnalysisResult(analysis);
+          setFeedback(analysis.feedback);
 
-                    startHapticFeedback([50, 50, 50]); // Haptic feedback on AI analysis complete
-                }
-            };
+          if (analysis.error) {
+            setVocalStudioApiHealthy(false);
+            setFeedback(`${t('failedToAnalyzeRecording' as TranslationKeys)}: ${analysis.error}`);
+          } else if (analysis.isFallback) {
+            setVocalStudioApiHealthy(false);
+          }
+
+          startHapticFeedback([50, 50, 50]);
         } catch (error) {
-            console.error("Error sending local recording to Vocal Studio:", error);
-            setFeedback(t('failedToAnalyzeRecording' as TranslationKeys));
-            setVocalStudioApiHealthy(false); // Mark API as unhealthy on analysis failure
+          console.warn("Error analyzing local recording:", error);
+          setFeedback(t('failedToAnalyzeRecording' as TranslationKeys));
+          setVocalStudioApiHealthy(false);
         } finally {
-            setIsProcessing(false);
+          setIsProcessing(false);
         }
       };
       mediaRecorderRef.current.start();

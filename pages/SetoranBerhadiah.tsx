@@ -3,7 +3,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Mic, StopCircle, Trash2, Download, Loader2, Award, X, BookOpen, AlertCircle, Play, Pause, ChevronDown, User } from 'lucide-react';
 import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
-import { analyzeRecitation, RecitationAnalysisResponse } from '../services/vocalStudioService';
+import { analyzeRecitation, processAudioForGemini, RecitationAnalysisResponse } from '../services/vocalStudioService';
 import { fetchAllSurahs, fetchSurahWithTranslation } from '../services/quranService';
 import html2canvas from 'html2canvas';
 // FIX: Import decodeAudio and decodeAudioData from geminiService
@@ -249,6 +249,7 @@ const SetoranBerhadiah: React.FC = () => {
             };
 
             mediaRecorderRef.current.onstop = async () => {
+                stream.getTracks().forEach((track) => track.stop());
                 const blob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
                 localAudioBlobRef.current = blob;
                 localAudioURLRef.current = URL.createObjectURL(blob);
@@ -259,33 +260,26 @@ const SetoranBerhadiah: React.FC = () => {
                 setFeedback(t('sendingRecordingForAnalysis' as TranslationKeys));
                 
                 try {
-                    const reader = new FileReader();
-                    reader.readAsDataURL(blob);
-                    reader.onloadend = async () => {
-                        if (typeof reader.result === 'string') {
-                            const base64Audio = reader.result.split(',')[1];
-                            const targetText = ayahsForQuiz[selectedAyahIndex].text;
-                            const analysis = await analyzeRecitation({
-                                audioBase64: base64Audio,
-                                mimeType: blob.type,
-                                textToAnalyze: targetText,
-                                languageHint: 'Arabic',
-                            });
-                            setAnalysisResult(analysis);
-                            setFeedback(analysis.feedback);
-                            // Assign score and badge based on analysis
-                            if (analysis.score !== undefined) {
-                                setScore(analysis.score);
-                                if (analysis.score >= 90) setBadge('gold');
-                                else if (analysis.score >= 70) setBadge('silver');
-                                else if (analysis.score >= 50) setBadge('bronze');
-                                else setBadge(null);
-                            }
-                            startHapticFeedback([50, 50, 50]);
-                        }
-                    };
+                    const base64Audio = await processAudioForGemini(blob);
+                    const targetText = ayahsForQuiz[selectedAyahIndex]?.text || '';
+                    const analysis = await analyzeRecitation({
+                        audioBase64: base64Audio,
+                        mimeType: blob.type || 'audio/webm',
+                        textToAnalyze: targetText,
+                        languageHint: 'Arabic',
+                    });
+                    setAnalysisResult(analysis);
+                    setFeedback(analysis.feedback);
+                    if (analysis.score !== undefined) {
+                        setScore(analysis.score);
+                        if (analysis.score >= 90) setBadge('gold');
+                        else if (analysis.score >= 70) setBadge('silver');
+                        else if (analysis.score >= 50) setBadge('bronze');
+                        else setBadge(null);
+                    }
+                    startHapticFeedback([50, 50, 50]);
                 } catch (error) {
-                    console.error("Error sending local recording to Vocal Studio:", error);
+                    console.warn("Error analyzing recording:", error);
                     setFeedback(t('failedToAnalyzeRecording' as TranslationKeys));
                 } finally {
                     setIsProcessing(false);

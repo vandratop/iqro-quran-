@@ -12,11 +12,7 @@ import {
 } from 'lucide-react';
 import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
 import { usePiAuth } from '../contexts/PiAuthContext';
-import {
-  isPiBrowserOrSandbox,
-  PiAuthError,
-  redirectToPiBrowserApp,
-} from '../services/piService';
+import { PiAuthError } from '../services/piService';
 import { triggerHaptic } from '../utils/haptics';
 
 const PRESET_AMOUNTS = [1, 3, 5, 10];
@@ -35,7 +31,6 @@ const Donation: React.FC = () => {
   const {
     piUser,
     isAuthenticating,
-    apiKeyConfigured,
     donationHistory,
     signInWithPi,
     donateWithPi,
@@ -79,23 +74,26 @@ const Donation: React.FC = () => {
     setPhase('idle');
     setStatusMessage('');
 
-    if (!isPiBrowserOrSandbox()) {
-      setStatusMessage(t('piRedirectingNotice' as TranslationKeys));
-      redirectToPiBrowserApp();
-      return;
-    }
-
     try {
       await signInWithPi();
+      setPhase('idle');
+      setStatusMessage('');
       triggerHaptic('success');
     } catch (err: any) {
       triggerHaptic('error');
       setPhase('error');
-      const translatedMsg =
+      const baseMsg =
         err instanceof PiAuthError
           ? t(err.translationKey)
           : err?.message || t('donationErrorGeneric' as TranslationKeys);
-      setStatusMessage(translatedMsg);
+      const extraDetail =
+        err instanceof PiAuthError &&
+        err.message &&
+        err.message !== err.translationKey &&
+        err.message !== baseMsg
+          ? ` (${err.message})`
+          : '';
+      setStatusMessage(`${baseMsg}${extraDetail}`);
     }
   };
 
@@ -200,16 +198,6 @@ const Donation: React.FC = () => {
           )}
         </div>
       </div>
-
-      {/* Server API Key Warning if not yet set */}
-      {!apiKeyConfigured && (
-        <div className="flex items-start gap-3 p-4 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700/50 text-amber-900 dark:text-amber-200 text-xs sm:text-sm">
-          <AlertCircle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-          <p className="leading-relaxed">
-            {t('donationServerKeyMissing' as TranslationKeys)}
-          </p>
-        </div>
-      )}
 
       {/* Guest prompt to link Pi Network account */}
       {!piUser && (
