@@ -1,4 +1,5 @@
-import { translateTexts } from '../services/geminiService';
+import { isTranslationApiAvailable, translateTexts } from '../services/geminiService';
+import { translateIqroTip } from './iqroTipTranslator';
 
 /**
  * Maps each supported UI language code to its corresponding AlQuran Cloud
@@ -102,6 +103,17 @@ export async function translateQuranMeaning(
   const fullKey = `${langCode}:${cacheKey}`;
   const existing = dynamicMeaningCache.get(fullKey);
   if (existing) return existing;
+
+  const isIqroTip = cacheKey.startsWith('iqro_tip_');
+  if (isIqroTip) {
+    const localized = translateIqroTip(text, langCode);
+    dynamicMeaningCache.set(fullKey, localized);
+    return localized;
+  }
+
+  if (!isTranslationApiAvailable()) {
+    return text;
+  }
 
   try {
     const result = await translateTexts({ text }, getLanguageDisplayName(langCode));
