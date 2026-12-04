@@ -1,5 +1,7 @@
 
 import { IqroLevelData } from '../types';
+import { iqro4Sections } from './iqro4Data';
+import { iqro5Sections } from './iqro5Data';
 
 export const iqroData: IqroLevelData[] = [
     {
@@ -1323,29 +1325,687 @@ export const iqroData: IqroLevelData[] = [
             }
         ]
     },
-    // Start of IqroLevelData for level 3 (Coming Soon)
+    // Start of IqroLevelData for level 3
     {
         level: 3,
         title: "Iqro 3",
-        description: "Materi Iqro 3 akan segera hadir! Pelajari harakat Kasrah dan Dhammah, serta membiasakan membaca rangkaian huruf dengan tiga jenis harakat.",
+        description: "Mempelajari harakat Kasroh ('i') dan Dhommah ('u'), Mad Ashli Kasroh & Dhommah (Ya/Wawu sukun, Kasroh berdiri, Dhommah terbalik), hingga evaluasi EBTA Jilid 3.",
         cover: "https://github.com/Klik2/sumber/blob/38e9b8adc0c075bae9f5608492b4150c8ca193de/Iqra_3.png?raw=true",
-        sections: [] // Empty sections for "coming soon"
+        sections: [
+            {
+                title: "iqro3Page1Title",
+                info: "iqro3Page1Info",
+                items: [
+                    { char: 'إِ - بِ - تِ', latin: 'i - bi - ti', keterangan: 'Harakat Kasroh dibaca pendek 1 ketukan murni "i"' },
+                    { char: 'إِبِلِ', latin: 'i-bi-li', keterangan: 'Bebas dari mad; 3 ketukan pendek sempurna' },
+                    { char: 'تِجَارَةِ', latin: 'ti-jā-ra-ti', keterangan: '"jā" dibaca panjang 2 ketukan (Mad Fathah Alif)' },
+                    { char: 'حَبِطَ', latin: 'ḥa-bi-ṭa', keterangan: "Pelafalan 'ḥa' dan 'ṭa' tetap tebal/jelas" },
+                    { char: 'خَشِيَ', latin: 'kha-syi-ya', keterangan: '"syi" kasroh dibaca tajam dan pendek' },
+                    { char: 'رَضِيَ', latin: 'ra-ḍi-ya', keterangan: '"ḍi" dibaca dengan sifat itbaq murni' },
+                    { char: 'شَهِدَ', latin: 'sya-hi-da', keterangan: "Pelafalan 'hi' dari makhraj dada" },
+                    { char: 'عَمِلَ', latin: "'a-mi-la", keterangan: "Perhatikan artikulasi 'ain fathah dan mim kasroh" },
+                    { char: 'قَرِيبِ', latin: 'qa-rī-bi', keterangan: 'Pembacaan dasar 1 ketukan pada huruf awal' },
+                    { char: 'كَبِرَ', latin: 'ka-bi-ra', keterangan: "Perubahan harakat fathah ke kasroh pada 'bi'" },
+                    { char: 'لَعِبَ', latin: "la-'i-ba", keterangan: "'ain kasroh dibaca jernih di tengah kata" },
+                    { char: 'مَلِكِ', latin: 'ma-li-ki', keterangan: "Perubahan akhir harakat kasroh pada 'ki'" },
+                    { char: 'نَسِيَ', latin: 'na-si-ya', keterangan: 'Sin kasroh dibaca bersiap 1 ketukan' },
+                    { char: 'وَثِقَ', latin: 'wa-tsi-qa', keterangan: 'Tsā kasroh dengan meletakkan lidah di gigitan gigi' },
+                    { char: 'يَدِهِ', latin: 'ya-di-hi', keterangan: 'Dal kasroh dan Ha kasroh pendek berurutan' }
+                ],
+                guide: "iqro3Page1Guide"
+            },
+            {
+                title: "iqro3Page2Title",
+                info: "iqro3Page2Info",
+                items: [
+                    { char: 'ثِ - جِ - حِ - خِ', latin: 'tsi - ji - ḥi - khi', keterangan: 'Perubahan bentuk huruf sambung saat kasroh' },
+                    { char: 'حَفِظَ', latin: 'ḥa-fi-ẓa', keterangan: "'fi' dibaca pendek; 'ẓa' dibaca tebal" },
+                    { char: 'خَطِفَ', latin: 'kha-ṭi-fa', keterangan: 'Ta kasroh dibaca tebal (itbaq) 1 ketukan' },
+                    { char: 'سَخِرَ', latin: 'sa-khi-ra', keterangan: 'Kha kasroh dibaca murni 1 ketukan' },
+                    { char: 'سَلِيمَ', latin: 'sa-lī-ma', keterangan: 'Membandingkan pembacaan pendek dan panjang' },
+                    { char: 'شَرِبَ', latin: 'sya-ri-ba', keterangan: 'Ra kasroh dibaca tarqiq (tipis)' },
+                    { char: 'صَالِحِ', latin: 'ṣā-li-ḥi', keterangan: 'Lam kasroh di antara mad dan huruf halq' },
+                    { char: 'ضَحِكَ', latin: 'ḍa-ḥi-ka', keterangan: 'Perhatikan transisi dari ḍad ke ḥa kasroh' },
+                    { char: 'طَبِعَ', latin: "ṭa-bi-'a", keterangan: "Ba kasroh pendek disusul 'ain fathah" },
+                    { char: 'ظَلِمَ', latin: 'ẓa-li-ma', keterangan: 'Lam kasroh dalam posisi tengah kata' },
+                    { char: 'غَضِبَ', latin: 'gha-ḍi-ba', keterangan: 'Ghein fathah diikuti ḍad kasroh' },
+                    { char: 'فَهِمَ', latin: 'fa-hi-ma', keterangan: 'Ha kasroh di tengah kata dibaca pendek' },
+                    { char: 'قَدِمَ', latin: 'qa-di-ma', keterangan: 'Qaf fathah disusul dal kasroh' },
+                    { char: 'كَرِهَ', latin: 'ka-ri-ha', keterangan: 'Ra kasroh tipis diikuti ha akhir' },
+                    { char: 'لَبِثَ', latin: 'la-bi-tsa', keterangan: 'Ba kasroh pendek disusul tsa fathah' }
+                ],
+                guide: "iqro3Page2Guide"
+            },
+            {
+                title: "iqro3Page3Title",
+                info: "iqro3Page3Info",
+                items: [
+                    { char: 'دِ - ذِ - رِ - زِ', latin: 'di - dzi - ri - zi', keterangan: 'Harakat Kasroh pada huruf-huruf non-sambung kiri' },
+                    { char: 'أَمِنَ', latin: 'a-mi-na', keterangan: 'Hamzah, mim kasroh, na fathah' },
+                    { char: 'بَرِقَ', latin: 'ba-ri-qa', keterangan: 'Ra kasroh dibaca tipis' },
+                    { char: 'تَبِعَ', latin: "ta-bi-'a", keterangan: "Perhatikan bunyi 'ain di akhir" },
+                    { char: 'حَمِدَ', latin: 'ḥa-mi-da', keterangan: 'Mim kasroh pendek di tengah' },
+                    { char: 'خَسِرَ', latin: 'kha-si-ra', keterangan: 'Sin kasroh dibaca tajam/desis' },
+                    { char: 'دَهِشَ', latin: 'da-hi-sya', keterangan: 'Ha kasroh di tengah kata 1 ketukan' },
+                    { char: 'رَحِمَ', latin: 'ra-ḥi-ma', keterangan: 'Ḥa kasroh halus dari tenggorokan tengah' },
+                    { char: 'زَهِدَ', latin: 'za-hi-da', keterangan: 'Za fathah disusul ha kasroh' },
+                    { char: 'سَخِطَ', latin: 'sa-khi-ṭa', keterangan: 'Kha kasroh diikuti ṭa fathah tebal' },
+                    { char: 'سَمِعَ', latin: "sa-mi-'a", keterangan: "Mim kasroh disambung 'ain" },
+                    { char: 'شَهِدَ', latin: 'sya-hi-da', keterangan: 'Syin fathah diikuti ha kasroh' },
+                    { char: 'عَهِدَ', latin: "'a-hi-da", keterangan: "'Ain fathah diikuti ha kasroh" },
+                    { char: 'غَنِمَ', latin: 'gha-ni-ma', keterangan: 'Ghein fathah diikuti nun kasroh' },
+                    { char: 'فَزِعَ', latin: "fa-zi-'a", keterangan: 'Za kasroh dibaca pendek dan tajam' }
+                ],
+                guide: "iqro3Page3Guide"
+            },
+            {
+                title: "iqro3Page4Title",
+                info: "iqro3Page4Info",
+                items: [
+                    { char: 'سِ - شِ - صِ - ضِ', latin: 'si - syi - ṣi - ḍi', keterangan: 'Perbedaan desis dan ketebalan Kasroh' },
+                    { char: 'صِغَرِ', latin: 'ṣi-gha-ri', keterangan: 'Ṣad kasroh dibaca dengan tingkat tebal sesuai tingkatan' },
+                    { char: 'ضِفَفِ', latin: 'ḍi-fa-fi', keterangan: "Ḍad kasroh tidak boleh dibaca menjadi 'd' biasa" },
+                    { char: 'طِبَاقًا', latin: 'ṭi-bā-qan', keterangan: 'Ṭa kasroh pendek disusul bā panjang' },
+                    { char: 'ظِلَالٍ', latin: 'ẓi-lā-lin', keterangan: 'Ẓa kasroh dibaca lembut di bibir lidah' },
+                    { char: 'غِشَاوَةٌ', latin: 'ghi-syā-wa-tun', keterangan: 'Ghein kasroh dibaca pendek' },
+                    { char: 'قِتَالٌ', latin: 'qi-tā-lun', keterangan: "Qaf kasroh dibaca murni 'qi' (bukan 'ki')" },
+                    { char: 'خِلَالًا', latin: 'khi-lā-la', keterangan: 'Kha kasroh pendek diikuti lam mad' },
+                    { char: 'عِصَامٌ', latin: "'i-ṣā-mun", keterangan: "'Ain kasroh disambung ṣad mad" },
+                    { char: 'عِمَادٌ', latin: "'i-mā-dun", keterangan: "'Ain kasroh diikuti mim mad" },
+                    { char: 'لِبَاسٌ', latin: 'li-bā-sun', keterangan: 'Lam kasroh dibaca ringkas 1 ketukan' },
+                    { char: 'نِعَامٌ', latin: "ni-'ā-mun", keterangan: "Nun kasroh disusul 'ain mad" },
+                    { char: 'حِجَارَةٌ', latin: 'ḥi-jā-ra-tun', keterangan: 'Ḥa kasroh pendek di awal kalimat' },
+                    { char: 'رِسَالَةٌ', latin: 'ri-sā-la-tun', keterangan: 'Ra kasroh tipis (tarqiq)' },
+                    { char: 'صِرَاطٌ', latin: 'ṣi-rā-ṭun', keterangan: 'Ṣad kasroh pendek disusul ra mad' }
+                ],
+                guide: "iqro3Page4Guide"
+            },
+            {
+                title: "iqro3Page5Title",
+                info: "iqro3Page5Info",
+                items: [
+                    { char: 'طِ - ظِ - عِ - غِ', latin: "ṭi - ẓi - 'i - ghi", keterangan: 'Harakat kasroh pada kelompok huruf tenggorokan & itbaq' },
+                    { char: 'بَرِقَ وَخَطِفَ', latin: 'ba-ri-qa wa-kha-ṭi-fa', keterangan: 'Gabungan dua kata 3 huruf pendek' },
+                    { char: 'عَمِلَ فَصَلَحَ', latin: "'a-mi-la fa-ṣa-la-ḥa", keterangan: 'Kelancaran transisi kasroh ke fathah' },
+                    { char: 'خَشِيَ فَرَبِحَ', latin: 'kha-syi-ya fa-ra-bi-ḥa', keterangan: 'Semua berharakat 1 ketukan' },
+                    { char: 'فَهِمَ فَعَلِمَ', latin: "fa-hi-ma fa-'a-li-ma", keterangan: "Penekanan pada ha dan 'ain kasroh" },
+                    { char: 'سَمِعَ وَشَهِدَ', latin: "sa-mi-'a wa-sya-hi-da", keterangan: 'Kombinasi desis dan huruf halq' },
+                    { char: 'كَرِهَ فَسَخِطَ', latin: 'ka-ri-ha fa-sa-khi-ṭa', keterangan: 'Ra kasroh tipis dan kha kasroh' },
+                    { char: 'قَدِمَ فَفَرِحَ', latin: 'qa-di-ma fa-fa-ri-ḥa', keterangan: 'Transisi cepat 6 huruf pendek' },
+                    { char: 'طَبِعَ وَخَتَمَ', latin: "ṭa-bi-'a wa-kha-ta-ma", keterangan: 'Pengisian harakat murni pendek' },
+                    { char: 'وَرِثَ وَغَنِمَ', latin: 'wa-ri-tsa wa-gha-ni-ma', keterangan: 'Ra dan nun kasroh 1 ketukan' },
+                    { char: 'شَرِبَ وَرَضِيَ', latin: 'sya-ri-ba wa-ra-ḍi-ya', keterangan: 'Syin fathah dan ḍad kasroh' },
+                    { char: 'مَلِكِ وَعَبْدِهِ', latin: "ma-li-ki wa-'ab-di-hi", keterangan: 'Lam dan dal kasroh pendek' },
+                    { char: 'بَعَثَ فَعَدَلَ', latin: "ba-'a-tsa fa-'a-da-la", keterangan: 'Pemantapan fathah sebelum masuk mad' },
+                    { char: 'زَهِدَ وَعَفَّ', latin: "za-hi-da wa-'af-fa", keterangan: 'Za kasroh dan konsonan rangkap' },
+                    { char: 'حَفِظَ وَعَمِلَ', latin: "ḥa-fi-ẓa wa-'a-mi-la", keterangan: 'Kalimat 6 huruf berharakat pendek' }
+                ],
+                guide: "iqro3Page5Guide"
+            },
+            {
+                title: "iqro3Page6Title",
+                info: "iqro3Page6Info",
+                items: [
+                    { char: 'إِي - بِي - تِي', latin: 'ī - bī - tī', keterangan: 'Kasroh diikuti Ya sukun dibaca PANJANG 2 ketukan' },
+                    { char: 'إِيـ - بِيـ - تِيـ', latin: 'ī - bī - tī', keterangan: 'Bentuk sambung Mad Kasroh' },
+                    { char: 'دِيـ - ذِيـ - رِيـ', latin: 'dī - dzī - rī', keterangan: 'Bentuk sambung huruf non-penyambung' },
+                    { char: 'سِيـ - شِيـ - صِيـ', latin: 'sī - syī - ṣī', keterangan: 'Mad Kasroh pada huruf desis' },
+                    { char: 'طِيـ - ظِيـ - عِيـ', latin: "ṭī - ẓī - 'ī", keterangan: 'Mad Kasroh pada huruf tebal dan halq' },
+                    { char: 'فِيـ - قِيـ - كِيـ', latin: 'fī - qī - kī', keterangan: 'Mad Kasroh pada huruf fa, qaf, kaf' },
+                    { char: 'لِيـ - مِيـ - نِيـ', latin: 'lī - mī - nī', keterangan: 'Mad Kasroh pada huruf lam, mim, nun' },
+                    { char: 'هِيـ - وِيـ - يِيـ', latin: 'hī - wī - yī', keterangan: 'Mad Kasroh pada ha, wawu, ya' },
+                    { char: 'دِينِي', latin: 'dī-nī', keterangan: 'Dua mad kasroh berurutan (2 + 2 ketukan)' },
+                    { char: 'فِيهَا', latin: 'fī-hā', keterangan: '"fī" 2 ketukan, "hā" 2 ketukan' },
+                    { char: 'قِيلَ', latin: 'qī-la', keterangan: '"qī" 2 ketukan, "la" 1 ketukan pendek' },
+                    { char: 'كان يرى', latin: 'kā-na ya-rā', keterangan: 'Membandingkan mad fathah dan kasroh' },
+                    { char: 'أَبِي', latin: 'a-bī', keterangan: '"a" 1 ketukan, "bī" 2 ketukan' },
+                    { char: 'أَخِي', latin: 'a-khī', keterangan: '"a" 1 ketukan, "khī" 2 ketukan' },
+                    { char: 'بَنِي', latin: 'ba-nī', keterangan: '"ba" 1 ketukan, "nī" 2 ketukan' }
+                ],
+                guide: "iqro3Page6Guide"
+            },
+            {
+                title: "iqro3Page7Title",
+                info: "iqro3Page7Info",
+                items: [
+                    { char: 'بِ - بِي / تِ - تِي', latin: 'bi - bī / ti - tī', keterangan: 'Perbandingan langsung Pendek vs Panjang' },
+                    { char: 'حَمِيدٌ', latin: 'ḥa-mī-dun', keterangan: '"ḥa" pendek, "mī" panjang 2 ketukan' },
+                    { char: 'شَهِيدٌ', latin: 'sya-hī-dun', keterangan: '"sya" pendek, "hī" panjang 2 ketukan' },
+                    { char: 'عَلِيمٌ', latin: "'a-lī-mun", keterangan: '"\'a" pendek, "lī" panjang 2 ketukan' },
+                    { char: 'حَكِيمٌ', latin: 'ḥa-kī-mun', keterangan: '"ḥa" pendek, "kī" panjang 2 ketukan' },
+                    { char: 'كَرِيمٌ', latin: 'ka-rī-mun', keterangan: '"ka" pendek, "rī" panjang 2 ketukan' },
+                    { char: 'مَجِيدٌ', latin: 'ma-jī-dun', keterangan: '"ma" pendek, "jī" panjang 2 ketukan' },
+                    { char: 'رَحِيمٌ', latin: 'ra-ḥī-mun', keterangan: '"ra" pendek, "ḥī" panjang 2 ketukan' },
+                    { char: 'سَمِيعٌ', latin: "sa-mī-'un", keterangan: '"sa" pendek, "mī" panjang 2 ketukan' },
+                    { char: 'بَصِيرٌ', latin: 'ba-ṣī-run', keterangan: '"ba" pendek, "ṣī" panjang 2 ketukan' },
+                    { char: 'قَدِيرٌ', latin: 'qa-dī-run', keterangan: '"qa" pendek, "dī" panjang 2 ketukan' },
+                    { char: 'عَزِيزٌ', latin: "'a-zī-zun", keterangan: '"\'a" pendek, "zī" panjang 2 ketukan' },
+                    { char: 'نَظِيرٌ', latin: 'na-ẓī-run', keterangan: '"na" pendek, "ẓī" panjang 2 ketukan' },
+                    { char: 'أَمِينٌ', latin: 'a-mīn', keterangan: '"a" pendek, "mīn" panjang 2 ketukan' },
+                    { char: 'مُهَيْمِنٌ', latin: 'mu-hay-mi-nun', keterangan: 'Latihan kejelasan vokal kasroh pendek' }
+                ],
+                guide: "iqro3Page7Guide"
+            },
+            {
+                title: "iqro3Page8Title",
+                info: "iqro3Page8Info",
+                items: [
+                    { char: 'ـٖ = ـِي', latin: 'Ī (sama dengan Kasroh + Ya sukun)', keterangan: 'Kasroh tegak dibaca PANJANG 2 ketukan' },
+                    { char: 'بِهٖ', latin: 'bi-hī', keterangan: 'Ha dhamir kasroh tegak dibaca panjang 2 ketukan' },
+                    { char: 'هٰذِهٖ', latin: 'hā-dzi-hī', keterangan: '"hā" 2 ketukan, "dzi" 1 ketukan, "hī" 2 ketukan' },
+                    { char: 'إِلَّا بِإِذْنِهٖ', latin: 'il-lā bi-idz-ni-hī', keterangan: 'Penekanan pada akhir "hī" 2 ketukan' },
+                    { char: 'بِكَلِمَاتِهٖ', latin: 'bi-ka-li-mā-ti-hī', keterangan: '"mā" 2 ketukan, "hī" 2 ketukan' },
+                    { char: 'بِآيَاتِهٖ', latin: 'bi-ā-yā-ti-hī', keterangan: 'Tiga mad berurutan (ā, yā, hī) 2 ketukan' },
+                    { char: 'فِي عِبَادِهٖ', latin: "fī 'i-bā-di-hī", keterangan: '"fī", "bā", dan "hī" semuanya dibaca 2 ketukan' },
+                    { char: 'بِكِتَابِهٖ', latin: 'bi-ki-tā-bi-hī', keterangan: '"tā" dan "hī" dibaca 2 ketukan' },
+                    { char: 'فِي قَلْبِهٖ', latin: 'fī qal-bi-hī', keterangan: '"fī" dan "hī" dibaca 2 ketukan' },
+                    { char: 'مِنْ دُونِهٖ', latin: 'min dū-ni-hī', keterangan: '"dū" dan "hī" dibaca 2 ketukan' },
+                    { char: 'مِنْ خَلْفِهٖ', latin: 'min khal-fi-hī', keterangan: '"hī" di akhir dibaca 2 ketukan' },
+                    { char: 'بِيَمِينِهٖ', latin: 'bi-ya-mī-ni-hī', keterangan: '"mī" dan "hī" dibaca 2 ketukan' },
+                    { char: 'عَلَى رَسُولِهٖ', latin: "'a-lā ra-sū-li-hī", keterangan: '"lā", "sū", dan "hī" dibaca 2 ketukan' },
+                    { char: 'بِأَمْرِهٖ', latin: 'bi-am-ri-hī', keterangan: '"hī" di akhir dibaca 2 ketukan' },
+                    { char: 'مِنْ وَرَائِهٖ', latin: 'min wa-rā-i-hī', keterangan: 'Mad wajib diikuti kasroh berdiri "hī" 2 ketukan' }
+                ],
+                guide: "iqro3Page8Guide"
+            },
+            {
+                title: "iqro3Page9Title",
+                info: "iqro3Page9Info",
+                items: [
+                    { char: 'تَجْرِي مِنْ تَحْتِهَا', latin: 'taj-rī min taḥ-ti-hā', keterangan: 'Kombinasi Mad Kasroh (rī) dan Mad Fathah (hā)' },
+                    { char: 'فِي جِيدِهَا', latin: 'fī jī-di-hā', keterangan: 'Tiga Mad berurutan (fī, jī, hā) 2 ketukan' },
+                    { char: 'مَا كَانَ إِبْرَاهِيمُ', latin: 'mā kā-na ib-rā-hī-mu', keterangan: '"mā", "kā", "rā", "hī" dibaca 2 ketukan' },
+                    { char: 'وَكَانَ أَبُوهُمَا', latin: 'wa-kā-na a-bū-hu-mā', keterangan: 'Kombinasi mad fathah dan mad dhommah' },
+                    { char: 'يُطِيعُونَ اللَّهَ', latin: "yu-ṭī-'ū-na-lāh", keterangan: '"ṭī" dan "\'ū" dibaca 2 ketukan' },
+                    { char: 'فِي صُدُورِ النَّاسِ', latin: 'fī ṣu-dū-rin-nās', keterangan: 'Mad kasroh "fī" diikuti mad dhommah "dū"' },
+                    { char: 'وَقَالُوا يَا وَيْلَنَا', latin: 'wa-qā-lū yā way-la-nā', keterangan: 'Rangkaian Mad Ashli 2 ketukan' },
+                    { char: 'إِنَّ إِلَهِي لَوَاحِدٌ', latin: 'in-na i-lā-hī la-wā-ḥi-dun', keterangan: '"lā", "hī", "wā" dibaca 2 ketukan' },
+                    { char: 'فِي أَيَّامٍ مَعْدُودَاتٍ', latin: "fī ay-yā-mim ma'-dū-dāt", keterangan: 'Pemantapan konsisten panjang 2 ketukan' },
+                    { char: 'وَكِتَابٍ مَسْطُورٍ', latin: 'wa-ki-tā-bim mas-ṭūr', keterangan: '"tā" 2 ketukan, "ṭūr" mad aridh' },
+                    { char: 'فِي رَقٍّ مَنْشُورٍ', latin: 'fī raq-qim man-syūr', keterangan: '"fī" 2 ketukan' },
+                    { char: 'يَطُوفُ عَلَيْهِمْ', latin: "ya-ṭū-fu 'a-lay-him", keterangan: '"ṭū" dibaca 2 ketukan' },
+                    { char: 'مَا قَالُوا وَمَا عَمِلُوا', latin: "mā qā-lū wa-mā 'a-mi-lū", keterangan: 'Latihan konsistensi ketukan' },
+                    { char: 'قَالُوا بَلَى قَالُوا', latin: 'qā-lū ba-lā qā-lū', keterangan: 'Seluruh huruf Mad dibaca tepat 2 ketukan' },
+                    { char: 'فِي سَبِيلِ اللَّهِ', latin: 'fī sa-bī-li-lāh', keterangan: '"fī" dan "bī" dibaca 2 ketukan' }
+                ],
+                guide: "iqro3Page9Guide"
+            },
+            {
+                title: "iqro3Page10Title",
+                info: "iqro3Page10Info",
+                items: [
+                    { char: 'أَقِيمُوا الصَّلَاةَ', latin: 'a-qī-muṣ-ṣa-lāh', keterangan: 'Pemantapan Mad Kasroh pada kata perintah' },
+                    { char: 'وَآتُوا الزَّكَاةَ', latin: 'wa-ā-tuz-za-kāh', keterangan: 'Kombinasi Mad Fathah berdiri' },
+                    { char: 'وَأَطِيعُوا الرَّسُولَ', latin: "wa-a-ṭī-'ur-ra-sūl", keterangan: '"ṭī" dan "sū" dibaca 2 ketukan' },
+                    { char: 'فِي الدُّنْيَا وَالْآخِرَةِ', latin: 'fid-dun-yā wal-ā-khi-rah', keterangan: '"yā" dan "ā" dibaca 2 ketukan' },
+                    { char: 'إِنَّهُ كَانَ بِي بَصِيرًا', latin: 'in-na-hū kā-na bī ba-ṣī-rā', keterangan: 'Rangkaian Mad Kasroh "bī" dan "ṣī"' },
+                    { char: 'وَكَانَ اللَّهُ عَلِيمًا حَكِيمًا', latin: "wa-kā-nal-lā-hu 'a-lī-man ḥa-kī-mā", keterangan: 'Pengulangan Mad Kasroh beruntun' },
+                    { char: 'تِلْكَ آيَاتُ اللَّهِ', latin: 'til-ka ā-yā-tul-lāh', keterangan: '"ā" dan "yā" dibaca 2 ketukan' },
+                    { char: 'نَتْلُوهَا عَلَيْكَ بِالْحَقِّ', latin: "nat-lū-hā 'a-lay-ka bil-ḥaqq", keterangan: '"lū" dan "hā" dibaca 2 ketukan' },
+                    { char: 'فَبِأَيِّ آلَاءِ رَبِّكُمَا', latin: 'fa-bi-ay-yi ā-lā-i rab-bi-ku-mā', keterangan: '"ā", "lā", "mā" dibaca 2 ketukan' },
+                    { char: 'فِيهِمَا عَيْنَانِ', latin: "fī-hi-mā 'ay-nā-ni", keterangan: '"fī", "mā", "nā" dibaca 2 ketukan' },
+                    { char: 'ذَٰلِكَ الْفَوْزُ الْعَظِيمُ', latin: "dzā-li-kal-faw-zul-'a-ẓīm", keterangan: '"dzā" dan "\'a-ẓīm" dibaca 2 ketukan' },
+                    { char: 'وَهُوَ الْعَلِيُّ الْعَظِيمُ', latin: "wa-hu-wal-'a-liy-yul-'a-ẓīm", keterangan: "Kejelasan harakat kasroh pada 'liy' dan 'ẓīm'" },
+                    { char: 'سُبْحَانَ رَبِّيَ الْعَظِيمِ', latin: "sub-ḥā-na rab-bi-yal-'a-ẓīm", keterangan: '"ḥā" dan "ẓīm" dibaca 2 ketukan' },
+                    { char: 'وَإِلَهُكُمْ إِلَهٌ وَاحِدٌ', latin: 'wa-i-lā-hu-kum i-lā-hun wā-ḥid', keterangan: 'Pemantapan vokal Kasroh dan Mad' },
+                    { char: 'لَا إِلَهَ إِلَّا هُوَ الرَّحْمَنُ', latin: 'lā i-lā-ha il-lā hu-war-raḥ-mān', keterangan: 'Evaluasi ritme bacaan pendek dan panjang' }
+                ],
+                guide: "iqro3Page10Guide"
+            },
+            {
+                title: "iqro3Page11Title",
+                info: "iqro3Page11Info",
+                items: [
+                    { char: 'أُ - بُ - تُ', latin: 'u - bu - tu', keterangan: 'Harakat Dhommah dibaca pendek 1 ketukan murni "u"' },
+                    { char: 'أُذِنَ', latin: 'u-dzi-na', keterangan: '3 ketukan pendek sempurna (u-dzi-na)' },
+                    { char: 'بُهِمَ', latin: 'bu-hi-ma', keterangan: '"bu" dhommah pendek, monyongkan bibir' },
+                    { char: 'تُبِعَ', latin: "tu-bi-'a", keterangan: 'Transisi dhommah → kasroh → fathah' },
+                    { char: 'ثُقِبَ', latin: 'tsu-qi-ba', keterangan: 'Tsā dhommah dibaca lembut di ujung gigi' },
+                    { char: 'جُمِعَ', latin: "ju-mi-'a", keterangan: 'Jim dhommah 1 ketukan murni' },
+                    { char: 'حُشِرَ', latin: 'ḥu-syi-ra', keterangan: 'Ḥa dhommah halus dari tengah tenggorokan' },
+                    { char: 'خُلِقَ', latin: 'khu-li-qa', keterangan: 'Kha dhommah 1 ketukan' },
+                    { char: 'دُعِيَ', latin: "du-'i-ya", keterangan: "Dal dhommah disusul 'ain kasroh" },
+                    { char: 'ذُكِرَ', latin: 'dzu-ki-ra', keterangan: 'Dzal dhommah dibaca tipis 1 ketukan' },
+                    { char: 'رُزِقَ', latin: 'ru-zi-qa', keterangan: 'Ra dhommah dibaca tafkhim (tebal)' },
+                    { char: 'زُرِعَ', latin: "zu-ri-'a", keterangan: 'Za dhommah disusul ra kasroh tipis' },
+                    { char: 'سُئِلَ', latin: 'su-i-la', keterangan: 'Sin dhommah diikuti hamzah kasroh' },
+                    { char: 'شُرِحَ', latin: 'syu-ri-ḥa', keterangan: 'Syin dhommah dibaca murni "syu"' },
+                    { char: 'صُحُفِ', latin: 'ṣu-ḥu-fi', keterangan: 'Dua dhommah berurutan pendek' }
+                ],
+                guide: "iqro3Page11Guide"
+            },
+            {
+                title: "iqro3Page12Title",
+                info: "iqro3Page12Info",
+                items: [
+                    { char: 'ثُ - جُ - حُ - خُ', latin: 'tsu - ju - ḥu - khu', keterangan: 'Perubahan bentuk huruf saat berharakat Dhommah' },
+                    { char: 'ضُرِبَ', latin: 'ḍu-ri-ba', keterangan: 'Ḍad dhommah dibaca tebal 1 ketukan' },
+                    { char: 'طُبِعَ', latin: "ṭu-bi-'a", keterangan: 'Ṭa dhommah tebal (itbaq)' },
+                    { char: 'ظُلِمَ', latin: 'ẓu-li-ma', keterangan: 'Ẓa dhommah dibaca lembut dan tebal' },
+                    { char: 'عُمِرَ', latin: "'u-mi-ra", keterangan: "'Ain dhommah murni 1 ketukan" },
+                    { char: 'غُلِبَ', latin: 'ghu-li-ba', keterangan: 'Ghein dhommah dibaca murni' },
+                    { char: 'فُتِحَ', latin: 'fu-ti-ḥa', keterangan: 'Fa dhommah dibaca ringkas' },
+                    { char: 'قُرِئَ', latin: 'qu-ri-a', keterangan: 'Qaf dhommah disusul ra kasroh & hamzah' },
+                    { char: 'كُتِبَ', latin: 'ku-ti-ba', keterangan: 'Kaf dhommah dibaca pendek murni' },
+                    { char: 'لُعِنَ', latin: "lu-'i-na", keterangan: "Lam dhommah disusul 'ain kasroh" },
+                    { char: 'مُنِعَ', latin: "mu-ni-'a", keterangan: 'Mim dhommah disusul nun kasroh' },
+                    { char: 'نُفِخَ', latin: 'nu-fi-kha', keterangan: 'Nun dhommah disusul fa kasroh' },
+                    { char: 'هُدِيَ', latin: 'hu-di-ya', keterangan: 'Ha dhommah di awal kata' },
+                    { char: 'وُجِدَ', latin: 'wu-ji-da', keterangan: 'Wawu dhommah dibaca monyong "wu"' },
+                    { char: 'يُسِرَ', latin: 'yu-si-ra', keterangan: 'Ya dhommah dibaca murni "yu"' }
+                ],
+                guide: "iqro3Page12Guide"
+            },
+            {
+                title: "iqro3Page13Title",
+                info: "iqro3Page13Info",
+                items: [
+                    { char: 'ـَ - ـِ - ـُ', latin: 'a - i - u', keterangan: 'Latihan cepat transisi 3 harakat utama' },
+                    { char: 'كُتُبُهُ', latin: 'ku-tu-bu-hū', keterangan: '3 dhommah pendek + ha dhommah panjang' },
+                    { char: 'رُسُلُهُ', latin: 'ru-su-lu-hī', keterangan: '3 dhommah pendek + ha kasroh panjang' },
+                    { char: 'يَعِدُكُمْ', latin: "ya-'i-du-kum", keterangan: 'Fathah → kasroh → dhommah → dhommah sukun' },
+                    { char: 'يَجِدُهُ', latin: 'ya-ji-du-hū', keterangan: 'Transisi harakat secara cepat dan lancar' },
+                    { char: 'يَذَرُهُ', latin: 'ya-dza-ru-hū', keterangan: 'Dzal fathah, ra dhommah, ha dhommah' },
+                    { char: 'يَقُولُ', latin: 'ya-qū-lu', keterangan: 'Ya fathah, qaf dhommah mad, lam dhommah' },
+                    { char: 'يَكُونُ', latin: 'ya-kū-nu', keterangan: 'Ya fathah, kaf dhommah mad, nun dhommah' },
+                    { char: 'يَعُوذُ', latin: "ya-'ū-dzu", keterangan: "Ya fathah, 'ain dhommah mad, dzal dhommah" },
+                    { char: 'يَمُوتُ', latin: 'ya-mū-tu', keterangan: 'Ya fathah, mim dhommah mad, ta dhommah' },
+                    { char: 'يَطُوفُ', latin: 'ya-ṭū-fu', keterangan: 'Ya fathah, ṭa dhommah mad, fa dhommah' },
+                    { char: 'يَقُومُ', latin: 'ya-qū-mu', keterangan: 'Ya fathah, qaf dhommah mad, mim dhommah' },
+                    { char: 'يَنَامُ', latin: 'ya-nā-mu', keterangan: 'Ya fathah, nun fathah mad, mim dhommah' },
+                    { char: 'يَخَافُ', latin: 'ya-khā-fu', keterangan: 'Ya fathah, kha fathah mad, fa dhommah' },
+                    { char: 'يَشَاءُ', latin: 'ya-syā-u', keterangan: 'Ya fathah, syin fathah mad wajib, hamzah dhommah' }
+                ],
+                guide: "iqro3Page13Guide"
+            },
+            {
+                title: "iqro3Page14Title",
+                info: "iqro3Page14Info",
+                items: [
+                    { char: 'دُ ذُ رُ زُ', latin: 'du - dzu - ru - zu', keterangan: 'Harakat dhommah pada huruf non-penyambung' },
+                    { char: 'فَكُبْكِبُوا', latin: 'fa-kub-ki-bū', keterangan: 'Transisi sukun dan dhommah panjang' },
+                    { char: 'فَجُعِلَ', latin: "fa-ju-'i-la", keterangan: '4 huruf pendek berurutan (1+1+1+1 ketukan)' },
+                    { char: 'فَقُضِيَ', latin: 'fa-qu-ḍi-ya', keterangan: 'Fa fathah, qaf dhommah, ḍad kasroh, ya fathah' },
+                    { char: 'فَبُهِتَ', latin: 'fa-bu-hi-ta', keterangan: 'Fa fathah, ba dhommah, ha kasroh, ta fathah' },
+                    { char: 'فَظُلِمُوا', latin: 'fa-ẓu-li-mū', keterangan: '3 huruf pendek + 1 mad dhommah' },
+                    { char: 'فَعُصِيَ', latin: "fa-'u-ṣi-ya", keterangan: "Fa fathah, 'ain dhommah, ṣad kasroh, ya fathah" },
+                    { char: 'فَغُلِبُوا', latin: 'fa-ghu-li-bū', keterangan: 'Fa fathah, ghein dhommah, lam kasroh, ba mad' },
+                    { char: 'فَكُتِبَ', latin: 'fa-ku-ti-ba', keterangan: 'Fa fathah, kaf dhommah, ta kasroh, ba fathah' },
+                    { char: 'فَلُعِنُوا', latin: "fa-lu-'i-nū", keterangan: "Fa fathah, lam dhommah, 'ain kasroh, nun mad" },
+                    { char: 'فَمُنِعُوا', latin: "fa-mu-ni-'ū", keterangan: "Fa fathah, mim dhommah, nun kasroh, 'ain mad" },
+                    { char: 'فَنُفِخَ', latin: 'fa-nu-fi-kha', keterangan: 'Fa fathah, nun dhommah, fa kasroh, kha fathah' },
+                    { char: 'فَهُدِيَ', latin: 'fa-hu-di-ya', keterangan: 'Fa fathah, ha dhommah, dal kasroh, ya fathah' },
+                    { char: 'فَوُجِدَ', latin: 'fa-wu-ji-da', keterangan: 'Fa fathah, wawu dhommah, jim kasroh, dal fathah' },
+                    { char: 'فَيُسِرَ', latin: 'fa-yu-si-ra', keterangan: 'Fa fathah, ya dhommah, sin kasroh, ra fathah' }
+                ],
+                guide: "iqro3Page14Guide"
+            },
+            {
+                title: "iqro3Page15Title",
+                info: "iqro3Page15Info",
+                items: [
+                    { char: 'سُ شُ صُ ضُ', latin: 'su - syu - ṣu - ḍu', keterangan: 'Harakat dhommah pada kelompok desis dan itbaq' },
+                    { char: 'خُلِقَ فَسَوَّى', latin: 'khu-li-qa fa-saw-wā', keterangan: 'Kha dhommah pendek, lam kasroh, qaf fathah' },
+                    { char: 'قُضِيَ الْأَمْرُ', latin: 'qu-ḍi-yal-am-ru', keterangan: 'Qaf dhommah, ḍad kasroh, ya fathah' },
+                    { char: 'كُتِبَ عَلَيْكُمُ', latin: "ku-ti-ba 'a-lay-ku-mu", keterangan: 'Kaf dhommah, ta kasroh, ba fathah' },
+                    { char: 'رُزِقُوا مِنْهُ', latin: 'ru-zi-qū min-hu', keterangan: 'Ra dhommah tebal 1 ketukan' },
+                    { char: 'طُبِعَ عَلَى قُلُوبِهِمْ', latin: "ṭu-bi-'a 'a-lā qu-lū-bi-him", keterangan: 'Ṭa dhommah tebal (itbaq)' },
+                    { char: 'ظُلِمُوا فَبَغَوْا', latin: 'ẓu-li-mū fa-ba-ghaw', keterangan: 'Ẓa dhommah lembut dan tebal' },
+                    { char: 'عُمِرَتْ مَسَاجِدُهُ', latin: "'u-mi-rat ma-sā-ji-du-hū", keterangan: "'Ain dhommah murni" },
+                    { char: 'غُلِبَتِ الرُّومُ', latin: 'ghu-li-ba-tir-rūm', keterangan: 'Ghein dhommah murni' },
+                    { char: 'فُتِحَتْ أَبْوَابُهَا', latin: 'fu-ti-ḥat ab-wā-bu-hā', keterangan: 'Fa dhommah dibaca ringkas' },
+                    { char: 'قُرِئَ الْقُرْآنُ', latin: 'qu-ri-al-qur-ān', keterangan: 'Qaf dhommah dibaca murni' },
+                    { char: 'لُعِنَ الَّذِينَ كَفَرُوا', latin: "lu-'i-nal-la-dzī-na ka-fa-rū", keterangan: "Lam dhommah disusul 'ain kasroh" },
+                    { char: 'مُنِعَتْ صَلَاتُهُمْ', latin: "mu-ni-'at ṣa-lā-tu-hum", keterangan: 'Mim dhommah disusul nun kasroh' },
+                    { char: 'نُفِخَ فِي الصُّورِ', latin: 'nu-fi-kha fiṣ-ṣūr', keterangan: 'Nun dhommah disusul fa kasroh' },
+                    { char: 'وُجِدَ مَا عَمِلُوا', latin: "wu-ji-da mā 'a-mi-lū", keterangan: 'Wawu dhommah dibaca monyong' }
+                ],
+                guide: "iqro3Page15Guide"
+            },
+            {
+                title: "iqro3Page16Title",
+                info: "iqro3Page16Info",
+                items: [
+                    { char: 'أُو - بُو - تُو', latin: 'ū - bū - tū', keterangan: 'Dhommah diikuti Wawu sukun dibaca PANJANG 2 ketukan' },
+                    { char: 'أُو - بُو - تُو', latin: 'ū - bū - tū', keterangan: 'Bentuk sambung Mad Dhommah' },
+                    { char: 'ثُو - جُو - حُو', latin: 'tsū - jū - ḥū', keterangan: 'Mad Dhommah pada tsa, jim, ha' },
+                    { char: 'خُو - دُو - ذُو', latin: 'khū - dū - dzū', keterangan: 'Mad Dhommah pada kha, dal, dzal' },
+                    { char: 'رُو - زُو - سُو', latin: 'rū - zū - sū', keterangan: 'Mad Dhommah pada ra, za, sin' },
+                    { char: 'شُو - صُو - ضُو', latin: 'syū - ṣū - ḍū', keterangan: 'Mad Dhommah pada syin, ṣad, ḍad' },
+                    { char: 'طُو - ظُو - عُو', latin: "ṭū - ẓū - 'ū", keterangan: "Mad Dhommah pada ṭa, ẓa, 'ain" },
+                    { char: 'غُو - فُو - قُو', latin: 'ghū - fū - qū', keterangan: 'Mad Dhommah pada ghein, fa, qaf' },
+                    { char: 'كُو - لُو - مُو', latin: 'kū - lū - mū', keterangan: 'Mad Dhommah pada kaf, lam, mim' },
+                    { char: 'نُو - هُو - وُو', latin: 'nū - hū - wū', keterangan: 'Mad Dhommah pada nun, ha, wawu' },
+                    { char: 'يُو', latin: 'yū', keterangan: 'Mad Dhommah pada ya' },
+                    { char: 'يَقُولُ', latin: 'ya-qū-lu', keterangan: '"ya" 1 ketukan, "qū" 2 ketukan, "lu" 1 ketukan' },
+                    { char: 'يَكُونُ', latin: 'ya-kū-nu', keterangan: '"ya" 1 ketukan, "kū" 2 ketukan, "nu" 1 ketukan' },
+                    { char: 'يَعُوذُ', latin: "ya-'ū-dzu", keterangan: '"ya" 1 ketukan, "\'ū" 2 ketukan, "dzu" 1 ketukan' },
+                    { char: 'يَمُوتُ', latin: 'ya-mū-tu', keterangan: '"ya" 1 ketukan, "mū" 2 ketukan, "tu" 1 ketukan' }
+                ],
+                guide: "iqro3Page16Guide"
+            },
+            {
+                title: "iqro3Page17Title",
+                info: "iqro3Page17Info",
+                items: [
+                    { char: 'ـُوا = ـُو', latin: 'ū (Alif di akhir TIDAK dibaca)', keterangan: 'Alif tambahan setelah Wawu Mad tetap dibaca 2 ketukan' },
+                    { char: 'قَالُوا', latin: 'qā-lū', keterangan: '"qā" 2 ketukan, "lū" 2 ketukan (Alif akhir diabaikan)' },
+                    { char: 'كَانُوا', latin: 'kā-nū', keterangan: '"kā" 2 ketukan, "nū" 2 ketukan' },
+                    { char: 'عَمِلُوا', latin: "'a-mi-lū", keterangan: '"\'a" 1 ketukan, "mi" 1 ketukan, "lū" 2 ketukan' },
+                    { char: 'كَفَرُوا', latin: 'ka-fa-rū', keterangan: '"ka" 1 ketukan, "fa" 1 ketukan, "rū" 2 ketukan' },
+                    { char: 'آمَنُوا', latin: 'ā-ma-nū', keterangan: '"ā" 2 ketukan, "ma" 1 ketukan, "nū" 2 ketukan' },
+                    { char: 'ظَلَمُوا', latin: 'ẓa-la-mū', keterangan: '"ẓa" 1 ketukan, "la" 1 ketukan, "mū" 2 ketukan' },
+                    { char: 'دَخَلُوا', latin: 'da-kha-lū', keterangan: '"da" 1 ketukan, "kha" 1 ketukan, "lū" 2 ketukan' },
+                    { char: 'خَرَجُوا', latin: 'kha-ra-jū', keterangan: '"kha" 1 ketukan, "ra" 1 ketukan, "jū" 2 ketukan' },
+                    { char: 'رَجَعُوا', latin: "ra-ja-'ū", keterangan: '"ra" 1 ketukan, "ja" 1 ketukan, "\'ū" 2 ketukan' },
+                    { char: 'سَمِعُوا', latin: "sa-mi-'ū", keterangan: '"sa" 1 ketukan, "mi" 1 ketukan, "\'ū" 2 ketukan' },
+                    { char: 'عَقَلُوا', latin: "'a-qa-lū", keterangan: '"\'a" 1 ketukan, "qa" 1 ketukan, "lū" 2 ketukan' },
+                    { char: 'فَسَقُوا', latin: 'fa-sa-qū', keterangan: '"fa" 1 ketukan, "sa" 1 ketukan, "qū" 2 ketukan' },
+                    { char: 'وَجَدُوا', latin: 'wa-ja-dū', keterangan: '"wa" 1 ketukan, "ja" 1 ketukan, "dū" 2 ketukan' },
+                    { char: 'وَحَدُوا', latin: 'wa-ḥa-dū', keterangan: '"wa" 1 ketukan, "ḥa" 1 ketukan, "dū" 2 ketukan' }
+                ],
+                guide: "iqro3Page17Guide"
+            },
+            {
+                title: "iqro3Page18Title",
+                info: "iqro3Page18Info",
+                items: [
+                    { char: 'ـٗ = ـُو', latin: 'Ū (sama dengan Dhommah + Wawu sukun)', keterangan: 'Dhommah terbalik dibaca PANJANG 2 ketukan' },
+                    { char: 'لَهٗ', latin: 'la-hū', keterangan: 'Ha dhamir dhommah terbalik dibaca 2 ketukan' },
+                    { char: 'مَالُهٗ', latin: 'mā-lu-hū', keterangan: '"mā" 2 ketukan, "lu" 1 ketukan, "hū" 2 ketukan' },
+                    { char: 'أَمْرُهٗ', latin: 'am-ru-hū', keterangan: '"am" sukun, "ru" 1 ketukan, "hū" 2 ketukan' },
+                    { char: 'عِنْدَهٗ', latin: "'in-da-hū", keterangan: '"hū" di akhir dibaca panjang 2 ketukan' },
+                    { char: 'وَعَدَهٗ', latin: "wa-'a-da-hū", keterangan: '3 huruf pendek + "hū" 2 ketukan' },
+                    { char: 'يَرَهٗ', latin: 'ya-ra-hū', keterangan: '"ya" 1 ketukan, "ra" 1 ketukan, "hū" 2 ketukan' },
+                    { char: 'وَرَسُولُهٗ', latin: 'wa-ra-sū-lu-hū', keterangan: '"sū" 2 ketukan, "hū" 2 ketukan' },
+                    { char: 'جُنُودُهٗ', latin: 'ju-nū-du-hū', keterangan: '"nū" 2 ketukan, "hū" 2 ketukan' },
+                    { char: 'يَأْكُلُهٗ', latin: "ya'-ku-lu-hū", keterangan: '"hū" di akhir dibaca panjang 2 ketukan' },
+                    { char: 'بَعْدَهٗ', latin: "ba'-da-hū", keterangan: '"hū" di akhir dibaca panjang 2 ketukan' },
+                    { char: 'أَخْلَدَهٗ', latin: 'akh-la-da-hū', keterangan: '"hū" di akhir dibaca panjang 2 ketukan' },
+                    { char: 'أَمَاتَهٗ', latin: 'a-mā-ta-hū', keterangan: '"mā" 2 ketukan, "hū" 2 ketukan' },
+                    { char: 'فَقَدَرَهٗ', latin: 'fa-qa-da-ra-hū', keterangan: '4 huruf pendek + "hū" 2 ketukan' },
+                    { char: 'كُتُبُهٗ وَرُسُلُهٗ', latin: 'ku-tu-bu-hū wa-ru-su-lu-hū', keterangan: 'Kombinasi dhommah terbalik pada dua kata' }
+                ],
+                guide: "iqro3Page18Guide"
+            },
+            {
+                title: "iqro3Page19Title",
+                info: "iqro3Page19Info",
+                items: [
+                    { char: 'ـَا - ـِي - ـُو', latin: 'Ā - Ī - Ū', keterangan: 'Tiga jenis Mad Ashli (Panjang 2 ketukan)' },
+                    { char: 'أُوذِيَ', latin: 'ū-dzi-ya', keterangan: '"ū" 2 ketukan, "dzi" 1 ketukan, "ya" 1 ketukan' },
+                    { char: 'أُوتِيَ', latin: 'ū-tī-ya', keterangan: '"ū" 2 ketukan, "tī" 2 ketukan, "ya" 1 ketukan' },
+                    { char: 'أُوحِيَ', latin: 'ū-ḥī-ya', keterangan: '"ū" 2 ketukan, "ḥī" 2 ketukan, "ya" 1 ketukan' },
+                    { char: 'يُوحَى', latin: 'yū-ḥā', keterangan: '"yū" 2 ketukan, "ḥā" 2 ketukan' },
+                    { char: 'يُوضِعُونَ', latin: "yū-ḍi-'ū-na", keterangan: '"yū" 2 ketukan, "\'ū" 2 ketukan' },
+                    { char: 'يُورَثُونَ', latin: 'yū-ra-tsū-na', keterangan: '"yū" 2 ketukan, "tsū" 2 ketukan' },
+                    { char: 'يُوسُفُ', latin: 'yū-su-fu', keterangan: '"yū" 2 ketukan, "su" 1 ketukan, "fu" 1 ketukan' },
+                    { char: 'يُونُسُ', latin: 'yū-nu-su', keterangan: '"yū" 2 ketukan, "nu" 1 ketukan, "su" 1 ketukan' },
+                    { char: 'نُوحِيهَا', latin: 'nū-ḥī-hā', keterangan: 'Tiga mad berurutan (nū, ḥī, hā) 2+2+2 ketukan' },
+                    { char: 'أُوتِينَا', latin: 'ū-tī-nā', keterangan: 'Tiga mad berurutan (ū, tī, nā) 2+2+2 ketukan' },
+                    { char: 'أُوذِينَا', latin: 'ū-dzī-nā', keterangan: 'Tiga mad berurutan (ū, dzī, nā) 2+2+2 ketukan' },
+                    { char: 'يُؤْمِنُونَ', latin: "yu'-mi-nū-na", keterangan: '"nū" dibaca 2 ketukan' },
+                    { char: 'يُوقِنُونَ', latin: 'yū-qi-nū-na', keterangan: '"yū" 2 ketukan, "nū" 2 ketukan' },
+                    { char: 'يُسَبِّحُونَ', latin: 'yu-sab-bi-ḥū-na', keterangan: '"ḥū" dibaca 2 ketukan' }
+                ],
+                guide: "iqro3Page19Guide"
+            },
+            {
+                title: "iqro3Page20Title",
+                info: "iqro3Page20Info",
+                items: [
+                    { char: 'يَقُولُونَ وَيَفْعَلُونَ', latin: "ya-qū-lū-na wa-yaf-'a-lūn", keterangan: 'Latihan kalimat ganda ber-Mad' },
+                    { char: 'وَإِذَا قِيلَ لَهُمْ', latin: 'wa-i-dzā qī-la la-hum', keterangan: '"dzā" 2 ketukan, "qī" 2 ketukan' },
+                    { char: 'آمَنُوا كَمَا آمَنَ', latin: 'ā-ma-nū ka-mā ā-ma-na', keterangan: '"ā", "nū", "mā", "ā" 2 ketukan' },
+                    { char: 'اَلنَّاسُ قَالُوا', latin: 'an-nā-su qā-lū', keterangan: '"nā", "qā", "lū" 2 ketukan' },
+                    { char: 'أَنُؤْمِنُ كَمَا آمَنَ', latin: "a-nu'-mi-nu ka-mā ā-ma-na", keterangan: '"mā" dan "ā" 2 ketukan' },
+                    { char: 'اَلسُّفَهَاءُ', latin: 'as-su-fa-hā-u', keterangan: 'Mad wajib pada "hā"' },
+                    { char: 'أَلَا إِنَّهُمْ هُمُ', latin: 'a-lā in-na-hum hu-mu', keterangan: '"lā" 2 ketukan' },
+                    { char: 'اَلسُّفَهَاءُ وَلَكِنْ', latin: 'as-su-fa-hā-u wa-lā-kīn', keterangan: '"hā" mad, "lā" 2 ketukan' },
+                    { char: 'لَا يَعْلَمُونَ', latin: "lā ya'-la-mū-na", keterangan: '"lā" 2 ketukan, "mū" 2 ketukan' },
+                    { char: 'وَإِذَا لَقُوا الَّذِينَ', latin: 'wa-i-dzā la-qul-la-dzī-na', keterangan: '"dzā" 2 ketukan, "dzī" 2 ketukan' },
+                    { char: 'آمَنُوا قَالُوا آمَنَّا', latin: 'ā-ma-nū qā-lū ā-man-nā', keterangan: 'Enam mad Ashli 2 ketukan berurutan' },
+                    { char: 'وَإِذَا خَلَوْا إِلَى', latin: 'wa-i-dzā kha-law i-lā', keterangan: '"dzā" 2 ketukan, "lā" 2 ketukan' },
+                    { char: 'شَيَاطِينِهِمْ قَالُوا', latin: 'sya-yā-ṭī-ni-him qā-lū', keterangan: '"yā", "ṭī", "qā", "lū" 2 ketukan' },
+                    { char: 'إِنَّا مَعَكُمْ إِنَّمَا', latin: "in-nā ma-'a-kum in-na-mā", keterangan: '"nā" dan "mā" dibaca 2 ketukan' },
+                    { char: 'نَحْنُ مُسْتَهْزِءُونَ', latin: 'naḥ-nu mus-tah-zi-ū-na', keterangan: '"ū" dibaca 2 ketukan' }
+                ],
+                guide: "iqro3Page20Guide"
+            },
+            {
+                title: "iqro3Page21Title",
+                info: "iqro3Page21Info",
+                items: [
+                    { char: 'فِيهَا كُتُبٌ قَيِّمَةٌ', latin: 'fī-hā ku-tu-bun qay-yi-mah', keterangan: 'Mad Kasroh dan Mad Fathah berurutan' },
+                    { char: 'يَدْعُونَ مَنْ لَا', latin: "ya-dū-'ū-na man lā", keterangan: '"dū", "\'ū", "lā" dibaca 2 ketukan' },
+                    { char: 'يَسْتَجِيبُ لَهُمْ', latin: 'yas-ta-jī-bu la-hum', keterangan: '"jī" dibaca panjang 2 ketukan' },
+                    { char: 'إِلَى يَوْمِ الْقِيَامَةِ', latin: 'i-lā yaw-mil-qi-yā-mah', keterangan: '"lā" dan "yā" dibaca 2 ketukan' },
+                    { char: 'وَهُمْ عَنْ دُعَائِهِمْ', latin: "wa-hum 'an du-'ā-i-him", keterangan: '"ā" dibaca panjang mad wajib' },
+                    { char: 'غَافِلُونَ', latin: 'ghā-fi-lū-na', keterangan: '"ghā" 2 ketukan, "lū" 2 ketukan' },
+                    { char: 'وَإِذَا حُشِرَ', latin: 'wa-i-dzā ḥu-syi-ra', keterangan: '"dzā" 2 ketukan, "ḥu-syi-ra" 1 ketukan' },
+                    { char: 'اَلنَّاسُ كَانُوا', latin: 'an-nā-su kā-nū', keterangan: '"nā", "kā", "nū" dibaca 2 ketukan' },
+                    { char: 'لَهُمْ أَعْدَاءً', latin: "la-hum a'-dā-an", keterangan: '"dā" dibaca panjang mad wajib' },
+                    { char: 'وَكَانُوا بِعِبَادَتِهِمْ', latin: "wa-kā-nū bi-'i-bā-da-ti-him", keterangan: '"kā", "nū", "bā" dibaca 2 ketukan' },
+                    { char: 'كَافِرِينَ', latin: 'kā-fi-rī-na', keterangan: '"kā" 2 ketukan, "rī" 2 ketukan' },
+                    { char: 'وَإِذَا تُتْلَى عَلَيْهِمْ', latin: "wa-i-dzā tut-lā 'a-lay-him", keterangan: '"dzā" dan "lā" dibaca 2 ketukan' },
+                    { char: 'آيَاتُنَا بَيِّنَاتٍ', latin: 'ā-yā-tu-nā bay-yi-nāt', keterangan: '"ā", "yā", "nā", "nāt" dibaca 2 ketukan' },
+                    { char: 'قَالَ الَّذِينَ كَفَرُوا', latin: 'qā-lal-la-dzī-na ka-fa-rū', keterangan: '"qā", "dzī", "rū" dibaca 2 ketukan' },
+                    { char: 'لِلْحَقِّ لَمَّا جَاءَهُمْ', latin: 'lil-ḥaq-qi lam-mā jā-a-hum', keterangan: '"mā" dan "jā" dibaca panjang' }
+                ],
+                guide: "iqro3Page21Guide"
+            },
+            {
+                title: "iqro3Page22Title",
+                info: "iqro3Page22Info",
+                items: [
+                    { char: 'هَذَا سِحْرٌ مُبِينٌ', latin: 'hā-dzā siḥ-rum mu-bīn', keterangan: '"hā" 2 ketukan, "dzā" 2 ketukan' },
+                    { char: 'أَمْ يَقُولُونَ افْتَرَاهُ', latin: 'am ya-qū-lū-naf-ta-rā-hū', keterangan: '"qū", "lū", "rā", "hū" 2 ketukan' },
+                    { char: 'قُلْ إِنِ افْتَرَيْتُهُ', latin: 'qul i-nif-ta-ray-tū-hu', keterangan: '"tū" dibaca panjang 2 ketukan' },
+                    { char: 'فَلَا تَمْلِكُونَ لِي', latin: 'fa-lā tam-li-kū-na lī', keterangan: '"lā", "kū", "lī" dibaca 2 ketukan' },
+                    { char: 'مِنَ اللَّهِ شَيْئًا', latin: 'mi-nal-lā-hi syai-ā', keterangan: '"lā" dibaca panjang 2 ketukan' },
+                    { char: 'هُوَ أَعْلَمُ بِمَا', latin: "hu-wa a'-la-mu bi-mā", keterangan: '"mā" dibaca panjang 2 ketukan' },
+                    { char: 'تُفِيضُونَ فِيهِ', latin: 'tu-fī-ḍū-na fī-hi', keterangan: '"fī", "ḍū", "fī" dibaca 2 ketukan' },
+                    { char: 'كَفَى بِهِ شَهِيدًا', latin: 'ka-fā bi-hī sya-hī-dā', keterangan: '"fā", "hī", "hī", "dā" 2 ketukan' },
+                    { char: 'بَيْنِي وَبَيْنَكُمْ', latin: 'bay-nī wa-bay-na-kum', keterangan: '"nī" dibaca panjang 2 ketukan' },
+                    { char: 'وَهُوَ الْغَفُورُ الرَّحِيمُ', latin: 'wa-hu-wal-gha-fū-rur-ra-ḥīm', keterangan: '"fū" dan "ḥīm" dibaca 2 ketukan' },
+                    { char: 'قُلْ مَا كُنْتُ بِدْعًا', latin: "qul mā kun-tu bid-'ā", keterangan: '"mā" dan "\'ā" dibaca 2 ketukan' },
+                    { char: 'مِنَ الرُّسُلِ وَمَا', latin: 'mi-nar-ru-su-li wa-mā', keterangan: '"mā" dibaca panjang 2 ketukan' },
+                    { char: 'أَدْرِي مَا يُفْعَلُ', latin: "ad-rī mā yuf-'a-lu", keterangan: '"rī" dan "mā" dibaca 2 ketukan' },
+                    { char: 'بِي وَلَا بِكُمْ', latin: 'bī wa-lā bi-kum', keterangan: '"bī" dan "lā" dibaca 2 ketukan' },
+                    { char: 'إِنْ أَتَّبِعُ إِلَّا', latin: "in at-ta-bi-'u il-lā", keterangan: '"lā" dibaca panjang 2 ketukan' }
+                ],
+                guide: "iqro3Page22Guide"
+            },
+            {
+                title: "iqro3Page23Title",
+                info: "iqro3Page23Info",
+                items: [
+                    { char: 'مَا يُوحَى إِلَيَّ', latin: 'mā yū-ḥā i-lay-ya', keterangan: '"mā", "yū", "ḥā" dibaca 2 ketukan' },
+                    { char: 'وَمَا أَنَا إِلَّا', latin: 'wa-mā a-nā il-lā', keterangan: '"mā", "nā", "lā" dibaca 2 ketukan' },
+                    { char: 'نَذِيرٌ مُبِينٌ', latin: 'na-dzī-rum mu-bīn', keterangan: '"dzī" dan "bīn" dibaca 2 ketukan' },
+                    { char: 'قُلْ أَرَأَيْتُمْ إِنْ', latin: 'qul a-ra-ay-tum in', keterangan: 'Huruf-huruf pendek dibaca ringkas' },
+                    { char: 'كَانَ مِنْ عِنْدِ اللَّهِ', latin: "kā-na min 'in-dil-lāh", keterangan: '"kā" dan "lāh" dibaca 2 ketukan' },
+                    { char: 'وَكَفَرْتُمْ بِهِ', latin: 'wa-ka-far-tum bi-hī', keterangan: '"hī" dibaca panjang 2 ketukan' },
+                    { char: 'وَشَهِدَ شَاهِدٌ', latin: 'wa-sya-hi-da syā-hi-dun', keterangan: '"syā" dibaca panjang 2 ketukan' },
+                    { char: 'مِنْ بَنِي إِسْرَائِيلَ', latin: 'min ba-nī is-rā-ī-la', keterangan: '"nī", "rā", "ī" dibaca panjang' },
+                    { char: 'عَلَى مِثْلِهِ فَآمَنَ', latin: "'a-lā mith-li-hī fa-ā-ma-na", keterangan: '"lā", "hī", "ā" dibaca 2 ketukan' },
+                    { char: 'وَاسْتَكْبَرْتُمْ إِنَّ', latin: 'was-tak-bar-tum in-na', keterangan: 'Perhatikan ketukan pendek konsisten' },
+                    { char: 'اللَّهَ لَا يَهْدِي', latin: 'al-lā-ha lā yah-dī', keterangan: '"lā", "lā", "dī" dibaca 2 ketukan' },
+                    { char: 'الْقَوْمَ الظَّالِمِينَ', latin: 'al-qaw-maẓ-ẓā-li-mī-na', keterangan: '"ẓā" dan "mī" dibaca 2 ketukan' },
+                    { char: 'وَقَالَ الَّذِينَ كَفَرُوا', latin: 'wa-qā-lal-la-dzī-na ka-fa-rū', keterangan: '"qā", "dzī", "rū" dibaca 2 ketukan' },
+                    { char: 'لِلَّذِينَ آمَنُوا', latin: 'lil-la-dzī-na ā-ma-nū', keterangan: '"dzī", "ā", "nū" dibaca 2 ketukan' },
+                    { char: 'لَوْ كَانَ خَيْرًا', latin: 'law kā-na khay-rā', keterangan: '"kā" dan "rā" dibaca 2 ketukan' }
+                ],
+                guide: "iqro3Page23Guide"
+            },
+            {
+                title: "iqro3Page24Title",
+                info: "iqro3Page24Info",
+                items: [
+                    { char: 'مَا سَبَقُونَا إِلَيْهِ', latin: 'mā sa-ba-qū-nā i-lay-hi', keterangan: '"mā", "qū", "nā" dibaca 2 ketukan' },
+                    { char: 'وَإِذْ لَمْ يَهْتَدُوا بِهِ', latin: 'wa-idzh lam yah-ta-dū bi-hī', keterangan: '"dū" dan "hī" dibaca 2 ketukan' },
+                    { char: 'فَسَيَقُولُونَ هَذَا', latin: 'fa-sa-ya-qū-lū-na hā-dzā', keterangan: '"qū", "lū", "hā", "dzā" 2 ketukan' },
+                    { char: 'إِفْكٌ قَدِيمٌ', latin: 'if-kun qa-dīm', keterangan: '"dīm" dibaca panjang 2 ketukan' },
+                    { char: 'وَمِنْ قَبْلِهِ كِتَابُ', latin: 'wa-min qab-li-hī ki-tā-bu', keterangan: '"hī" dan "tā" dibaca 2 ketukan' },
+                    { char: 'مُوسَى إِمَامًا وَرَحْمَةً', latin: 'mū-sā i-mā-man wa-raḥ-mah', keterangan: '"mū", "sā", "mā" dibaca 2 ketukan' },
+                    { char: 'وَهَذَا كِتَابٌ مُصَدِّقٌ', latin: 'wa-hā-dzā ki-tā-bum mu-ṣad-diq', keterangan: '"hā", "dzā", "tā" 2 ketukan' },
+                    { char: 'لِسَانًا عَرَبِيًّا', latin: "li-sā-nan 'a-ra-bi-yā", keterangan: '"sā" dan "yā" dibaca 2 ketukan' },
+                    { char: 'لِيُنْذِرَ الَّذِينَ ظَلَمُوا', latin: 'li-yun-dzi-ral-la-dzī-na ẓa-la-mū', keterangan: '"dzī" dan "mū" dibaca 2 ketukan' },
+                    { char: 'وَبُشْرَى لِلْمُحْسِنِينَ', latin: 'wa-busysy-rā lil-muḥ-si-nī-na', keterangan: '"rā" dan "nī" dibaca 2 ketukan' },
+                    { char: 'إِنَّ الَّذِينَ قَالُوا', latin: 'in-nal-la-dzī-na qā-lū', keterangan: '"dzī", "qā", "lū" dibaca 2 ketukan' },
+                    { char: 'رَبُّنَا اللَّهُ ثُمَّ', latin: 'rab-bu-nal-lā-hu thum-ma', keterangan: '"nā" dan "lā" dibaca 2 ketukan' },
+                    { char: 'اسْتَقَامُوا فَلَا خَوْفٌ', latin: 'us-ta-qā-mū fa-lā khaw-fun', keterangan: '"qā", "mū", "lā" dibaca 2 ketukan' },
+                    { char: 'عَلَيْهِمْ وَلَا هُمْ', latin: "'a-lay-him wa-lā hum", keterangan: '"lā" dibaca panjang 2 ketukan' },
+                    { char: 'يَحْزَنُونَ', latin: 'yaḥ-za-nū-na', keterangan: '"nū" dibaca panjang 2 ketukan' }
+                ],
+                guide: "iqro3Page24Guide"
+            },
+            {
+                title: "iqro3Page25Title",
+                info: "iqro3Page25Info",
+                items: [
+                    { char: 'أُولَئِكَ أَصْحَابُ الْجَنَّةِ', latin: 'u-lā-i-ka aṣ-ḥā-bul-jan-nah', keterangan: '"lā" dan "ḥā" dibaca panjang' },
+                    { char: 'خَالِدِينَ فِيهَا', latin: 'khā-li-dī-na fī-hā', keterangan: '"khā", "dī", "fī", "hā" 2 ketukan' },
+                    { char: 'جَزَاءً بِمَا كَانُوا', latin: 'ja-zā-am bi-mā kā-nū', keterangan: '"zā", "mā", "kā", "nū" 2 ketukan' },
+                    { char: 'يَعْمَلُونَ', latin: "ya'-ma-lū-na", keterangan: '"lū" dibaca panjang 2 ketukan' },
+                    { char: 'وَوَصَّيْنَا الْإِنْسَانَ', latin: 'wa-waṣ-ṣay-nal-in-sā-na', keterangan: '"nā" dan "sā" dibaca 2 ketukan' },
+                    { char: 'بِوَالِدَيْهِ إِحْسَانًا', latin: 'bi-wā-li-day-hi iḥ-sā-nā', keterangan: '"wā", "sā", "nā" dibaca 2 ketukan' },
+                    { char: 'حَمَلَتْهُ أُمُّهُ', latin: 'ḥa-ma-lat-hu um-mu-hū', keterangan: '"hū" dhommah terbalik 2 ketukan' },
+                    { char: 'كُرْهًا وَوَضَعَتْهُ كُرْهًا', latin: "kur-han wa-wa-ḍa-'at-hu kur-hā", keterangan: '"hā" di akhir dibaca 2 ketukan' },
+                    { char: 'وَحَمْلُهُ وَفِصَالُهُ', latin: 'wa-ḥam-lu-hū wa-fi-ṣā-lu-hū', keterangan: '"hū", "ṣā", "hū" dibaca 2 ketukan' },
+                    { char: 'ثَلَاثُونَ شَهْرًا', latin: 'tha-lā-thū-na syah-rā', keterangan: '"lā", "thū", "rā" dibaca 2 ketukan' },
+                    { char: 'حَتَّى إِذَا بَلَغَ', latin: 'ḥat-tā i-dzā ba-la-gha', keterangan: '"tā" dan "dzā" dibaca 2 ketukan' },
+                    { char: 'أَشُدَّهُ وَبَلَغَ', latin: 'a-syud-da-hū wa-ba-la-gha', keterangan: '"hū" dibaca panjang 2 ketukan' },
+                    { char: 'أَرْبَعِينَ سَنَةً', latin: "ar-ba-'ī-na sa-nah", keterangan: '"ī" dibaca panjang 2 ketukan' },
+                    { char: 'قَالَ رَبِّ أَوْزِعْنِي', latin: "qā-la rab-bi aw-zi'-nī", keterangan: '"qā" dan "nī" dibaca 2 ketukan' },
+                    { char: 'أَنْ أَشْكُرَ نِعْمَتَكَ', latin: "an asy-ku-ra ni'-ma-ta-ka", keterangan: 'Huruf pendek dibaca tegas dan lancar' }
+                ],
+                guide: "iqro3Page25Guide"
+            },
+            {
+                title: "iqro3Page26Title",
+                info: "iqro3Page26Info",
+                items: [
+                    { char: 'الَّتِي أَنْعَمْتَ عَلَيَّ', latin: "al-la-tī an-'am-ta 'a-lay-ya", keterangan: '"tī" dibaca panjang 2 ketukan' },
+                    { char: 'وَعَلَى وَالِدَيَّ', latin: "wa-'a-lā wā-li-day-ya", keterangan: '"lā" dan "wā" dibaca 2 ketukan' },
+                    { char: 'وَأَنْ أَعْمَلَ صَالِحًا', latin: "wa-an a'-ma-la ṣā-li-ḥā", keterangan: '"ṣā" dan "ḥā" dibaca 2 ketukan' },
+                    { char: 'تَرْضَاهُ وَأَصْلِحْ لِي', latin: 'tar-ḍā-hu wa-aṣ-liḥ lī', keterangan: '"ḍā", "hū", "lī" dibaca 2 ketukan' },
+                    { char: 'فِي ذُرِّيَّتِي', latin: 'fī dzur-riy-ya-tī', keterangan: '"fī" dan "tī" dibaca 2 ketukan' },
+                    { char: 'إِنِّي تُبْتُ إِلَيْكَ', latin: 'in-nī tub-tu i-lay-ka', keterangan: '"nī" dibaca panjang 2 ketukan' },
+                    { char: 'وَإِنِّي مِنَ الْمُسْلِمِينَ', latin: 'wa-in-nī mi-nal-mus-li-mī-na', keterangan: '"nī" dan "mī" dibaca 2 ketukan' },
+                    { char: 'أُولَئِكَ الَّذِينَ', latin: 'u-lā-i-kal-la-dzī-na', keterangan: '"lā" dan "dzī" dibaca panjang' },
+                    { char: 'نَتَقَبَّلُ عَنْهُمْ', latin: "na-ta-qab-ba-lu 'an-hum", keterangan: 'Huruf pendek dibaca cepat dan tegas' },
+                    { char: 'أَحْسَنَ مَا عَمِلُوا', latin: "aḥ-sa-na mā 'a-mi-lū", keterangan: '"mā" dan "lū" dibaca 2 ketukan' },
+                    { char: 'وَنَتَجَاوَزُ عَنْ', latin: "wa-na-ta-jā-wa-zu 'an", keterangan: '"jā" dibaca panjang 2 ketukan' },
+                    { char: 'سَيِّئَاتِهِمْ فِي', latin: 'say-yi-ā-ti-him fī', keterangan: '"ā" dan "fī" dibaca 2 ketukan' },
+                    { char: 'أَصْحَابِ الْجَنَّةِ', latin: 'aṣ-ḥā-bil-jan-nah', keterangan: '"ḥā" dibaca panjang 2 ketukan' },
+                    { char: 'وَعْدَ الصِّدْقِ الَّذِي', latin: "wa'-daṣ-ṣid-qil-la-dzī", keterangan: '"dzī" dibaca panjang 2 ketukan' },
+                    { char: 'كَانُوا يُوعَدُونَ', latin: "kā-nū yū-'a-dū-na", keterangan: '"kā", "nū", "yū", "dū" 2 ketukan' }
+                ],
+                guide: "iqro3Page26Guide"
+            },
+            {
+                title: "iqro3Page27Title",
+                info: "iqro3Page27Info",
+                items: [
+                    { char: 'وَالَّذِي قَالَ لِوَالِدَيْهِ', latin: 'wal-la-dzī qā-la li-wā-li-day-hi', keterangan: 'Test kecepatan dan ketepatan mad' },
+                    { char: 'أُفٍّ لَكُمَا أَتَعِدَانِنِي', latin: "uf-fil-la-ku-mā a-ta-'i-dā-ni-nī", keterangan: '"mā", "dā", "nī" dibaca 2 ketukan' },
+                    { char: 'أَنْ أُخْرَجَ وَقَدْ', latin: 'an ukh-ra-ja wa-qad', keterangan: 'Pemantapan harakat dhommah pendek' },
+                    { char: 'خَلَتِ الْقُرُونُ مِنْ', latin: 'kha-la-til-qu-rū-nu min', keterangan: '"rū" dibaca panjang 2 ketukan' },
+                    { char: 'قَبْلِي وَهُمَا', latin: 'qab-lī wa-hu-mā', keterangan: '"lī" dan "mā" dibaca 2 ketukan' },
+                    { char: 'يَسْتَغِيثَانِ اللَّهَ', latin: 'yas-ta-ghī-thā-nil-lāh', keterangan: '"ghī", "thā", "lāh" 2 ketukan' },
+                    { char: 'وَيْلَكَ آمِنْ إِنَّ', latin: 'way-la-ka ā-min in-na', keterangan: '"ā" dibaca panjang 2 ketukan' },
+                    { char: 'وَعْدَ اللَّهِ حَقٌّ', latin: "wa'-dal-lā-hi ḥaqq", keterangan: '"lā" dibaca panjang 2 ketukan' },
+                    { char: 'فَيَقُولُ مَا هَذَا', latin: 'fa-ya-qū-lu mā hā-dzā', keterangan: '"qū", "mā", "hā", "dzā" 2 ketukan' },
+                    { char: 'إِلَّا أَسَاطِيرُ الْأَوَّلِينَ', latin: 'il-lā a-sā-ṭī-rul-aw-wa-lī-na', keterangan: '"lā", "sā", "ṭī", "lī" 2 ketukan' },
+                    { char: 'أُولَئِكَ الَّذِينَ حَقَّ', latin: 'u-lā-i-kal-la-dzī-na ḥaq-qa', keterangan: '"lā" dan "dzī" dibaca panjang' },
+                    { char: 'عَلَيْهِمُ الْقَوْلُ فِي', latin: "'a-lay-hi-mul-qaw-lu fī", keterangan: '"fī" dibaca panjang 2 ketukan' },
+                    { char: 'أُمَمٍ قَدْ خَلَتْ', latin: 'u-ma-min qad kha-lat', keterangan: 'Uji aksentuasi harakat pendek' },
+                    { char: 'مِنْ قَبْلِهِمْ مِنَ', latin: 'min qab-li-him mi-na', keterangan: 'Huruf pendek konsisten 1 ketukan' },
+                    { char: 'الْجِنِّ وَالْإِنْسِ', latin: 'al-jin-ni wal-ins', keterangan: 'Pengujian akhir makhraj konsonan' }
+                ],
+                guide: "iqro3Page27Guide"
+            },
+            {
+                title: "iqro3Page28Title",
+                info: "iqro3Page28Info",
+                items: [
+                    { char: 'إِنَّهُمْ كَانُوا لَا يَرْجُونَ حِسَابًا', latin: 'in-na-hum kā-nū lā yar-jū-na ḥi-sā-bā', keterangan: 'Evaluasi 5 Mad Ashli dalam 1 kalimat' },
+                    { char: 'وَكَذَّبُوا بِآيَاتِنَا كِذَّابًا', latin: 'wa-kadh-dha-bū bi-ā-yā-ti-nā kidh-dhā-bā', keterangan: 'Evaluasi Mad Dhommah, Fathah, Kasroh' },
+                    { char: 'وَكُلَّ شَيْءٍ أَحْصَيْنَاهُ كِتَابًا', latin: 'wa-kul-la syai-in aḥ-ṣay-nā-hu ki-tā-bā', keterangan: 'Evaluasi Mad Fathah & Dhommah terbalik' },
+                    { char: 'فَذُوقُوا فَلَنْ نَزِيدَكُمْ إِلَّا عَذَابًا', latin: "fa-dzū-qū fa-lan na-zī-da-kum il-lā 'a-dzā-bā", keterangan: 'Latihan gabungan Mad Dhommah & Kasroh' },
+                    { char: 'إِنَّ لِلْمُتَّقِينَ مَفَازًا', latin: 'in-na lil-mut-ta-qī-na ma-fā-zā', keterangan: '"qī", "fā", "zā" dibaca 2 ketukan' },
+                    { char: 'حَدَائِقَ وَأَعْنَابًا', latin: "ḥa-dā-i-qa wa-a'-nā-bā", keterangan: 'Mad wajib dan Mad fathah' },
+                    { char: 'وَكَوَاعِبَ أَتْرَابًا', latin: "wa-ka-wā-'i-ba at-rā-bā", keterangan: '"wā", "rā", "bā" dibaca 2 ketukan' },
+                    { char: 'وَكَأْسًا دِهَاقًا', latin: "wa-ka'-san di-hā-qā", keterangan: '"hā" dan "qā" dibaca 2 ketukan' },
+                    { char: 'لَا يَسْمَعُونَ فِيهَا لَغْوًا وَلَا كِذَّابًا', latin: "lā yas-ma-'ū-na fī-hā lagh-wan wa-lā kidh-dhā-bā", keterangan: 'Ujian ritme kalimat panjang' },
+                    { char: 'جَزَاءً مِنْ رَبِّكَ عَطَاءً حِسَابًا', latin: "ja-zā-am mir-rab-bi-ka 'a-ṭā-an ḥi-sā-bā", keterangan: 'Ujian Mad Wajib & Mad Ashli' },
+                    { char: 'رَبِّ السَّمَاوَاتِ وَالْأَرْضِ وَمَا بَيْنَهُمَا', latin: 'rab-bis-sa-mā-wā-ti wal-ar-ḍi wa-mā bay-na-hu-mā', keterangan: 'Ujian konsistensi 2 ketukan' },
+                    { char: 'الرَّحْمَنِ لَا يَمْلِكُونَ مِنْهُ خِطَابًا', latin: 'ar-raḥ-mā-ni lā yam-li-kū-na min-hu khi-ṭā-bā', keterangan: 'Evaluasi Mad Fathah & Dhommah' },
+                    { char: 'يَوْمَ يَقُومُ الرُّوحُ وَالْمَلَائِكَةُ صَفًّا', latin: 'yaw-ma ya-qū-mur-rū-ḥu wal-ma-lā-i-ka-tu ṣaf-fā', keterangan: 'Evaluasi Mad Dhommah & Fathah' },
+                    { char: 'لَا يَتَكَلَّمُونَ إِلَّا مَنْ أَذِنَ لَهُ', latin: 'lā ya-ta-kal-la-mū-na il-lā man a-dzi-na la-hū', keterangan: 'Evaluasi akhir dhommah terbalik (hū)' }
+                ],
+                guide: "iqro3Page28Guide"
+            },
+            {
+                title: "iqro3Page29Title",
+                info: "iqro3Page29Info",
+                items: [
+                    { char: 'الرَّحْمَنُ عَلَى الْعَرْشِ اسْتَوَى', latin: "ar-raḥ-mā-nu 'a-lal-'ar-syis-ta-wā", keterangan: '"mā", "lā", "wā" dibaca 2 ketukan' },
+                    { char: 'لَهُ مَا فِي السَّمَاوَاتِ وَمَا فِي الْأَرْضِ', latin: 'la-hū mā fis-sa-mā-wā-ti wa-mā fil-arḍ', keterangan: 'Latihan gabungan Mad Dhommah & Fathah' },
+                    { char: 'وَمَا بَيْنَهُمَا وَمَا تَحْتَ الثَّرَى', latin: 'wa-mā bay-na-hu-mā wa-mā taḥ-tath-tha-rā', keterangan: 'Latihan konsistensi mad fathah (mā, mā, rā)' },
+                    { char: 'وَإِنْ تَجْهَرْ بِالْقَوْلِ فَإِنَّهُ', latin: 'wa-in taj-har bil-qaw-li fa-in-na-hū', keterangan: '"hū" dibaca panjang 2 ketukan' },
+                    { char: 'يَعْلَمُ السِّرَّ وَأَخْفَى', latin: "ya'-la-mus-sir-ra wa-akh-fā", keterangan: '"fā" dibaca panjang 2 ketukan' },
+                    { char: 'اللَّهُ لَا إِلَهَ إِلَّا هُوَ', latin: 'al-lā-hu lā i-lā-ha il-lā hū', keterangan: '"lā", "lā", "lā" dibaca 2 ketukan' },
+                    { char: 'لَهُ الْأَسْمَاءُ الْحُسْنَى', latin: 'la-hul-as-mā-ul-ḥus-nā', keterangan: '"mā" mad wajib, "nā" mad ashli' },
+                    { char: 'وَهَلْ أَتَاكَ حَدِيثُ مُوسَى', latin: 'wa-hal a-tā-ka ḥa-dī-thu mū-sā', keterangan: '"tā", "dī", "mū", "sā" 2 ketukan' },
+                    { char: 'إِذْ رَأَى نَارًا فَقَالَ لِأَهْلِهِ', latin: 'idh ra-ā nā-ran fa-qā-la li-ah-li-hī', keterangan: '5 jenis mad berurutan' },
+                    { char: 'امْكُثُوا إِنِّي آنَسْتُ نَارًا', latin: 'um-ku-thū in-nī ā-nas-tu nā-rā', keterangan: '"thū", "nī", "ā", "nā", "rā" 2 ketukan' },
+                    { char: 'لَعَلِّي آتِيكُمْ مِنْهَا بِقَبَسٍ', latin: "la-'al-lī ā-tī-kum min-hā bi-qa-ba-sin", keterangan: '"lī", "ā", "tī", "hā" 2 ketukan' },
+                    { char: 'أَوْ أَجِدُ عَلَى النَّارِ هُدًى', latin: "aw a-ji-du 'a-lan-nā-ri hu-dā", keterangan: '"nā" dibaca panjang 2 ketukan' },
+                    { char: 'فَلَمَّا أَتَاهَا نُودِيَ يَا مُوسَى', latin: 'fa-lam-mā a-tā-hā nū-di-ya yā mū-sā', keterangan: 'Rangkaian 6 mad ashli berurutan' },
+                    { char: 'إِنِّي أَنَا رَبُّكَ فَاخْلَعْ نَعْلَيْكَ', latin: "in-nī a-nā rab-bu-ka fakh-la' na'-lay-ka", keterangan: '"nī", "nā" dibaca 2 ketukan' }
+                ],
+                guide: "iqro3Page29Guide"
+            },
+            {
+                title: "iqro3Page30Title",
+                info: "iqro3Page30Info",
+                items: [
+                    { char: 'إِنَّكَ بِالْوَادِي الْمُقَدَّسِ طُوًى', latin: 'in-na-ka bil-wā-dil-mu-qad-da-si ṭu-wā', keterangan: '"wā" dan "wā" dibaca 2 ketukan' },
+                    { char: 'وَأَنَا اخْتَرْتُكَ فَاسْتَمِعْ لِمَا يُوحَى', latin: "wa-anakh-tar-tu-ka fas-ta-mi' li-mā yū-ḥā", keterangan: '"mā", "yū", "ḥā" dibaca 2 ketukan' },
+                    { char: 'إِنَّنِي أَنَا اللَّهُ لَا إِلَهَ إِلَّا أَنَا', latin: 'in-na-nī a-nal-lā-hu lā i-lā-ha il-lā a-nā', keterangan: 'Pemantapan hukum kata "Ana"' },
+                    { char: 'فَاعْبُدْنِي وَأَقِمِ الصَّلَاةَ لِذِكْرِي', latin: "fa'-bud-nī wa-a-qi-miṣ-ṣa-lā-ta li-dzik-rī", keterangan: '"nī", "lā", "rī" dibaca 2 ketukan' },
+                    { char: 'إِنَّ السَّاعَةَ آتِيَةٌ أَكَادُ أُخْفِيهَا', latin: 'in-nas-sā-\'a-ta ā-ti-ya-tun a-kā-du ukh-fī-hā', keterangan: '5 Mad ashli berurutan' },
+                    { char: 'لِتُجْزَى كُلُّ نَفْسٍ بِمَا تَسْعَى', latin: "li-tuj-zā kul-lu naf-sim bi-mā tas-'ā", keterangan: '"zā", "mā", "\'ā" dibaca 2 ketukan' },
+                    { char: 'فَلَا يَصُدَّنَّكَ عَنْهَا مَنْ لَا', latin: "fa-lā ya-ṣud-dan-na-ka 'an-hā man lā", keterangan: '"lā", "hā", "lā" dibaca 2 ketukan' },
+                    { char: 'يُؤْمِنُ بِهَا وَاتَّبَعَ هَوَاهُ', latin: "yu'-mi-nu bi-hā wat-ta-ba-'a ha-wā-hu", keterangan: '"hā", "wā", "hū" dibaca 2 ketukan' },
+                    { char: 'فَتَرْدَى وَمَا تِلْكَ بِيَمِينِكَ', latin: 'fa-tar-dā wa-mā til-ka bi-ya-mī-ni-ka', keterangan: '"dā", "mā", "mī" dibaca 2 ketukan' },
+                    { char: 'يَا مُوسَى قَالَ هِيَ عَصَايَ', latin: "yā mū-sā qā-la hi-ya 'a-ṣā-ya", keterangan: '"yā", "mū", "sā", "qā", "ṣā" 2 ketukan' },
+                    { char: 'أَتَوَكَّأُ عَلَيْهَا وَأَهُشُّ بِهَا', latin: "a-ta-wak-ka-u 'a-lay-hā wa-a-husy-syu bi-hā", keterangan: '"hā" dan "hā" dibaca 2 ketukan' },
+                    { char: 'عَلَى غَنَمِي وَلِيَ فِيهَا', latin: "'a-lā gha-na-mī wa-li-ya fī-hā", keterangan: '"lā", "mī", "fī", "hā" 2 ketukan' },
+                    { char: 'مَآرِبُ أُخْرَى', latin: 'ma-ā-ri-bu ukh-rā', keterangan: '"ā" dan "rā" dibaca 2 ketukan' },
+                    { char: 'قَالَ أَلْقِهَا يَا مُوسَى', latin: 'qā-la al-qi-hā yā mū-sā', keterangan: '"qā", "hā", "yā", "mū", "sā" 2 ketukan' }
+                ],
+                guide: "iqro3Page30Guide"
+            }
+        ]
     },
-    // Start of IqroLevelData for level 4 (Coming Soon)
+    // Start of IqroLevelData for level 4
     {
         level: 4,
         title: "Iqro 4",
-        description: "Materi Iqro 4 akan segera hadir! Mulai membaca huruf hijaiyah berharakat tanwin (fathatain, kasratain, dhammatain), mengenal tanda sukun, dan mengucapkan huruf-huruf qolqolah.",
+        description: "Mempelajari harakat tanwin (fathatain, kasrotain, dhommatain), huruf layyin, tanda sukun, qalqalah, tasydid, hukum nun sukun/tanwin, mim sukun, serta latihan ayat-ayat pilihan Al-Qur'an hingga Halaman 30.",
         cover: "https://github.com/Klik2/sumber/blob/38e9b8adc0c075bae9f5608492b4150c8ca193de/Iqra_4.png?raw=true",
-        sections: []
+        sections: iqro4Sections
     },
-    // Start of IqroLevelData for level 5 (Coming Soon)
+    // Start of IqroLevelData for level 5
     {
         level: 5,
         title: "Iqro 5",
-        description: "Materi Iqro 5 akan segera hadir! Mengenal hukum tajwid sederhana seperti Idghom, Ikhfa, Tasydid, dan tanda mad yang lebih panjang untuk membaca potongan ayat Al-Qur’an.",
+        description: "Mempelajari cara berhenti (waqaf) dan harakat sukun di akhir kata, Alif Lam Qamariyah dan Syamsiyah, Mad Lazim, serta hukum Nun Sukun dan Tanwin (Izhar Halqi, Idgham Bilaghunnah, Iqlab, dan Ikhfa Haqiqi) hingga Halaman 30.",
         cover: "https://github.com/Klik2/sumber/blob/38e9b8adc0c075bae9f5608492b4150c8ca193de/Iqra_5.png?raw=true",
-        sections: []
+        sections: iqro5Sections
     },
     // Start of IqroLevelData for level 6 (Coming Soon)
     {
