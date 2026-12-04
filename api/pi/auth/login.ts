@@ -2,6 +2,7 @@ import type { ServerResponse } from 'node:http';
 import {
   getSessionSecret,
   PI_APP_STUDIO_LOGIN_URL,
+  PI_PLATFORM_API_BASE,
   readJsonBody,
   sendJson,
   setPiSessionCookieHeader,
@@ -28,33 +29,79 @@ export default async function handler(req: ServerlessRequest, res: ServerRespons
       return;
     }
 
-    const appStudioRes = await fetch(PI_APP_STUDIO_LOGIN_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ accessToken: accessToken.trim() }),
-      signal: AbortSignal.timeout(15000),
-    });
+    const trimmedToken = accessToken.trim();
+    let verifiedUid: string | undefined;
+    let verifiedUsername: string | undefined;
+    let appStudioSessionToken: string | undefined;
+    let lastErrorMessage = '';
 
-    const appStudioData = await appStudioRes.json().catch(() => ({}));
-    const verifiedUid = appStudioData?.user?.uid || appStudioData?.uid;
-    const verifiedUsername = appStudioData?.user?.username || appStudioData?.username;
+    try {
+      const appStudioRes = await fetch(PI_APP_STUDIO_LOGIN_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ accessToken: trimmedToken }),
+        signal: AbortSignal.timeout(15000),
+      });
 
-    if (
-      !appStudioRes.ok ||
-      typeof verifiedUid !== 'string' ||
-      !verifiedUid ||
-      typeof verifiedUsername !== 'string' ||
-      !verifiedUsername
-    ) {
+      const appStudioData = await appStudioRes.json().catch(() => ({}));
+      const candidateUid = appStudioData?.user?.uid || appStudioData?.uid;
+      const candidateUsername = appStudioData?.user?.username || appStudioData?.username;
+
+      if (
+        appStudioRes.ok &&
+        typeof candidateUid === 'string' &&
+        candidateUid &&
+        typeof candidateUsername === 'string' &&
+        candidateUsername
+      ) {
+        verifiedUid = candidateUid;
+        verifiedUsername = candidateUsername;
+        if (typeof appStudioData?.sessionToken === 'string' && appStudioData.sessionToken) {
+          appStudioSessionToken = appStudioData.sessionToken;
+        }
+      } else {
+        lastErrorMessage = appStudioData?.error || appStudioData?.message || '';
+      }
+    } catch (appStudioErr: any) {
+      lastErrorMessage = appStudioErr?.message || '';
+    }
+
+    // Fallback per Pi Platform APIs docs (GET /v2/me with Bearer accessToken)
+    if (!verifiedUid || !verifiedUsername) {
+      const platformRes = await fetch(`${PI_PLATFORM_API_BASE}/me`, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${trimmedToken}`,
+        },
+        signal: AbortSignal.timeout(15000),
+      });
+      const platformData = await platformRes.json().catch(() => ({}));
+      if (
+        platformRes.ok &&
+        typeof platformData?.uid === 'string' &&
+        platformData.uid &&
+        typeof platformData?.username === 'string' &&
+        platformData.username
+      ) {
+        verifiedUid = platformData.uid;
+        verifiedUsername = platformData.username;
+      } else {
+        lastErrorMessage =
+          platformData?.error_message ||
+          platformData?.error ||
+          platformData?.message ||
+          lastErrorMessage;
+      }
+    }
+
+    if (!verifiedUid || !verifiedUsername) {
       sendJson(res, 401, {
         appStudioAttempted: true,
         errorCode: 'piErrServerVerifyFailed',
         error:
-          appStudioData?.error ||
-          appStudioData?.message ||
-          'Verifikasi token Pi Network dengan App Studio gagal.',
+          lastErrorMessage || 'Verifikasi token Pi Network dengan server Pi gagal.',
       });
       return;
     }
@@ -78,16 +125,10 @@ export default async function handler(req: ServerlessRequest, res: ServerRespons
       return;
     }
 
-    // Stateless mode when SESSION_SECRET is not configured on serverless deployment:
-    // App Studio already verified the accessToken and issued a sessionToken.
-    const appStudioSessionToken =
-      typeof appStudioData?.sessionToken === 'string' && appStudioData.sessionToken
-        ? appStudioData.sessionToken
-        : `pi_${verifiedUid}`;
-
+    const resolvedSessionToken = appStudioSessionToken || `pi_${verifiedUid}`;
     sendJson(res, 200, {
-      token: appStudioSessionToken,
-      sessionToken: appStudioSessionToken,
+      token: resolvedSessionToken,
+      sessionToken: resolvedSessionToken,
       authType: 'pi',
       stateless: true,
       user: {
