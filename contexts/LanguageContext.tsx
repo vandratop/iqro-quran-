@@ -188,13 +188,13 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
       }
 
       if (Object.keys(missingEntries).length === 0) {
-        setTranslations({ ...idStrings, ...combinedInitial } as Translations);
+        setTranslations({ ...(langCode === 'en' ? idStrings : { ...idStrings, ...enStrings }), ...combinedInitial } as Translations);
         setCurrentLanguage(langCode);
         return;
       }
 
       if (Object.keys(combinedInitial).length > 0) {
-        setTranslations({ ...idStrings, ...combinedInitial } as Translations);
+        setTranslations({ ...idStrings, ...enStrings, ...combinedInitial } as Translations);
       }
 
       const showSpinner = !background && langCode !== 'en';
@@ -219,17 +219,18 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
 
         const fullTranslations: Translations = {
           ...idStrings,
+          ...enStrings,
           ...mergedRaw,
         } as Translations;
 
         setTranslations(fullTranslations);
         setCurrentLanguage(langCode);
       } catch (error: any) {
-        console.error('Failed to translate:', error);
+        console.warn('Dynamic translation unavailable, using bundled strings:', error?.message || error);
         if (Object.keys(combinedInitial).length > 0) {
+          setTranslations({ ...idStrings, ...enStrings, ...combinedInitial } as Translations);
           setCurrentLanguage(langCode);
-        }
-        if (showSpinner) {
+        } else if (showSpinner) {
           setTranslationError(
             error?.message || `Failed to switch language to ${langCode}. Please try again.`
           );

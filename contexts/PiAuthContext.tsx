@@ -123,11 +123,13 @@ export const PiAuthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           writePiSessionStorage(tokenRef.current, me.user);
         }
       } else if (!me.backendAvailable) {
-        // Static hosting fallback: restore verified App Studio session held in current tab sessionStorage
+        // Static hosting / stateless fallback: restore verified App Studio session held in current tab sessionStorage
         const staticUser = readCachedStaticUser();
         if (tokenRef.current && staticUser) {
           setPiUser(staticUser);
           setAuthMode('pi');
+          localStorage.setItem(AUTH_MODE_KEY, 'pi');
+          localStorage.setItem('isLoggedIn', 'true');
         } else if (localStorage.getItem(AUTH_MODE_KEY) === 'pi') {
           setPiUser(null);
         }
