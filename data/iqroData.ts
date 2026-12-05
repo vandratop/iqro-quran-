@@ -2,6 +2,7 @@
 import { IqroLevelData } from '../types';
 import { iqro4Sections } from './iqro4Data';
 import { iqro5Sections } from './iqro5Data';
+import { iqro6Sections } from './iqro6Data';
 
 export const iqroData: IqroLevelData[] = [
     {
@@ -2007,12 +2008,12 @@ export const iqroData: IqroLevelData[] = [
         cover: "https://github.com/Klik2/sumber/blob/38e9b8adc0c075bae9f5608492b4150c8ca193de/Iqra_5.png?raw=true",
         sections: iqro5Sections
     },
-    // Start of IqroLevelData for level 6 (Coming Soon)
+    // Start of IqroLevelData for level 6
     {
         level: 6,
         title: "Iqro 6",
-        description: "Materi Iqro 6 akan segera hadir! Tahap akhir sebelum membaca mushaf Al-Qur’an, dengan membaca rangkaian ayat lengkap, tanda waqaf (berhenti), dan menguasai semua aturan dasar tajwid sederhana.",
+        description: "Mempelajari Idgham Bighunnah, Izhar Mutlaq, Mim Sukun, Nun Wiqayah, tanda-tanda Waqaf, Mad Lazim, Fawatihus Suwar, bacaan khusus (Saktah, Imalah, Isymam, Tashil, Naql, Shifr), serta latihan tartil Juz 'Amma dan EBTA hingga Halaman 30.",
         cover: "https://github.com/Klik2/sumber/blob/38e9b8adc0c075bae9f5608492b4150c8ca193de/Iqra_6.png?raw=true",
-        sections: []
+        sections: iqro6Sections
     }
 ];
