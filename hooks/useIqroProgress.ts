@@ -72,9 +72,13 @@ export const useIqroProgress = () => {
     // Sync across component instances when progress/reset changes
     useEffect(() => {
         const handleSync = () => {
-            setProgress(readJsonStorage<Record<string, boolean>>(PROGRESS_KEY, {}));
-            setCompletedPages(readJsonStorage<Record<string, boolean>>(COMPLETED_PAGES_KEY, {}));
-            setLastPages(readJsonStorage<Record<number, number>>(LAST_PAGE_KEY, {}));
+            const nextProgress = readJsonStorage<Record<string, boolean>>(PROGRESS_KEY, {});
+            const nextCompleted = readJsonStorage<Record<string, boolean>>(COMPLETED_PAGES_KEY, {});
+            const nextLastPages = readJsonStorage<Record<number, number>>(LAST_PAGE_KEY, {});
+
+            setProgress(prev => (JSON.stringify(prev) === JSON.stringify(nextProgress) ? prev : nextProgress));
+            setCompletedPages(prev => (JSON.stringify(prev) === JSON.stringify(nextCompleted) ? prev : nextCompleted));
+            setLastPages(prev => (JSON.stringify(prev) === JSON.stringify(nextLastPages) ? prev : nextLastPages));
         };
         window.addEventListener('iqro-sync-updated', handleSync);
         return () => window.removeEventListener('iqro-sync-updated', handleSync);
@@ -90,39 +94,38 @@ export const useIqroProgress = () => {
     }, []);
 
     const markAsCompleted = useCallback((id: string) => {
-        setProgress(prev => {
-            if (prev[id]) return prev;
-            const updated = { ...prev, [id]: true };
-            try {
-                localStorage.setItem(PROGRESS_KEY, JSON.stringify(updated));
-            } catch {
-                // Ignore storage errors
-            }
-            return updated;
-        });
+        const current = readJsonStorage<Record<string, boolean>>(PROGRESS_KEY, {});
+        if (current[id]) return;
+        const updated = { ...current, [id]: true };
+        try {
+            localStorage.setItem(PROGRESS_KEY, JSON.stringify(updated));
+        } catch {
+            // Ignore storage errors
+        }
+        setProgress(updated);
         notifyLocalSync();
         triggerHaptic('success');
     }, [notifyLocalSync]);
 
     const saveCompletedPageOffline = useCallback((level: number, pageIndex: number, _totalItems?: number) => {
         const pageKey = `${level}-${pageIndex}`;
-        setCompletedPages(prev => {
-            const updatedPages = prev[pageKey] ? prev : { ...prev, [pageKey]: true };
-            try {
-                localStorage.setItem(COMPLETED_PAGES_KEY, JSON.stringify(updatedPages));
-            } catch {
-                // Ignore storage errors
-            }
-            const latestProgress = readJsonStorage<Record<string, boolean>>(PROGRESS_KEY, {});
-            const latestLastPages = readJsonStorage<Record<number, number>>(LAST_PAGE_KEY, {});
-            void syncOfflineCacheSnapshot({
-                progress: latestProgress,
-                completedPages: updatedPages,
-                lastPages: latestLastPages,
-                updatedAt: new Date().toISOString(),
-            });
-            return updatedPages;
+        const currentPages = readJsonStorage<Record<string, boolean>>(COMPLETED_PAGES_KEY, {});
+        if (currentPages[pageKey]) return;
+        const updatedPages = { ...currentPages, [pageKey]: true };
+        try {
+            localStorage.setItem(COMPLETED_PAGES_KEY, JSON.stringify(updatedPages));
+        } catch {
+            // Ignore storage errors
+        }
+        const latestProgress = readJsonStorage<Record<string, boolean>>(PROGRESS_KEY, {});
+        const latestLastPages = readJsonStorage<Record<number, number>>(LAST_PAGE_KEY, {});
+        void syncOfflineCacheSnapshot({
+            progress: latestProgress,
+            completedPages: updatedPages,
+            lastPages: latestLastPages,
+            updatedAt: new Date().toISOString(),
         });
+        setCompletedPages(updatedPages);
         notifyLocalSync();
     }, [notifyLocalSync]);
 
@@ -132,9 +135,9 @@ export const useIqroProgress = () => {
 
     const getLastPageForLevel = useCallback((level: number): number => {
         const stored = readJsonStorage<Record<number, number>>(LAST_PAGE_KEY, {});
-        const val = stored[level] ?? lastPages[level];
+        const val = stored[level];
         return typeof val === 'number' && val >= 0 ? val : 0;
-    }, [lastPages]);
+    }, []);
 
     const setLastPageForLevel = useCallback((level: number, pageIndex: number) => {
         const safeIndex = Math.max(0, pageIndex);
