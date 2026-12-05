@@ -10,6 +10,7 @@ import {
     speakWithWebSpeech,
     stopWebSpeech,
 } from '../../utils/webSpeech';
+import { safePlayMedia } from '../../utils/mediaPlayback';
 
 interface PracticeViewProps {
     levelData: IqroLevelData;
@@ -19,7 +20,7 @@ const PracticeView: React.FC<PracticeViewProps> = ({ levelData }) => {
     const [allItems, setAllItems] = useState<any[]>([]);
     const [currentIndex, setCurrentIndex] = useState(0);
 
-    const { markAsCompleted } = useIqroProgress();
+    const { progress, markAsCompleted } = useIqroProgress();
     const { t } = useTranslation();
 
     const [playingAudio, setPlayingAudio] = useState<string | null>(null);
@@ -47,6 +48,7 @@ const PracticeView: React.FC<PracticeViewProps> = ({ levelData }) => {
         return () => {
             clearHoverTimer();
             stopWebSpeech();
+            audioPlayerRef.current?.pause();
             if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
                 mediaRecorderRef.current.stop();
             }
@@ -116,10 +118,11 @@ const PracticeView: React.FC<PracticeViewProps> = ({ levelData }) => {
             audioPlayerRef.current.pause();
             setIsPlayingRecorded(false);
         } else {
+            audioPlayerRef.current.pause();
             audioPlayerRef.current.src = recordedAudioURL;
-            audioPlayerRef.current.play();
             setIsPlayingRecorded(true);
             audioPlayerRef.current.onended = () => setIsPlayingRecorded(false);
+            void safePlayMedia(audioPlayerRef.current, () => setIsPlayingRecorded(false));
         }
     };
 
@@ -229,6 +232,7 @@ const PracticeView: React.FC<PracticeViewProps> = ({ levelData }) => {
                     sectionTitle={currentItem.sectionTitle}
                     isLoading={false}
                     isPlaying={playingAudio === currentItem.id}
+                    isCompleted={Boolean(progress[currentItem.id])}
                     onPlay={(char, latin) => void handlePlayAudio(char, latin, currentItem.id)}
                     onHoverArabic={(char, cardId) => handleHoverArabic(char, cardId)}
                     onHoverLeave={clearHoverTimer}

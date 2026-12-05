@@ -55,11 +55,15 @@ const StudyView: React.FC<StudyViewProps> = ({ levelData }) => {
         }
     }, []);
 
-    // Restore last page when switching Iqro levels
+    const prevLevelRef = useRef<number>(levelData.level);
+
+    // Restore last page only when switching Iqro levels
     useEffect(() => {
+        if (prevLevelRef.current === levelData.level) return;
+        prevLevelRef.current = levelData.level;
         const saved = getLastPageForLevel(levelData.level);
         const clamped = Math.min(Math.max(0, saved), Math.max(0, levelData.sections.length - 1));
-        setCurrentPage(clamped);
+        setCurrentPage(prev => (prev === clamped ? prev : clamped));
         setShowNextGateModal(false);
     }, [levelData.level, levelData.sections.length, getLastPageForLevel]);
 
@@ -288,6 +292,7 @@ const StudyView: React.FC<StudyViewProps> = ({ levelData }) => {
                                 sectionTitle={section.title}
                                 isLoading={false}
                                 isPlaying={playingAudio === id}
+                                isCompleted={Boolean(progress[id])}
                                 onPlay={(char, latin) => void handlePlayAudio(char, latin, id)}
                                 onHoverArabic={(char, cardId) => handleHoverArabic(char, cardId)}
                                 onHoverLeave={clearHoverTimer}

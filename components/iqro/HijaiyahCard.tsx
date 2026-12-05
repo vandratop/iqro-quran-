@@ -1,6 +1,5 @@
 import React, { useState, useMemo } from 'react';
 import { Loader2, Bookmark, CheckCircle2, Info, X } from 'lucide-react';
-import { useIqroProgress } from '../../hooks/useIqroProgress';
 import { useIqroBookmarks, IqroBookmark } from '../../hooks/useIqroBookmarks';
 import { IqroItem } from '../../types';
 import { useTranslation } from '../../contexts/LanguageContext';
@@ -13,6 +12,7 @@ interface HijaiyahCardProps {
     sectionTitle: string;
     isLoading: boolean;
     isPlaying: boolean;
+    isCompleted?: boolean;
     onPlay: (char: string, latin: string, id: string) => void;
     onHoverArabic?: (char: string, id: string) => void;
     onHoverLeave?: () => void;
@@ -30,6 +30,7 @@ export const HijaiyahCard: React.FC<HijaiyahCardProps> = ({
     sectionTitle,
     isLoading,
     isPlaying,
+    isCompleted = false,
     onPlay,
     onHoverArabic,
     onHoverLeave,
@@ -37,7 +38,6 @@ export const HijaiyahCard: React.FC<HijaiyahCardProps> = ({
     showLatinText,
     isQuizMode = false
 }) => {
-    const { progress } = useIqroProgress();
     const { isBookmarked, toggleBookmark } = useIqroBookmarks();
     const { t, currentLanguage } = useTranslation();
     const [showTooltip, setShowTooltip] = useState(false);
@@ -52,16 +52,21 @@ export const HijaiyahCard: React.FC<HijaiyahCardProps> = ({
     );
     const isLongPhrase = strippedLength > 8 || wordCount > 1;
     const isLargeDisplay = isLarge || isQuizMode;
+    const hasArabic = useMemo(() => /[\u0600-\u06FF]/.test(item.char), [item.char]);
 
-    // Deterministic adaptive Arabic typography ladder for short Hijaiyah to long Iqro 5 Ayah phrases
+    // Deterministic adaptive Arabic typography ladder from single Hijaiyah letters to extra-long Iqro 6 verses
     const arabicFontClass = useMemo(() => {
         if (isLargeDisplay) {
+            if (strippedLength > 75 || wordCount >= 12) return 'text-base sm:text-lg !leading-[1.6]';
+            if (strippedLength > 50 || wordCount >= 9) return 'text-lg sm:text-xl !leading-[1.55]';
             if (strippedLength > 34 || wordCount >= 6) return 'text-xl sm:text-2xl !leading-[1.55]';
             if (strippedLength > 24 || wordCount >= 4) return 'text-2xl sm:text-3xl !leading-[1.55]';
             if (strippedLength > 15 || wordCount >= 3) return 'text-3xl sm:text-4xl !leading-[1.55]';
             if (strippedLength > 7) return 'text-4xl sm:text-5xl !leading-[1.6]';
             return 'text-5xl sm:text-7xl !leading-[1.65]';
         }
+        if (strippedLength > 75 || wordCount >= 12) return 'text-[13px] sm:text-sm !leading-[1.55]';
+        if (strippedLength > 50 || wordCount >= 9) return 'text-sm sm:text-base !leading-[1.5]';
         if (strippedLength > 34 || wordCount >= 6) return 'text-base sm:text-lg !leading-[1.45]';
         if (strippedLength > 22 || wordCount >= 4) return 'text-lg sm:text-xl !leading-[1.45]';
         if (strippedLength > 12 || wordCount >= 3) return 'text-xl sm:text-2xl !leading-[1.5]';
@@ -77,7 +82,6 @@ export const HijaiyahCard: React.FC<HijaiyahCardProps> = ({
     }, [item.keterangan, currentLanguage]);
 
     const bookmarked = isBookmarked(id);
-    const isCompleted = Boolean(progress[id]);
 
     const handleToggleBookmark = (e: React.MouseEvent) => {
         e.stopPropagation();
@@ -160,13 +164,13 @@ export const HijaiyahCard: React.FC<HijaiyahCardProps> = ({
                 >
                     <span
                         onMouseEnter={() => {
-                            if (!isLoading && onHoverArabic) {
+                            if (!isLoading && hasArabic && onHoverArabic) {
                                 onHoverArabic(item.char, id);
                             }
                         }}
                         onMouseLeave={() => onHoverLeave?.()}
-                        className={`font-arabic block w-full px-1 break-words rounded-lg hover:text-emerald-dark dark:hover:text-emerald-300 transition-colors ${arabicTextColorClasses} ${arabicFontClass}`}
-                        dir="rtl"
+                        className={`${hasArabic ? `font-arabic ${arabicFontClass}` : 'font-sans font-extrabold text-sm sm:text-base uppercase tracking-wide leading-snug'} block w-full px-1 break-words rounded-lg hover:text-emerald-dark dark:hover:text-emerald-300 transition-colors ${arabicTextColorClasses}`}
+                        dir={hasArabic ? 'rtl' : 'ltr'}
                     >
                         {item.char}
                     </span>
