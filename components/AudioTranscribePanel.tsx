@@ -3,6 +3,7 @@ import { Mic, StopCircle, Loader2, Copy, Check, Trash2, FileText, AlertCircle, P
 import { transcribeAudioWithStatus } from '../services/geminiService';
 import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
 import AudioWaveform from './AudioWaveform';
+import { safePlayMedia } from '../utils/mediaPlayback';
 
 const HINT_TO_RECOGNITION_LANG: Record<string, string> = {
   Arabic: 'ar-SA',
@@ -224,8 +225,11 @@ const AudioTranscribePanel: React.FC = () => {
       if (audioPlayerRef.current.src !== recordedUrl) {
         audioPlayerRef.current.src = recordedUrl;
       }
-      audioPlayerRef.current.play().catch(console.error);
       setIsPlayingAudio(true);
+      void safePlayMedia(audioPlayerRef.current, (err) => {
+        console.error(err);
+        setIsPlayingAudio(false);
+      });
     }
   };
 

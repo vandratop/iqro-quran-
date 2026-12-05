@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Tv, Loader2, WifiOff, Search, Play, Pause, Volume2, VolumeX, AlertCircle, RefreshCw, SkipBack, SkipForward } from 'lucide-react';
 import Hls from 'hls.js';
+import { safePlayMedia } from '../utils/mediaPlayback';
 
 interface LiveTvMurotalProps {
   t: (key: string) => string;
@@ -75,6 +76,8 @@ const LiveTvMurotal: React.FC<LiveTvMurotalProps> = ({ t }) => {
     setVideoError(null);
     setIsBuffering(true);
 
+    let handleLoadedMetadata: (() => void) | null = null;
+
     if (Hls.isSupported()) {
       if (hlsRef.current) {
         hlsRef.current.destroy();
@@ -87,7 +90,7 @@ const LiveTvMurotal: React.FC<LiveTvMurotalProps> = ({ t }) => {
       hls.loadSource(selectedChannel.url);
       hls.attachMedia(video);
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
-        video.play().catch(e => console.log("Autoplay prevented", e));
+        void safePlayMedia(video, (e) => console.log("Autoplay prevented", e));
       });
       hls.on(Hls.Events.ERROR, (event, data) => {
         if (data.fatal) {
@@ -110,14 +113,19 @@ const LiveTvMurotal: React.FC<LiveTvMurotalProps> = ({ t }) => {
     } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
       // For Safari native support
       video.src = selectedChannel.url;
-      video.addEventListener('loadedmetadata', () => {
-        video.play().catch(e => console.log("Autoplay prevented", e));
-      });
+      handleLoadedMetadata = () => {
+        void safePlayMedia(video, (e) => console.log("Autoplay prevented", e));
+      };
+      video.addEventListener('loadedmetadata', handleLoadedMetadata);
     } else {
       setVideoError(t('hlsNotSupported'));
     }
 
     return () => {
+      if (handleLoadedMetadata) {
+        video.removeEventListener('loadedmetadata', handleLoadedMetadata);
+      }
+      video.pause();
       if (hlsRef.current) {
         hlsRef.current.destroy();
         hlsRef.current = null;
@@ -130,7 +138,7 @@ const LiveTvMurotal: React.FC<LiveTvMurotalProps> = ({ t }) => {
     if (isPlaying) {
       videoRef.current.pause();
     } else {
-      videoRef.current.play().catch(() => setVideoError(t('failedToPlayStream')));
+      void safePlayMedia(videoRef.current, () => setVideoError(t('failedToPlayStream')));
     }
   };
 
