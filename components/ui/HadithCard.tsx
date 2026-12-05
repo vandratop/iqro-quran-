@@ -3,6 +3,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useTranslation, TranslationKeys } from '../../contexts/LanguageContext'; // NEW: Import TranslationKeys
 import { Play, Pause } from 'lucide-react';
+import { safePlayMedia } from '../../utils/mediaPlayback';
 
 const audioSources = {
     ar: 'https://github.com/klik2x/iqro-quran/raw/8379677b273ba7cef7ab86232d51af3b3effac4a/assets/Satu_Huruf_yang_Dibaca_dari_Al-Qur%E2%80%99an_Sudah_Diganjar_Pahala_AR.wav',
@@ -22,17 +23,17 @@ const HadithCard: React.FC = () => {
             audioRef.current?.pause();
             const newAudio = new Audio(audioSources[lang]);
             audioRef.current = newAudio;
-            newAudio.play();
             setPlaying(lang);
             newAudio.onended = () => setPlaying(null);
+            newAudio.onerror = () => setPlaying(null);
+            void safePlayMedia(newAudio, () => setPlaying(null));
         }
     };
     
     // Cleanup audio on component unmount
     useEffect(() => {
-        const audio = audioRef.current;
         return () => {
-            audio?.pause();
+            audioRef.current?.pause();
         };
     }, []);
 
