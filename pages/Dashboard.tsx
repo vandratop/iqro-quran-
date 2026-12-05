@@ -8,6 +8,7 @@ import { LoadingSpinner, ErrorMessage } from '../components/ui/Feedback'; // Imp
 import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
 import { Play, Pause, Loader2, HeartHandshake, Coins, ArrowRight, Volume2 } from 'lucide-react';
 import { triggerHaptic } from '../utils/haptics';
+import { safePlayMedia } from '../utils/mediaPlayback';
 import MediaCarousel from '../components/ui/MediaCarousel';
 import HadithCard from '../components/ui/HadithCard';
 import PopupDisplay from '../components/ui/PopupDisplay';
@@ -245,14 +246,20 @@ const AyahOfTheDay: React.FC = () => {
         if (audio && isPlaying) {
             audio.pause();
         } else if (audio && !isPlaying) {
-             audio.play().catch(console.error);
+            void safePlayMedia(audio, (err) => {
+                console.error(err);
+                setIsPlaying(false);
+            });
         } else {
             const newAudio = new Audio(dailyAyah.ayah.audio);
             setAudio(newAudio);
-            newAudio.play().catch(console.error);
             newAudio.onplay = () => setIsPlaying(true);
             newAudio.onpause = () => setIsPlaying(false);
             newAudio.onended = () => setIsPlaying(false);
+            void safePlayMedia(newAudio, (err) => {
+                console.error(err);
+                setIsPlaying(false);
+            });
         }
     };
 

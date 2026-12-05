@@ -8,6 +8,7 @@ import { useApiHealth } from '../contexts/ApiHealthContext';
 import AudioTranscribePanel from '../components/AudioTranscribePanel';
 import AudioWaveform from '../components/AudioWaveform';
 import { triggerHaptic } from '../utils/haptics';
+import { safePlayMedia } from '../utils/mediaPlayback';
 
 const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for consistency with pages
   const { t } = useTranslation();
@@ -444,11 +445,16 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
     if (localAudioPlayerRef.current && localAudioURL) {
       if (isPlayingLocalAudio) {
         localAudioPlayerRef.current.pause();
+        setIsPlayingLocalAudio(false);
       } else {
+        localAudioPlayerRef.current.pause();
         localAudioPlayerRef.current.src = localAudioURL;
-        localAudioPlayerRef.current.play().catch(e => console.error("Error playing local audio:", e));
+        setIsPlayingLocalAudio(true);
+        void safePlayMedia(localAudioPlayerRef.current, (e) => {
+          console.error("Error playing local audio:", e);
+          setIsPlayingLocalAudio(false);
+        });
       }
-      setIsPlayingLocalAudio(!isPlayingLocalAudio);
     }
   };
 

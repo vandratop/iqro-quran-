@@ -25,6 +25,7 @@ import {
   speakWithWebSpeech,
   stopWebSpeech,
 } from '../utils/webSpeech';
+import { safePlayMedia } from '../utils/mediaPlayback';
 
 const SurahDetail: React.FC = () => {
   const { number } = useParams<{ number: string }>();
@@ -182,7 +183,7 @@ const SurahDetail: React.FC = () => {
       setAyahProgress(0);
     };
     audioRef.current = audio;
-    void audio.play().catch((err) => {
+    void safePlayMedia(audio, (err) => {
       console.error("Failed to play Qori audio:", err);
       setPlayingAyah(null);
       setAyahProgress(0);

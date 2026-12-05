@@ -27,6 +27,7 @@ import {
   speakWithWebSpeech,
   stopWebSpeech,
 } from '../utils/webSpeech';
+import { safePlayMedia } from '../utils/mediaPlayback';
 
 const JuzDetail: React.FC = () => {
   const { number } = useParams<{ number: string }>();
@@ -181,7 +182,7 @@ const JuzDetail: React.FC = () => {
       setAyahProgress(0);
     };
     audioRef.current = audio;
-    void audio.play().catch((err) => {
+    void safePlayMedia(audio, (err) => {
       console.error("Failed to play Qori audio:", err);
       setPlayingAyah(null);
       setAyahProgress(0);

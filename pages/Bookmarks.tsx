@@ -10,6 +10,7 @@ import {
     needsDynamicMeaningTranslation,
     translateQuranMeaning,
 } from '../utils/quranTranslations';
+import { safePlayMedia } from '../utils/mediaPlayback';
 
 const Bookmarks: React.FC = () => {
     const { bookmarks } = useBookmarks();
@@ -115,6 +116,12 @@ const Bookmarks: React.FC = () => {
         setTimeout(() => setCopiedId(null), 2000);
     };
 
+    useEffect(() => {
+        return () => {
+            audioRef.current?.pause();
+        };
+    }, []);
+
     const handlePlay = (ayah: BookmarkedAyah) => {
         if (playingId === ayah.number) {
             audioRef.current?.pause();
@@ -124,10 +131,12 @@ const Bookmarks: React.FC = () => {
         setPlayingId(ayah.number);
         const audioUrl = `https://cdn.islamic.network/quran/audio/128/ar.alafasy/${ayah.number}.mp3`;
         const audio = audioRef.current || new Audio();
+        audio.pause();
         audio.src = audioUrl;
-        audio.play();
         audio.onended = () => setPlayingId(null);
+        audio.onerror = () => setPlayingId(null);
         audioRef.current = audio;
+        void safePlayMedia(audio, () => setPlayingId(null));
     };
 
     return (

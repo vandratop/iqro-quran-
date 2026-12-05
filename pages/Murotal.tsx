@@ -22,6 +22,7 @@ import {
 import { LoadingSpinner, ErrorMessage } from '../components/ui/Feedback';
 import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
 import LiveTvMurotal from '../components/LiveTvMurotal';
+import { safePlayMedia } from '../utils/mediaPlayback';
 import {
   CachedMurotalTrack,
   getCachedTracks,
@@ -248,8 +249,8 @@ const Murotal: React.FC = () => {
       const handleTimeUpdate = () => setCurrentTime(newAudio.currentTime);
       const handleCanPlay = () => {
         setIsAudioLoading(false);
-        if (isPlayingRef.current) {
-          newAudio.play().catch(e => console.error("Error autoplay:", e));
+        if (isPlayingRef.current && !cancelled) {
+          void safePlayMedia(newAudio, (e) => console.error("Error autoplay:", e));
         }
       };
       const handleError = (e: Event) => {
@@ -350,13 +351,15 @@ const Murotal: React.FC = () => {
     if (audioRef.current) {
       if (isPlaying) {
         audioRef.current.pause();
+        setIsPlaying(false);
       } else {
-        audioRef.current.play().catch(e => {
+        setIsPlaying(true);
+        void safePlayMedia(audioRef.current, (e) => {
             console.error("Error playing audio:", e);
             setError(t('failedToPlayAudio' as TranslationKeys));
+            setIsPlaying(false);
         });
       }
-      setIsPlaying(!isPlaying);
     }
   };
   
