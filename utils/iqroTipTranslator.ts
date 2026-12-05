@@ -1,5 +1,6 @@
 import { TIP_LOCALES } from './iqroTipLocales';
 import { TIP_LOCALES_EXTRA } from './iqroTipLocalesExtra';
+import { TIP_LOCALES_IQRO6 } from './iqroTipLocalesIqro6';
 
 const EXACT_TIPS_EN: Record<string, string> = {
   'Alif fathah, dibaca "A" jernih (dari tenggorokan jauh).':
@@ -228,6 +229,44 @@ const PHRASE_REPLACEMENTS_EN: Array<[RegExp, string]> = [
   [/\bMembaca lancar dari\b/gi, 'Reading fluently from'],
   [/\bMembaca lancar hingga\b/gi, 'Reading fluently up to'],
   [/\bkelompok (\d+) huruf pembuka surat yang dibaca (\d+) ketukan\b/gi, 'group of $1 opening letter codes read $2 beats'],
+  [/\bhuruf ke-(\d+)\b/gi, 'letter #$1'],
+  [/\bmasing-masing\b/gi, 'each'],
+  [/\bsurah-surah\b/gi, 'surahs'],
+  [/\bnapas habis\b/gi, 'running out of breath'],
+  [/\bmenarik napas\b/gi, 'taking a breath'],
+  [/\bmengambil napas\b/gi, 'taking a breath'],
+  [/\btahan napas\b/gi, 'hold breath'],
+  [/\bnapas tidak kuat\b/gi, 'breath runs short'],
+  [/\bmakna tidak rusak\b/gi, 'meaning is preserved'],
+  [/\bsalah satu\b/gi, 'either one'],
+  [/\bsalah ketukan\b/gi, 'wrong timing'],
+  [/\btidak terdengar seperti\b/gi, 'does not sound like'],
+  [/\bbulatan kecil\b/gi, 'small circle'],
+  [/\bwawu shifr bulat\b/gi, 'Wawu with round zero sign'],
+  [/\bshifr bulat\b/gi, 'round zero sign'],
+  [/\bshifr lonjong\b/gi, 'oval zero sign'],
+  [/\bdi belakangnya\b/gi, 'after it'],
+  [/\bdi atasnya\b/gi, 'above it'],
+  [/\btidak asli\b/gi, 'non-original'],
+  [/\bberdhammah asli\b/gi, 'carries original Dhommah'],
+  [/\blafaz Allah\b/gi, 'word Allah'],
+  [/\bhuruf pembuka\b/gi, 'opening letters'],
+  [/\bpembuka surat\b/gi, 'surah opening'],
+  [/\bsuku kata\b/gi, 'syllable'],
+  [/\briwayat Hafsh\b/gi, 'Hafs narration'],
+  [/\bsesuai riwayat\b/gi, 'according to narration'],
+  [/\blebih utama\b/gi, 'preferable'],
+  [/\bdiam sejenak\b/gi, 'pause briefly'],
+  [/\bdua kali\b/gi, 'twice'],
+  [/\btiga kali\b/gi, 'three times'],
+  [/\bisyarat bibir\b/gi, 'lip gesture'],
+  [/\bbibir dimonyongkan\b/gi, 'lips rounded forward'],
+  [/\bbibir datar\b/gi, 'lips neutral'],
+  [/\bdalam shalat\b/gi, 'in prayer'],
+  [/\bwaqaf lazim\b/gi, 'Waqaf Lazim'],
+  [/\bwaqaf jaiz\b/gi, 'Waqaf Jaiz'],
+  [/\bwaqaf mu'anaqah\b/gi, "Waqaf Mu'anaqah"],
+  [/\bmad wajib\b/gi, 'Mad Wajib'],
 ];
 
 const WORD_REPLACEMENTS_EN: Record<string, string> = {
@@ -609,6 +648,106 @@ const WORD_REPLACEMENTS_EN: Record<string, string> = {
   wajib: 'required',
   waspada: 'watch out for',
   yang: 'that',
+  akurat: 'accurately',
+  asalnya: 'originally',
+  atasnya: 'above it',
+  beberapa: 'several',
+  bedakan: 'distinguish',
+  belakangnya: 'after it',
+  berdekatan: 'adjacent',
+  berdhammah: 'with Dhommah',
+  berfathah: 'with Fathah',
+  berhuruf: 'carrying letter',
+  berkasrah: 'with Kasrah',
+  bertahap: 'stepwise',
+  bertanda: 'marked with',
+  bila: 'when',
+  bulat: 'round',
+  bulatan: 'circle',
+  datar: 'neutral',
+  diam: 'pause',
+  dieja: 'spelled out',
+  dikuasai: 'mastered',
+  dilafalkan: 'pronounced',
+  dilakukan: 'performed',
+  dimonyongkan: 'rounded forward',
+  dimulai: 'started',
+  dipraktikkan: 'practiced',
+  durasi: 'duration',
+  habis: 'runs out',
+  hurufnya: 'its letters',
+  identik: 'identically',
+  irama: 'rhythm',
+  isyarat: 'gesture',
+  kaidah: 'rules',
+  kali: 'times',
+  kembali: 'return to',
+  kenali: 'identify',
+  kesamaan: 'uniformity',
+  keseimbangan: 'balance',
+  kestabilan: 'stability',
+  ketika: 'when',
+  khusus: 'special',
+  kriteria: 'criteria',
+  lafaz: 'word',
+  lain: 'other',
+  lanjut: 'continue',
+  lanjutkan: 'continue',
+  lonjong: 'oval',
+  lulus: 'pass',
+  madnya: 'its Mad length',
+  maka: 'then',
+  makhrajnya: 'its articulation',
+  makna: 'meaning',
+  matikan: 'silence',
+  melanjutkan: 'continuing',
+  memahami: 'understanding',
+  memulai: 'starting',
+  menarik: 'taking',
+  menentukan: 'determine',
+  mengambil: 'taking',
+  menggunakan: 'using',
+  merangkai: 'linking',
+  mulai: 'start',
+  nama: 'names of',
+  napas: 'breath',
+  pastikan: 'ensure',
+  peleburan: 'merging',
+  pelunakan: 'softening',
+  pemahaman: 'understanding',
+  pemindahan: 'transferring',
+  pemisahan: 'separation',
+  penggunaan: 'usage',
+  penguasaan: 'mastery',
+  penyambungan: 'connecting',
+  pertahankan: 'maintain',
+  pilih: 'choose',
+  pindah: 'moves',
+  prioritas: 'priority',
+  putus: 'crisp',
+  riwayat: 'narration',
+  rusak: 'distorted',
+  salah: 'mistaken',
+  sangat: 'very',
+  sehingga: 'so',
+  seimbang: 'balanced',
+  sejenak: 'briefly',
+  seluruhnya: 'all',
+  seragam: 'uniformly',
+  sering: 'often',
+  serta: 'and',
+  setiap: 'each',
+  shalat: 'prayer',
+  siap: 'ready',
+  suku: 'syllable',
+  tadarus: 'recitation',
+  tekankan: 'emphasize',
+  tempat: 'spot',
+  terdengar: 'sound',
+  teruskan: 'continue',
+  ucapkan: 'pronounce',
+  ulang: 'repeat',
+  untuk: 'to',
 };
 
 function protectSegments(input: string): { masked: string; restore: (s: string) => string } {
@@ -633,7 +772,7 @@ function protectSegments(input: string): { masked: string; restore: (s: string) 
 }
 
 function replaceWords(text: string, dict: Record<string, string>): string {
-  return text.replace(/[a-zA-Z'\u0100-\u024F-]+/g, (token) => {
+  return text.replace(/[a-zA-Z\u0100-\u024F][a-zA-Z'\u0100-\u024F-]*/g, (token) => {
     const lower = token.toLowerCase();
     if (Object.prototype.hasOwnProperty.call(dict, lower)) {
       const replacement = dict[lower];
@@ -699,10 +838,19 @@ export function translateIqroTip(tip: string, langCode: string): string {
 
   const baseEntry = TIP_LOCALES[langCode];
   const extraEntry = TIP_LOCALES_EXTRA[langCode];
-  if (!baseEntry && !extraEntry) return english;
+  const iqro6Entry = TIP_LOCALES_IQRO6[langCode];
+  if (!baseEntry && !extraEntry && !iqro6Entry) return english;
 
-  const combinedPhrases = [...(baseEntry?.phrases ?? []), ...(extraEntry?.phrases ?? [])];
-  const combinedWords = { ...(baseEntry?.words ?? {}), ...(extraEntry?.words ?? {}) };
+  const combinedPhrases = [
+    ...(baseEntry?.phrases ?? []),
+    ...(extraEntry?.phrases ?? []),
+    ...(iqro6Entry?.phrases ?? []),
+  ];
+  const combinedWords = {
+    ...(baseEntry?.words ?? {}),
+    ...(extraEntry?.words ?? {}),
+    ...(iqro6Entry?.words ?? {}),
+  };
 
   const { masked, restore } = protectSegments(english);
   let output = masked;

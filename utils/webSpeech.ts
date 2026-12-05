@@ -370,6 +370,15 @@ export function pickBestVoice(
   return null;
 }
 
+function cleanArabicForSpeech(text: string): string {
+  return text
+    .replace(/\(\s*[\u0660-\u06690-9]+\s*\)/g, ' ')
+    .replace(/[\u061E\u06D6-\u06DC\u06DF-\u06E4\u06E7-\u06ED]/g, '')
+    .replace(/[—|←⬅️]/g, '، ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function splitTextForSpeech(text: string, maxLen: number = 175): string[] {
   const cleaned = text.replace(/\s+/g, ' ').trim();
   if (!cleaned) return [];
@@ -456,7 +465,13 @@ export async function speakWithWebSpeech(options: SpeakWebSpeechOptions): Promis
     return 'unsupported';
   }
 
-  const chunks = splitTextForSpeech(text);
+  const effectiveText = isArabic ? cleanArabicForSpeech(text) : text;
+  if (isArabic && !/[\u0600-\u06FF]/.test(effectiveText)) {
+    onEnd?.();
+    return 'completed';
+  }
+
+  const chunks = splitTextForSpeech(effectiveText);
   if (chunks.length === 0) {
     onEnd?.();
     return 'completed';
