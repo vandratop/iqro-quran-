@@ -188,7 +188,7 @@ const Bookmarks: React.FC = () => {
                                     {ayah.surahName} ({ayah.surahNumber}:{ayah.numberInSurah})
                                 </a>
                             </div>
-                            <p className="text-right font-arabic text-2xl text-slate-900 dark:text-white leading-relaxed mb-6">{ayah.text}</p>
+                            <p dir="rtl" lang="ar" className="text-right font-arabic text-2xl sm:text-3xl text-slate-900 dark:text-white leading-[2.45] mb-6 break-words">{ayah.text}</p>
                             <div className="space-y-3 mb-10">
                                 {showLatin && <p className="text-emerald-600 dark:text-emerald-400 text-sm italic">{ayah.textLatin}</p>}
                                 {showTranslation && <p className="text-slate-600 dark:text-slate-400 font-medium leading-relaxed">"{formatHonorifics(ayah.translation)}"</p>}

@@ -28,6 +28,7 @@ import {
   stopWebSpeech,
 } from '../utils/webSpeech';
 import { safePlayMedia } from '../utils/mediaPlayback';
+import { recordLastJuz } from '../utils/lastLearning';
 
 const JuzDetail: React.FC = () => {
   const { number } = useParams<{ number: string }>();
@@ -77,6 +78,10 @@ const JuzDetail: React.FC = () => {
       const res = await fetchJuz(parseInt(number), translationLang); 
       setData(res);
       markReadingActivity();
+      const juzNumParsed = parseInt(number, 10);
+      if (!Number.isNaN(juzNumParsed)) {
+        recordLastJuz(juzNumParsed, 1);
+      }
       if (availableTranslations.length === 0) {
         const editions = await fetchTranslationEditions();
         setAvailableTranslations(editions);
@@ -158,6 +163,11 @@ const JuzDetail: React.FC = () => {
       setPlayingAyah(null);
       setAyahProgress(0);
       return;
+    }
+
+    const matchedAyah = data?.[0]?.ayahs?.find((a: Ayah) => a.number === ayahNum);
+    if (number) {
+      recordLastJuz(parseInt(number, 10), matchedAyah?.numberInSurah || 1);
     }
 
     const audioUrl = `https://cdn.islamic.network/quran/audio/128/ar.alafasy/${ayahNum}.mp3`;
@@ -370,12 +380,12 @@ const JuzDetail: React.FC = () => {
                 {showSurahHeader && (
                     <div className="text-center py-6 my-8 border-y-2 border-dashed border-emerald-200 dark:border-emerald-800/50 bg-emerald-50/50 dark:bg-emerald-900/10 rounded-2xl">
                         <h3 className="text-xl font-bold text-emerald-dark dark:text-emerald-light">{ayah.surah.englishName}</h3>
-                        <p className="font-arabic text-3xl text-emerald-dark dark:text-emerald-light">{ayah.surah.name}</p>
+                        <p dir="rtl" lang="ar" className="font-arabic text-3xl sm:text-4xl text-emerald-dark dark:text-emerald-light leading-[2.1]">{ayah.surah.name}</p>
                     </div>
                 )}
                 {ayah.numberInSurah === 1 && ayah.surah.number !== 1 && ayah.surah.number !== 9 && (
                     <div className="text-center pb-8 mb-8 border-b border-emerald-100 dark:border-emerald-900/30">
-                        <p className="font-arabic text-2xl text-slate-900 dark:text-white">بِسْمِ ٱللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ</p>
+                        <p dir="rtl" lang="ar" className="font-arabic text-2xl sm:text-3xl text-slate-900 dark:text-white leading-[2.45]">بِسْمِ ٱللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ</p>
                     </div>
                  )}
 

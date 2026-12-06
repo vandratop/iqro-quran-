@@ -16,6 +16,8 @@ import {
     needsDynamicMeaningTranslation,
     translateQuranMeaning,
 } from '../utils/quranTranslations';
+import { addSetoranHistoryEntry } from '../utils/setoranHistory';
+import SystemStatusStrip from '../components/ui/SystemStatusStrip';
 
 interface AyahForQuiz {
     number: number;
@@ -270,12 +272,24 @@ const SetoranBerhadiah: React.FC = () => {
                     });
                     setAnalysisResult(analysis);
                     setFeedback(analysis.feedback);
+                    const ayahObj = ayahsForQuiz[selectedAyahIndex];
+                    const computedScore = typeof analysis.score === 'number' ? analysis.score : 0;
+                    const computedBadge: 'gold' | 'silver' | 'bronze' | null =
+                        computedScore >= 90 ? 'gold' : computedScore >= 70 ? 'silver' : computedScore >= 50 ? 'bronze' : null;
                     if (analysis.score !== undefined) {
                         setScore(analysis.score);
-                        if (analysis.score >= 90) setBadge('gold');
-                        else if (analysis.score >= 70) setBadge('silver');
-                        else if (analysis.score >= 50) setBadge('bronze');
-                        else setBadge(null);
+                        setBadge(computedBadge);
+                    }
+                    if (ayahObj) {
+                        addSetoranHistoryEntry({
+                            title: `${ayahObj.surahName} · ${t('ayah' as TranslationKeys)} ${ayahObj.numberInSurah}`,
+                            surahNumber: ayahObj.surahNumber,
+                            ayahNumber: ayahObj.numberInSurah,
+                            score: computedScore,
+                            badge: computedBadge,
+                            mode: analysis.isFallback ? 'local' : 'ai',
+                            feedbackPreview: (analysis.feedback || '').slice(0, 140),
+                        });
                     }
                     startHapticFeedback([50, 50, 50]);
                 } catch (error) {
@@ -422,7 +436,11 @@ const SetoranBerhadiah: React.FC = () => {
                                 ))}
                             </select>
                         </div>
-                        <div className="text-center bg-gray-50 dark:bg-dark-blue p-6 rounded-lg font-arabic text-3xl md:text-4xl leading-relaxed">
+                        <div
+                            dir="rtl"
+                            lang="ar"
+                            className="text-center bg-gray-50 dark:bg-dark-blue p-5 sm:p-7 rounded-xl font-arabic text-2xl sm:text-3xl md:text-4xl leading-[2.45] sm:leading-[2.6] text-slate-900 dark:text-white break-words"
+                        >
                             {currentAyah.text}
                         </div>
                         <p className="text-center text-sm text-gray-600 dark:text-gray-400 italic">
@@ -450,6 +468,8 @@ const SetoranBerhadiah: React.FC = () => {
                     </div>
                 )}
             </div>
+
+            <SystemStatusStrip compact />
 
             <div className="bg-white dark:bg-dark-blue-card p-6 rounded-3xl shadow-xl border border-slate-100 dark:border-slate-700 text-center">
                 <div className={`w-32 h-32 mx-auto rounded-full flex items-center justify-center mb-8 transition-all duration-500 ${isRecording ? 'bg-red-500 animate-pulse shadow-lg shadow-red-500/50' : 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600'}`}>

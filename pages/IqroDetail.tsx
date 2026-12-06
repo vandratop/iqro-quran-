@@ -1,21 +1,21 @@
-
 import React from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import IqroModule from '../components/IqroModule';
 import { iqroData } from '../data/iqroData';
 import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
-import { ArrowLeft, Award, Hourglass, BookOpen } from 'lucide-react'; // Import Hourglass
-import { useIqroProgress } from '../hooks/useIqroProgress'; // Import useIqroProgress
-import { IqroLevelData } from '../types'; // Import IqroLevelData
+import { ArrowLeft, Award, Hourglass } from 'lucide-react';
+import { useIqroProgress } from '../hooks/useIqroProgress';
+import { useIqroScores } from '../hooks/useIqroScores';
+import { IqroLevelData } from '../types';
 
 const IqroDetail: React.FC = () => {
     const { levelNumber } = useParams<{ levelNumber: string }>();
     const navigate = useNavigate();
     const { t } = useTranslation();
-    const { calculateLevelCompletion } = useIqroProgress(); // Use the hook
+    const { calculateLevelCompletion } = useIqroProgress();
+    const { getLevelSummary } = useIqroScores();
 
     const levelId = parseInt(levelNumber || '1');
-    // FIX: Explicitly cast to IqroLevelData to match component prop type
     const levelData: IqroLevelData | undefined = iqroData.find(l => l.level === levelId) as IqroLevelData;
 
     if (!levelData) {
@@ -31,8 +31,12 @@ const IqroDetail: React.FC = () => {
 
     const levelCompletion = calculateLevelCompletion(levelData.level, levelData.sections);
     const isLevelCompleted = levelCompletion.percentage === 100;
+    const scoreSummary = getLevelSummary(levelData.level, levelData.sections.length);
+    const certScore =
+        scoreSummary.totalScoring > 0
+            ? scoreSummary.totalScoring
+            : Math.round(levelCompletion.percentage);
 
-    // NEW: Handle "Coming Soon" levels
     if (levelData.sections.length === 0) {
       return (
         <div className="w-full min-w-0 max-w-5xl mx-auto flex flex-col items-center justify-center min-h-[60vh] p-5 sm:p-8 text-center bg-white dark:bg-dark-blue-card rounded-2xl shadow-md border border-gray-200 dark:border-gray-700">
@@ -54,7 +58,6 @@ const IqroDetail: React.FC = () => {
       );
     }
 
-
     return (
         <div className="w-full min-w-0 max-w-5xl mx-auto space-y-4">
             <button onClick={() => navigate('/iqro')} className="flex items-center gap-2 mb-3 sm:mb-4 font-semibold text-emerald-dark dark:text-emerald-light hover:underline min-h-[44px]">
@@ -62,13 +65,24 @@ const IqroDetail: React.FC = () => {
             </button>
             <IqroModule t={t} levelData={levelData} />
 
-            {isLevelCompleted && (
-                <div className="mt-8 text-center">
-                    <p className="text-base sm:text-lg font-bold text-emerald-dark dark:text-white mb-4">{t('levelCompletedMessage' as TranslationKeys)}</p>
+            {(isLevelCompleted || scoreSummary.totalScoring > 0) && (
+                <div className="mt-6 p-5 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 text-center space-y-3">
+                    {isLevelCompleted && (
+                        <p className="text-base sm:text-lg font-bold text-emerald-dark dark:text-white">
+                            {t('levelCompletedMessage' as TranslationKeys)}
+                        </p>
+                    )}
+                    <div className="flex flex-wrap items-center justify-center gap-3 text-xs sm:text-sm font-bold text-slate-700 dark:text-slate-200 tabular-nums">
+                        <span>{t('scoringTotalLabel' as TranslationKeys)}: {certScore}%</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{t('scoringPracticeCol' as TranslationKeys)}: {scoreSummary.avgPracticeScore}%</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{t('scoringExamCol' as TranslationKeys)}: {scoreSummary.avgExamScore}%</span>
+                    </div>
                     <button
-                        onClick={() => navigate(`/iqro/${levelData.level}/certificate`)}
-                        className="px-6 py-3 bg-gold-dark text-white rounded-xl font-bold flex items-center justify-center gap-3 mx-auto hover:bg-gold-light transition transform hover:scale-105 active:scale-95 min-h-[44px]"
-                        // FIX: Added TranslationKeys type to 'viewCertificate'
+                        type="button"
+                        onClick={() => navigate(`/iqro/${levelData.level}/certificate/${certScore}`)}
+                        className="px-6 py-3 bg-gold-dark text-white rounded-xl font-bold inline-flex items-center justify-center gap-2.5 mx-auto hover:bg-gold-light transition min-h-[44px]"
                         aria-label={t('viewCertificate' as TranslationKeys)}
                     >
                         <Award size={20} /> {t('viewCertificate' as TranslationKeys)}

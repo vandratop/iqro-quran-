@@ -9,6 +9,8 @@ import AudioTranscribePanel from '../components/AudioTranscribePanel';
 import AudioWaveform from '../components/AudioWaveform';
 import { triggerHaptic } from '../utils/haptics';
 import { safePlayMedia } from '../utils/mediaPlayback';
+import { addSetoranHistoryEntry } from '../utils/setoranHistory';
+import SystemStatusStrip from '../components/ui/SystemStatusStrip';
 
 const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for consistency with pages
   const { t } = useTranslation();
@@ -383,8 +385,20 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
           if (analysis.error) {
             setVocalStudioApiHealthy(false);
             setFeedback(`${t('failedToAnalyzeRecording' as TranslationKeys)}: ${analysis.error}`);
-          } else if (analysis.isFallback) {
-            setVocalStudioApiHealthy(false);
+          } else {
+            if (analysis.isFallback) {
+              setVocalStudioApiHealthy(false);
+            }
+            const computedScore = typeof analysis.score === 'number' ? analysis.score : 75;
+            const computedBadge: 'gold' | 'silver' | 'bronze' | null =
+              computedScore >= 90 ? 'gold' : computedScore >= 70 ? 'silver' : computedScore >= 50 ? 'bronze' : null;
+            addSetoranHistoryEntry({
+              title: t('recordingStudio' as TranslationKeys),
+              score: computedScore,
+              badge: computedBadge,
+              mode: analysis.isFallback ? 'local' : 'ai',
+              feedbackPreview: (analysis.feedback || '').slice(0, 140),
+            });
           }
 
           startHapticFeedback([50, 50, 50]);
@@ -536,6 +550,8 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
           </button>
         </div>
       </div>
+
+      <SystemStatusStrip compact />
 
       {studioMode === 'transcribe' ? (
         <AudioTranscribePanel />

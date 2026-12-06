@@ -6,7 +6,9 @@ import LiveTvMurotal from '../components/LiveTvMurotal';
 import { fetchAllSurahs, fetchSurah } from '../services/quranService';
 import { LoadingSpinner, ErrorMessage } from '../components/ui/Feedback'; // Import ErrorMessage
 import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
-import { Play, Pause, Loader2, HeartHandshake, Coins, ArrowRight, Volume2 } from 'lucide-react';
+import { Play, Pause, Loader2, HeartHandshake, Coins, ArrowRight, Volume2, BookOpen, Mic, Award } from 'lucide-react';
+import { useLastLearning } from '../hooks/useLastLearning';
+import SystemStatusStrip from '../components/ui/SystemStatusStrip';
 import { triggerHaptic } from '../utils/haptics';
 import { safePlayMedia } from '../utils/mediaPlayback';
 import MediaCarousel from '../components/ui/MediaCarousel';
@@ -62,13 +64,116 @@ const Dashboard: React.FC = () => {
     getStats();
   }, [t]);
 
+  const lastLearning = useLastLearning();
+
+  const heroTarget = (() => {
+    if (lastLearning.type === 'surah') {
+      return {
+        to: `/surah/${lastLearning.surahNumber}`,
+        contextTitle: `${lastLearning.surahName} · ${t('ayah' as TranslationKeys)} ${lastLearning.ayahNumber}`,
+        contextLabel: t('lastLearningSurahLabel' as TranslationKeys),
+        arabicSub: lastLearning.arabicName,
+      };
+    }
+    if (lastLearning.type === 'juz') {
+      return {
+        to: `/juz/${lastLearning.juzNumber}`,
+        contextTitle: `${t('juz' as TranslationKeys)} ${lastLearning.juzNumber} · ${t('ayah' as TranslationKeys)} ${lastLearning.ayahNumber}`,
+        contextLabel: t('lastLearningJuzLabel' as TranslationKeys),
+        arabicSub: undefined,
+      };
+    }
+    return {
+      to: `/iqro/${lastLearning.level}`,
+      contextTitle: `Iqro ${lastLearning.level} · ${t('pageShortLabel' as TranslationKeys)} ${lastLearning.pageIndex + 1}`,
+      contextLabel: t('lastLearningIqroLabel' as TranslationKeys),
+      arabicSub: undefined,
+    };
+  })();
+
   return (
     <div className="space-y-6 sm:space-y-8 w-full min-w-0 max-w-6xl mx-auto">
       <div className="text-center px-2">
-        <p className="font-arabic text-2xl sm:text-3xl md:text-4xl text-emerald-dark dark:text-emerald-light leading-relaxed break-words">
+        <p
+          dir="rtl"
+          lang="ar"
+          className="font-arabic text-2xl sm:text-3xl md:text-4xl text-emerald-dark dark:text-emerald-light leading-[2.45] break-words"
+        >
           {BISMILLAH_ARABIC}
         </p>
       </div>
+
+      {/* 1. Primary Hero Action: Lanjutkan Belajar Terakhir + Akses Cepat Setoran & Analisis Suara */}
+      <section
+        aria-label={t('continueLastLearningBtn' as TranslationKeys)}
+        className="rounded-2xl bg-gradient-to-br from-emerald-dark via-[#045252] to-slate-900 text-white p-5 sm:p-7 shadow-xl border border-emerald-400/25 overflow-hidden min-w-0"
+      >
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+          <div className="space-y-2 min-w-0 flex-1">
+            <p className="text-xs font-bold uppercase tracking-wider text-amber-300">
+              {t('continueLastLearningBadge' as TranslationKeys)} · {heroTarget.contextLabel}
+            </p>
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <h2 className="text-xl sm:text-2xl md:text-3xl font-black tracking-tight text-white leading-tight">
+                {heroTarget.contextTitle}
+              </h2>
+              {heroTarget.arabicSub && (
+                <span
+                  dir="rtl"
+                  lang="ar"
+                  className="font-arabic text-xl sm:text-2xl text-emerald-light leading-[2]"
+                >
+                  {heroTarget.arabicSub}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="shrink-0 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+            <Link
+              to={heroTarget.to}
+              onClick={() => triggerHaptic('tap')}
+              className="inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm sm:text-base shadow-lg transition min-h-[48px]"
+            >
+              <BookOpen className="w-5 h-5 shrink-0" />
+              <span>{t('continueLastLearningBtn' as TranslationKeys)}</span>
+              <ArrowRight className="w-5 h-5 shrink-0" />
+            </Link>
+          </div>
+        </div>
+
+        <div className="mt-5 pt-4 border-t border-white/15 grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <Link
+            to="/setoran-berhadiah"
+            onClick={() => triggerHaptic('tap')}
+            className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 transition min-h-[48px]"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <Award className="w-5 h-5 text-amber-300 shrink-0" />
+              <span className="font-bold text-sm text-white truncate">
+                {t('quickAccessSetoran' as TranslationKeys)}
+              </span>
+            </div>
+            <ArrowRight className="w-4 h-4 text-emerald-light shrink-0" />
+          </Link>
+          <Link
+            to="/rekam"
+            onClick={() => triggerHaptic('tap')}
+            className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 transition min-h-[48px]"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <Mic className="w-5 h-5 text-emerald-light shrink-0" />
+              <span className="font-bold text-sm text-white truncate">
+                {t('quickAccessRecord' as TranslationKeys)}
+              </span>
+            </div>
+            <ArrowRight className="w-4 h-4 text-emerald-light shrink-0" />
+          </Link>
+        </div>
+      </section>
+
+      {/* 2. Audio, Microphone & AI Quota Status Indicators */}
+      <SystemStatusStrip />
 
       <AyahOfTheDay />
 
@@ -322,7 +427,11 @@ const AyahOfTheDay: React.FC = () => {
                 </div>
             ) : dailyAyah ? (
                 <>
-                    <p className="font-arabic text-xl sm:text-2xl text-right my-3 sm:my-4 leading-[2.1] break-words">
+                    <p
+                      dir="rtl"
+                      lang="ar"
+                      className="font-arabic text-2xl sm:text-3xl text-right my-3 sm:my-4 leading-[2.45] break-words"
+                    >
                         {dailyAyah.ayah.text}
                     </p>
                     <p className="text-xs sm:text-sm leading-relaxed break-words">

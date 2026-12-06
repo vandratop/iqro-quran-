@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { iqroData } from '../data/iqroData';
 import { useIqroProgress } from '../hooks/useIqroProgress';
 import Introduction from '../components/iqro/Introduction';
+import HowToGuide from '../components/iqro/HowToGuide';
 import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
 import { Trash2, AlertTriangle, X } from 'lucide-react';
 
@@ -34,6 +35,8 @@ const Iqro: React.FC = () => {
             </div>
 
             <Introduction />
+
+            <HowToGuide />
 
             <div className="space-y-3">
                 {iqroData.map(level => {

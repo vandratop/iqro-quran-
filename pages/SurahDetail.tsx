@@ -26,6 +26,7 @@ import {
   stopWebSpeech,
 } from '../utils/webSpeech';
 import { safePlayMedia } from '../utils/mediaPlayback';
+import { recordLastSurah } from '../utils/lastLearning';
 
 const SurahDetail: React.FC = () => {
   const { number } = useParams<{ number: string }>();
@@ -78,6 +79,9 @@ const SurahDetail: React.FC = () => {
       const ayahCount = res?.[0]?.ayahs?.length || 10;
       const estimatedPages = Math.max(1, Math.round(ayahCount / 15));
       markSurahAsRead(surahNum, estimatedPages);
+      if (res?.[0]?.englishName) {
+        recordLastSurah(surahNum, res[0].englishName, 1, res[0].name);
+      }
       if (availableTranslations.length === 0) {
         const editions = await fetchTranslationEditions();
         setAvailableTranslations(editions);
@@ -159,6 +163,16 @@ const SurahDetail: React.FC = () => {
       setPlayingAyah(null);
       setAyahProgress(0);
       return;
+    }
+
+    const matchedAyah = data?.[0]?.ayahs?.find((a: any) => a.number === ayahNum);
+    if (data?.[0]?.englishName) {
+      recordLastSurah(
+        data[0].number || parseInt(number || '1', 10),
+        data[0].englishName,
+        matchedAyah?.numberInSurah || 1,
+        data[0].name
+      );
     }
 
     const audioUrl = `https://cdn.islamic.network/quran/audio/128/ar.alafasy/${ayahNum}.mp3`;
@@ -326,7 +340,7 @@ const SurahDetail: React.FC = () => {
           )}
         </div>
         
-        <h1 className="font-arabic text-4xl text-emerald-dark dark:text-emerald-light mb-1">{arabicEd.name}</h1>
+        <h1 dir="rtl" lang="ar" className="font-arabic text-4xl sm:text-5xl text-emerald-dark dark:text-emerald-light leading-[2] mb-1">{arabicEd.name}</h1>
         <h2 className="text-xl font-bold text-slate-900 dark:text-white uppercase tracking-tight">{arabicEd.englishName}</h2>
         <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest mt-1">
           {arabicEd.revelationType} • {arabicEd.numberOfAyahs} {t('ayahSuffix' as TranslationKeys)}
@@ -379,8 +393,8 @@ const SurahDetail: React.FC = () => {
       </div>
 
       {arabicEd.number !== 1 && arabicEd.number !== 9 && (
-        <div className="text-center py-10 mb-12 border-y border-emerald-100 dark:border-emerald-900/30">
-          <p className="font-arabic text-3xl text-slate-900 dark:text-white">بِسْمِ ٱللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ</p>
+        <div className="text-center py-8 sm:py-10 mb-12 border-y border-emerald-100 dark:border-emerald-900/30">
+          <p dir="rtl" lang="ar" className="font-arabic text-3xl sm:text-4xl text-slate-900 dark:text-white leading-[2.45]">بِسْمِ ٱللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ</p>
         </div>
       )}
 
