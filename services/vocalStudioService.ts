@@ -1,102 +1,93 @@
+import { evaluateRecitationLocally } from '../utils/localSpeechAnalyzer';
+
+export type RecitationFallbackReason = 'quota' | 'network' | 'offline' | 'server';
+
 export interface RecitationAnalysisRequest {
-    audioBase64: string; // Base64 encoded audio from user
-    mimeType: string;    // e.g., 'audio/webm', 'audio/wav', 'audio/pcm;rate=16000'
-    textToAnalyze?: string; // Optional: The target text (e.g., Quranic verse) for AI to compare
-    languageHint?: string; // e.g., 'Arabic', 'Indonesian'
+    audioBase64: string; // Base64 encoded audio kept strictly in memory (never saved on server)
+    mimeType: string;    // e.g., 'audio/webm', 'audio/wav'
+    textToAnalyze?: string; // Target Arabic text
+    languageHint?: string;  // e.g., 'Arabic'
+    responseLanguage?: string; // e.g., 'English', 'Indonesian', 'Arabic'
+    recognizedTranscript?: string; // Optional browser SpeechRecognition transcript
 }
 
 export interface RecitationAnalysisResponse {
-    feedback: string;       // AI's textual feedback
-    score?: number;         // Optional: A numerical score (e.g., 0-100)
-    modelAudio?: string;    // Optional: Base64 encoded audio from AI (e.g., correct pronunciation)
-    error?: string;         // Error message if analysis failed
-    isFallback?: boolean;   // True when evaluated locally without cloud Gemini API
+    feedback: string;
+    feedbackKey?:
+        | 'vocalLocalFeedbackSilent'
+        | 'vocalLocalFeedbackWithTranscript'
+        | 'vocalLocalFeedbackGood';
+    feedbackParams?: Record<string, string | number>;
+    score?: number;
+    durationSec?: number;
+    transcriptMatchPct?: number | null;
+    recognizedTranscript?: string;
+    modelAudio?: string;
+    error?: string;
+    isFallback?: boolean;
+    fallbackReason?: RecitationFallbackReason | null;
 }
 
 let recitationApiUnavailable = false;
+let lastFallbackReason: RecitationFallbackReason | null = null;
+export const VOCAL_STUDIO_STATUS_EVENT = 'iqro-vocal-studio-status-updated';
 
-async function analyzeLocalAudioMetrics(audioBase64: string): Promise<{
-    durationSec: number;
-    rmsLevel: number;
-    activeRatio: number;
-} | null> {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx || !audioBase64) return null;
+export function isRecitationFallbackActive(): boolean {
+    return recitationApiUnavailable;
+}
 
-    let ctx: AudioContext | null = null;
-    try {
-        const binaryString = atob(audioBase64);
-        const bytes = new Uint8Array(binaryString.length);
-        for (let i = 0; i < binaryString.length; i++) {
-            bytes[i] = binaryString.charCodeAt(i);
-        }
-        ctx = new AudioCtx();
-        const audioBuffer = await ctx.decodeAudioData(bytes.buffer.slice(0));
-        const channel = audioBuffer.getChannelData(0);
-        if (!channel || channel.length === 0 || !Number.isFinite(audioBuffer.duration)) {
-            return null;
-        }
-        let sumSq = 0;
-        let activeSamples = 0;
-        const step = Math.max(1, Math.floor(channel.length / 8000));
-        let count = 0;
-        for (let i = 0; i < channel.length; i += step) {
-            const sample = channel[i];
-            sumSq += sample * sample;
-            if (Math.abs(sample) > 0.015) activeSamples++;
-            count++;
-        }
-        const rmsLevel = count > 0 ? Math.sqrt(sumSq / count) : 0;
-        const activeRatio = count > 0 ? activeSamples / count : 0;
-        return {
-            durationSec: audioBuffer.duration,
-            rmsLevel,
-            activeRatio,
-        };
-    } catch {
-        return null;
-    } finally {
-        if (ctx) {
-            ctx.close().catch(() => {});
-        }
+export function getLastRecitationFallbackReason(): RecitationFallbackReason | null {
+    return lastFallbackReason;
+}
+
+function markRecitationApiUnavailable(reason: RecitationFallbackReason) {
+    lastFallbackReason = reason;
+    if (!recitationApiUnavailable) {
+        recitationApiUnavailable = true;
+    }
+    if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event(VOCAL_STUDIO_STATUS_EVENT));
     }
 }
 
-async function buildLocalRecitationFallback(request: RecitationAnalysisRequest): Promise<RecitationAnalysisResponse> {
-    const metrics = await analyzeLocalAudioMetrics(request.audioBase64);
-    const targetSnippet = request.textToAnalyze
-        ? ` (${request.textToAnalyze.length > 42 ? `${request.textToAnalyze.slice(0, 42)}...` : request.textToAnalyze})`
-        : '';
-
-    if (!metrics || metrics.durationSec < 0.35 || metrics.rmsLevel < 0.004) {
-        return {
-            feedback: `Mode Latihan Lokal: Suara bacaan belum terdengar cukup jelas${targetSnippet}. Pastikan mikrofon aktif dan bacalah lebih dekat dengan tempo tartil, lalu rekam ulang.`,
-            score: 25,
-            isFallback: true,
-        };
-    }
-
-    const durationScore = Math.min(30, Math.round(metrics.durationSec * 8));
-    const clarityScore = Math.min(35, Math.round(metrics.rmsLevel * 420));
-    const fluencyScore = Math.min(23, Math.round(metrics.activeRatio * 35));
-    const computedScore = Math.max(58, Math.min(88, 20 + durationScore + clarityScore + fluencyScore));
+async function buildLocalRecitationFallback(
+    request: RecitationAnalysisRequest,
+    reason: RecitationFallbackReason
+): Promise<RecitationAnalysisResponse> {
+    const localEval = await evaluateRecitationLocally({
+        audioBase64: request.audioBase64,
+        textToAnalyze: request.textToAnalyze,
+        recognizedTranscript: request.recognizedTranscript,
+    });
 
     return {
-        feedback: `Mode Latihan Lokal (${metrics.durationSec.toFixed(1)} dtk): Kejernihan suara dan kestabilan tempo bacaan Anda terdengar baik${targetSnippet}. Putar ulang rekaman untuk memastikan makhraj huruf serta panjang harakat (mad) sudah tepat.`,
-        score: computedScore,
+        feedback: localEval.englishFeedback,
+        feedbackKey: localEval.feedbackKey,
+        feedbackParams: localEval.feedbackParams,
+        score: localEval.score,
+        durationSec: localEval.durationSec,
+        transcriptMatchPct: localEval.transcriptMatchPct,
+        recognizedTranscript: localEval.recognizedTranscript,
         isFallback: true,
+        fallbackReason: reason,
     };
 }
 
 /**
- * Mengirim rekaman audio pengguna ke endpoint server untuk analisis bacaan Al-Quran dengan Gemini,
- * dan otomatis menggunakan evaluasi akustik lokal jika layanan Gemini sedang tidak tersedia.
+ * Evaluates user's recitation in-memory (audio is never stored on backend server).
+ * Automatically uses quota-free client Web Speech + Web Audio evaluation with clear
+ * status signaling when AI quota is exhausted or internet/server connection fails.
  */
 export const analyzeRecitation = async (
     request: RecitationAnalysisRequest
 ): Promise<RecitationAnalysisResponse> => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        markRecitationApiUnavailable('offline');
+        return buildLocalRecitationFallback(request, 'offline');
+    }
+
     if (recitationApiUnavailable) {
-        return buildLocalRecitationFallback(request);
+        return buildLocalRecitationFallback(request, lastFallbackReason || 'quota');
     }
 
     try {
@@ -105,55 +96,74 @@ export const analyzeRecitation = async (
             headers: {
                 'Content-Type': 'application/json',
             },
-            body: JSON.stringify(request),
+            body: JSON.stringify({
+                audioBase64: request.audioBase64,
+                mimeType: request.mimeType,
+                textToAnalyze: request.textToAnalyze,
+                languageHint: request.languageHint || 'Arabic',
+                responseLanguage: request.responseLanguage || 'English',
+            }),
         });
 
+        if (response.status === 429) {
+            markRecitationApiUnavailable('quota');
+            return buildLocalRecitationFallback(request, 'quota');
+        }
+
         if (response.status === 401 || response.status === 403) {
-            recitationApiUnavailable = true;
-            console.warn('Vocal Studio cloud analysis unavailable; using local acoustic evaluation.');
-            return buildLocalRecitationFallback(request);
+            markRecitationApiUnavailable('quota');
+            return buildLocalRecitationFallback(request, 'quota');
         }
 
         const rawText = await response.text();
         const trimmed = rawText.trim();
 
         if (!response.ok) {
-            let errorMessage = response.statusText || `HTTP ${response.status}`;
+            let reason: RecitationFallbackReason = 'server';
             if (trimmed && !trimmed.startsWith('<')) {
                 try {
                     const errorData = JSON.parse(trimmed);
-                    const rawErr = errorData?.error?.message || errorData?.error || errorData?.message;
-                    if (typeof rawErr === 'string' && rawErr.trim()) {
-                        errorMessage = rawErr.trim();
+                    if (
+                        errorData?.quotaExceeded ||
+                        /quota|rate limit|resource_exhausted|429/i.test(String(errorData?.error || ''))
+                    ) {
+                        reason = 'quota';
                     }
                 } catch {
-                    errorMessage = trimmed.slice(0, 120);
+                    // Ignore parse error
                 }
             }
-            console.warn(`Vocal Studio Service returned ${response.status}; using local fallback:`, errorMessage);
-            return buildLocalRecitationFallback(request);
+            if (reason === 'quota') {
+                markRecitationApiUnavailable('quota');
+            }
+            return buildLocalRecitationFallback(request, reason);
         }
 
         if (!trimmed || trimmed.startsWith('<')) {
-            return buildLocalRecitationFallback(request);
+            return buildLocalRecitationFallback(request, 'server');
         }
 
-        const data = JSON.parse(trimmed) as RecitationAnalysisResponse & { unavailable?: boolean };
+        const data = JSON.parse(trimmed) as RecitationAnalysisResponse & {
+            unavailable?: boolean;
+            quotaExceeded?: boolean;
+        };
         if (data.unavailable) {
-            recitationApiUnavailable = true;
-            console.warn('Vocal Studio cloud analysis unavailable; using local acoustic evaluation.');
-            return buildLocalRecitationFallback(request);
+            const reason: RecitationFallbackReason = data.quotaExceeded ? 'quota' : 'server';
+            markRecitationApiUnavailable(reason);
+            return buildLocalRecitationFallback(request, reason);
         }
 
-        return data;
-
-    } catch (error: any) {
-        console.warn("Vocal Studio Service unreachable; using local acoustic evaluation:", error?.message || error);
-        return buildLocalRecitationFallback(request);
+        return {
+            ...data,
+            isFallback: false,
+            fallbackReason: null,
+        };
+    } catch {
+        const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+        return buildLocalRecitationFallback(request, offline ? 'offline' : 'network');
     }
 };
 
-// Function for client-side audio processing
 export const processAudioForGemini = async (audioBlob: Blob): Promise<string> => {
     return new Promise((resolve, reject) => {
         const reader = new FileReader();
@@ -162,7 +172,7 @@ export const processAudioForGemini = async (audioBlob: Blob): Promise<string> =>
                 const base64 = reader.result.split(',')[1];
                 resolve(base64);
             } else {
-                reject(new Error("Failed to read audio blob as base64."));
+                reject(new Error('Failed to read audio blob as base64.'));
             }
         };
         reader.onerror = (error) => {
