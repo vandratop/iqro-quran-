@@ -1,15 +1,25 @@
-const CACHE_NAME = 'iqro-quran-v4';
+const CACHE_NAME = 'iqro-quran-v5';
 const MUROTAL_AUDIO_CACHE = 'iqro-murotal-audio-v1';
 const ASSETS_TO_CACHE = [
+  '/',
+  '/index.html',
   '/manifest.json',
   '/favicon.gif',
   '/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg',
 ];
 
+function fetchWithTimeout(request, timeoutMs) {
+  const controller = new AbortController();
+  const timerId = setTimeout(() => controller.abort(), timeoutMs);
+  return fetch(request, { signal: controller.signal }).finally(() => {
+    clearTimeout(timerId);
+  });
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(ASSETS_TO_CACHE).catch(() => undefined);
+      return Promise.allSettled(ASSETS_TO_CACHE.map((asset) => cache.add(asset)));
     })
   );
   self.skipWaiting();
@@ -81,6 +91,27 @@ async function buildRangeAudioResponse(cachedResponse, rangeHeader) {
   });
 }
 
+async function staleWhileRevalidate(request) {
+  const cache = await caches.open(CACHE_NAME);
+  const cached = await cache.match(request);
+
+  const networkPromise = fetch(request)
+    .then((networkResponse) => {
+      if (networkResponse && (networkResponse.ok || networkResponse.type === 'opaque')) {
+        cache.put(request, networkResponse.clone());
+      }
+      return networkResponse;
+    })
+    .catch(() => undefined);
+
+  if (cached) {
+    return cached;
+  }
+
+  const fresh = await networkPromise;
+  return fresh || Response.error();
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
@@ -120,26 +151,70 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Strategy for Quran & Reciter metadata APIs (Network-first with offline fallback)
+  // Google Fonts & Tailwind CDN: Stale-While-Revalidate for fast reloads on unstable networks
+  if (
+    url.hostname === 'fonts.googleapis.com' ||
+    url.hostname === 'fonts.gstatic.com' ||
+    url.hostname === 'cdn.tailwindcss.com'
+  ) {
+    event.respondWith(staleWhileRevalidate(request));
+    return;
+  }
+
+  // Strategy for Quran & Reciter metadata APIs: fast-timeout Network-First with cache fallback
   if (url.origin === 'https://api.alquran.cloud' || url.hostname.endsWith('mp3quran.net')) {
     event.respondWith(
-      caches.open(CACHE_NAME).then((cache) => {
-        return fetch(request)
-          .then((networkResponse) => {
-            if (networkResponse && networkResponse.ok) {
-              cache.put(request, networkResponse.clone());
-            }
-            return networkResponse;
-          })
-          .catch(() => cache.match(request));
+      caches.open(CACHE_NAME).then(async (cache) => {
+        try {
+          const networkResponse = await fetchWithTimeout(request, 3500);
+          if (networkResponse && networkResponse.ok) {
+            cache.put(request, networkResponse.clone());
+          }
+          return networkResponse;
+        } catch {
+          const cached = await cache.match(request);
+          return cached || Response.error();
+        }
       })
     );
     return;
   }
 
-  // Strategy for HTML/app shell & static assets: Network-First so app updates appear immediately
+  // HTML navigations: fast-timeout Network-First (2500ms) -> cached shell fallback for unstable connections
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      caches.open(CACHE_NAME).then(async (cache) => {
+        try {
+          const networkResponse = await fetchWithTimeout(request, 2500);
+          if (networkResponse && networkResponse.status === 200) {
+            cache.put('/index.html', networkResponse.clone());
+          }
+          return networkResponse;
+        } catch {
+          const cached =
+            (await cache.match(request)) ||
+            (await cache.match('/index.html')) ||
+            (await cache.match('/'));
+          return cached || Response.error();
+        }
+      })
+    );
+    return;
+  }
+
+  // Same-origin static assets (JS, CSS, images, icons, JSON): Stale-While-Revalidate for instant reload
+  if (
+    url.origin === self.location.origin &&
+    (url.pathname.startsWith('/assets/') ||
+      /\.(js|css|png|jpg|jpeg|gif|svg|webp|woff2?|json)$/i.test(url.pathname))
+  ) {
+    event.respondWith(staleWhileRevalidate(request));
+    return;
+  }
+
+  // Default fallback: Network-First with timeout
   event.respondWith(
-    fetch(request)
+    fetchWithTimeout(request, 3000)
       .then((networkResponse) => {
         if (networkResponse && networkResponse.status === 200 && url.origin === self.location.origin) {
           const responseToCache = networkResponse.clone();
@@ -151,11 +226,7 @@ self.addEventListener('fetch', (event) => {
       })
       .catch(async () => {
         const cached = await caches.match(request);
-        if (cached) return cached;
-        if (request.mode === 'navigate') {
-          return caches.match('/index.html');
-        }
-        return Response.error();
+        return cached || Response.error();
       })
   );
 });
