@@ -263,7 +263,7 @@ const DoaModule: React.FC = () => {
                 <ChevronDown className="text-gray-400 group-open:rotate-180 transition-transform ml-2 shrink-0" size={20} />
               </summary>
                 <div className="space-y-3 pt-4 border-t border-slate-100 dark:border-slate-700">
-                    <p className="text-right font-arabic text-2xl text-slate-900 dark:text-white leading-relaxed mb-6" dir="rtl">{doa.arabic}</p>
+                    <p className="text-right font-arabic text-2xl sm:text-3xl text-slate-900 dark:text-white leading-[2.45] mb-6 break-words" dir="rtl" lang="ar">{doa.arabic}</p>
                     <div className="space-y-3 mb-4">
                         {showLatin && <p className="text-emerald-600 dark:text-emerald-400 text-sm italic">{doa.latin}</p>}
                         {showTranslation && <p className="text-slate-600 dark:text-slate-400 font-medium leading-relaxed">"{formatHonorifics(doa.localizedTranslation)}"</p>}
