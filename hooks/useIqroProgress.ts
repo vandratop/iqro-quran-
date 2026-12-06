@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { triggerHaptic } from '../utils/haptics';
+import { clearAllIqroScores } from '../utils/iqroScores';
 
 const PROGRESS_KEY = 'iqro_progress';
 const COMPLETED_PAGES_KEY = 'iqro_completed_pages_v1';
@@ -161,6 +162,7 @@ export const useIqroProgress = () => {
             localStorage.removeItem(PROGRESS_KEY);
             localStorage.removeItem(COMPLETED_PAGES_KEY);
             localStorage.removeItem(LAST_PAGE_KEY);
+            clearAllIqroScores();
             if (typeof window !== 'undefined' && 'caches' in window) {
                 void window.caches.delete(OFFLINE_CACHE_NAME).catch(() => undefined);
             }
