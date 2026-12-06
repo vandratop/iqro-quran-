@@ -22,6 +22,8 @@ import {
   CheckCircle2,
   AlertCircle,
   User,
+  History,
+  Mic,
 } from 'lucide-react';
 import { iqroData } from '../../data/iqroData';
 import { useIqroProgress } from '../../hooks/useIqroProgress';
@@ -30,6 +32,11 @@ import { useTranslation, TranslationKeys } from '../../contexts/LanguageContext'
 import { fetchAllSurahs } from '../../services/quranService';
 import { exportElementToPdf } from '../../services/progressReportService';
 import { triggerHaptic } from '../../utils/haptics';
+import {
+  getSetoranHistory,
+  SetoranHistoryItem,
+  SETORAN_HISTORY_EVENT,
+} from '../../utils/setoranHistory';
 import LearningProgressPdfTemplate, { LearningProgressReportData } from './LearningProgressPdfTemplate';
 
 const STUDENT_NAME_KEY = 'user_name_for_certificate';
@@ -87,7 +94,20 @@ const LearningProgressWidget: React.FC = () => {
   const [surahNameMap, setSurahNameMap] = useState<Record<number, string>>(readCachedSurahNames);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [exportStatus, setExportStatus] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [setoranHistory, setSetoranHistory] = useState<SetoranHistoryItem[]>(getSetoranHistory);
   const pdfTemplateRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const syncHistory = () => setSetoranHistory(getSetoranHistory());
+    window.addEventListener(SETORAN_HISTORY_EVENT, syncHistory);
+    window.addEventListener('storage', syncHistory);
+    window.addEventListener('iqro-sync-updated', syncHistory);
+    return () => {
+      window.removeEventListener(SETORAN_HISTORY_EVENT, syncHistory);
+      window.removeEventListener('storage', syncHistory);
+      window.removeEventListener('iqro-sync-updated', syncHistory);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -489,6 +509,148 @@ const LearningProgressWidget: React.FC = () => {
               className="inline-flex items-center gap-1 font-bold text-emerald-dark dark:text-emerald-light hover:underline min-h-[36px]"
             >
               <span>{t('continueReading' as TranslationKeys)}</span>
+              <ArrowRight size={14} />
+            </Link>
+          </div>
+        </div>
+      </div>
+
+      {/* Per-Volume Iqro 1-6 Progress Bars + Recent Setoran History */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6 min-w-0">
+        {/* Iqro Jilid 1-6 Visual Progress Bars */}
+        <div className="bg-gray-50/80 dark:bg-slate-800/60 rounded-xl p-4 border border-gray-100 dark:border-gray-700 space-y-3 min-w-0">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-gray-800 dark:text-gray-200 flex items-center gap-2">
+              <GraduationCap size={17} className="text-emerald-dark dark:text-emerald-light shrink-0" />
+              <span>{t('iqroPerVolumeProgress' as TranslationKeys)}</span>
+            </h3>
+            <span className="text-xs font-black tabular-nums text-emerald-dark dark:text-emerald-light">
+              {overallIqroPercent}%
+            </span>
+          </div>
+
+          <div className="space-y-2.5">
+            {iqroChartData.map((vol) => (
+              <Link
+                key={vol.level}
+                to={`/iqro/${vol.level}`}
+                className="block group rounded-lg p-2 -mx-2 hover:bg-white dark:hover:bg-slate-900/70 transition-colors"
+              >
+                <div className="flex items-center justify-between gap-2 text-xs mb-1">
+                  <span className="font-bold text-gray-800 dark:text-gray-100 group-hover:text-emerald-dark dark:group-hover:text-emerald-light">
+                    {vol.name}
+                  </span>
+                  <span className="text-[11px] font-semibold text-gray-500 dark:text-gray-400 tabular-nums">
+                    {vol.completedItems}/{vol.totalItems} ({vol.percentage}%)
+                  </span>
+                </div>
+                <div
+                  role="progressbar"
+                  aria-valuenow={vol.percentage}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label={vol.name}
+                  className="w-full h-2.5 rounded-full bg-gray-200 dark:bg-slate-700 overflow-hidden"
+                >
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${
+                      vol.percentage >= 100 ? 'bg-amber-500' : 'bg-emerald-600'
+                    }`}
+                    style={{ width: `${Math.min(100, Math.max(0, vol.percentage))}%` }}
+                  />
+                </div>
+              </Link>
+            ))}
+          </div>
+        </div>
+
+        {/* Target Hafalan & Riwayat Singkat Hasil Setoran */}
+        <div className="bg-gray-50/80 dark:bg-slate-800/60 rounded-xl p-4 border border-gray-100 dark:border-gray-700 flex flex-col justify-between space-y-3 min-w-0">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-gray-800 dark:text-gray-200 flex items-center gap-2">
+                <History size={17} className="text-gold-dark dark:text-gold-light shrink-0" />
+                <span>{t('setoranHistoryTitle' as TranslationKeys)}</span>
+              </h3>
+              <span className="text-[11px] font-semibold text-gray-500 dark:text-gray-400 tabular-nums">
+                {t('memorizationGoalSummary' as TranslationKeys)}: {totalSurahsRead}/{TOTAL_QURAN_SURAHS}
+              </span>
+            </div>
+
+            {setoranHistory.length === 0 ? (
+              <div className="py-6 px-3 text-center rounded-xl bg-white dark:bg-slate-900/50 border border-dashed border-gray-200 dark:border-gray-700 space-y-3">
+                <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
+                  {t('setoranHistoryEmpty' as TranslationKeys)}
+                </p>
+                <Link
+                  to="/setoran-berhadiah"
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-xs font-bold transition min-h-[44px]"
+                >
+                  <Mic size={14} />
+                  <span>{t('setoranStartBtn' as TranslationKeys)}</span>
+                </Link>
+              </div>
+            ) : (
+              <ul className="space-y-2">
+                {setoranHistory.slice(0, 4).map((item) => (
+                  <li
+                    key={item.id}
+                    className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-white dark:bg-slate-900/70 border border-gray-100 dark:border-gray-700"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <p className="text-xs font-bold text-gray-900 dark:text-white truncate">
+                          {item.title}
+                        </p>
+                        <span className="text-[10px] font-semibold text-gray-500 dark:text-gray-400 shrink-0">
+                          {item.mode === 'local'
+                            ? t('setoranModeLocal' as TranslationKeys)
+                            : t('setoranModeAi' as TranslationKeys)}
+                        </span>
+                      </div>
+                      {item.feedbackPreview && (
+                        <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate mt-0.5">
+                          {item.feedbackPreview}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span
+                        className={`text-xs font-black tabular-nums ${
+                          item.score >= 80
+                            ? 'text-emerald-700 dark:text-emerald-300'
+                            : item.score >= 50
+                            ? 'text-amber-700 dark:text-amber-300'
+                            : 'text-rose-700 dark:text-rose-300'
+                        }`}
+                      >
+                        {item.score}%
+                      </span>
+                      {item.badge && (
+                        <Award
+                          size={15}
+                          className={
+                            item.badge === 'gold'
+                              ? 'text-amber-500'
+                              : item.badge === 'silver'
+                              ? 'text-slate-400'
+                              : 'text-amber-700'
+                          }
+                        />
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="pt-1 flex justify-end">
+            <Link
+              to="/setoran-berhadiah"
+              className="inline-flex items-center gap-1 text-xs font-bold text-emerald-dark dark:text-emerald-light hover:underline min-h-[36px]"
+            >
+              <span>{t('setoranStartBtn' as TranslationKeys)}</span>
               <ArrowRight size={14} />
             </Link>
           </div>
