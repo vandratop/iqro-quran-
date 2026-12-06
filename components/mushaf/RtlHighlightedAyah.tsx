@@ -56,7 +56,11 @@ export const RtlHighlightedAyah: React.FC<RtlHighlightedAyahProps> = ({
   if (!isPlaying) {
     return (
       <div className="text-right">
-        <p className={`font-arabic leading-[2.8] text-slate-900 dark:text-slate-100 ${fontSizeClass}`} dir="rtl">
+        <p
+          className={`font-arabic leading-[2.6] sm:leading-[2.8] text-slate-900 dark:text-slate-100 break-words ${fontSizeClass}`}
+          dir="rtl"
+          lang="ar"
+        >
           {verseText}
           <span className="ayah-circle" aria-label={ayahCircleAriaLabel}>
             {toArabicNumerals(ayahNumberInSurah)}
@@ -77,8 +81,9 @@ export const RtlHighlightedAyah: React.FC<RtlHighlightedAyahProps> = ({
   return (
     <div className="text-right space-y-2">
       <p
-        className={`font-arabic leading-[2.8] text-slate-900 dark:text-slate-100 ${fontSizeClass}`}
+        className={`font-arabic leading-[2.6] sm:leading-[2.8] text-slate-900 dark:text-slate-100 break-words ${fontSizeClass}`}
         dir="rtl"
+        lang="ar"
       >
         {tokens.map((tok, i) => {
           if (tok.trim().length === 0) {
