@@ -1,8 +1,9 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { tajwidData } from '../../data/tajwidData';
-import { Volume2, ChevronDown } from 'lucide-react';
+import { Volume2, ChevronDown, Bookmark } from 'lucide-react';
 import { useTranslation, TranslationKeys } from '../../contexts/LanguageContext';
 import { speakWithWebSpeech, stopWebSpeech } from '../../utils/webSpeech';
+import BookmarksView from './BookmarksView';
 
 // Define color mapping for Tajwid rules
 const tajwidColors: { [key: string]: string } = {
@@ -15,7 +16,11 @@ const tajwidColors: { [key: string]: string } = {
     "Mad Thobi'i (Asli)": "text-red-600 dark:text-red-400",
 };
 
-const TajwidView: React.FC = () => {
+interface TajwidViewProps {
+    onNavigateToStudy?: () => void;
+}
+
+const TajwidView: React.FC<TajwidViewProps> = ({ onNavigateToStudy }) => {
     const { t } = useTranslation();
     const [playingAudio, setPlayingAudio] = useState<string | null>(null);
     const hoverTimerRef = useRef<number | null>(null);
@@ -206,6 +211,17 @@ const TajwidView: React.FC = () => {
                     </details>
                 );
             })}
+
+            {/* Embedded Iqro Bookmarks section at bottom of Tajwid view */}
+            <div className="pt-6 mt-6 border-t border-slate-200 dark:border-slate-700 space-y-4">
+                <div className="flex items-center gap-2.5 text-emerald-dark dark:text-white">
+                    <Bookmark size={18} className="text-gold-dark shrink-0" />
+                    <h3 className="font-bold text-base sm:text-lg">
+                        {t('bookmarksMode')}
+                    </h3>
+                </div>
+                <BookmarksView onNavigate={() => onNavigateToStudy?.()} />
+            </div>
         </div>
     );
 };

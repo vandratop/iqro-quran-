@@ -54,25 +54,25 @@ export const HijaiyahCard: React.FC<HijaiyahCardProps> = ({
     const isLargeDisplay = isLarge || isQuizMode;
     const hasArabic = useMemo(() => /[\u0600-\u06FF]/.test(item.char), [item.char]);
 
-    // Deterministic adaptive Arabic typography ladder from single Hijaiyah letters to extra-long Iqro 6 verses
+    // Deterministic adaptive Arabic typography ladder from large single Hijaiyah letters to long Iqro 5-6 sentences
     const arabicFontClass = useMemo(() => {
         if (isLargeDisplay) {
-            if (strippedLength > 75 || wordCount >= 12) return 'text-base sm:text-lg !leading-[1.6]';
-            if (strippedLength > 50 || wordCount >= 9) return 'text-lg sm:text-xl !leading-[1.55]';
-            if (strippedLength > 34 || wordCount >= 6) return 'text-xl sm:text-2xl !leading-[1.55]';
-            if (strippedLength > 24 || wordCount >= 4) return 'text-2xl sm:text-3xl !leading-[1.55]';
-            if (strippedLength > 15 || wordCount >= 3) return 'text-3xl sm:text-4xl !leading-[1.55]';
-            if (strippedLength > 7) return 'text-4xl sm:text-5xl !leading-[1.6]';
-            return 'text-5xl sm:text-7xl !leading-[1.65]';
+            if (strippedLength > 75 || wordCount >= 12) return 'text-lg sm:text-xl !leading-[1.95]';
+            if (strippedLength > 50 || wordCount >= 9) return 'text-xl sm:text-2xl !leading-[1.9]';
+            if (strippedLength > 34 || wordCount >= 6) return 'text-2xl sm:text-3xl !leading-[1.9]';
+            if (strippedLength > 24 || wordCount >= 4) return 'text-3xl sm:text-4xl !leading-[1.9]';
+            if (strippedLength > 15 || wordCount >= 3) return 'text-4xl sm:text-5xl !leading-[1.95]';
+            if (strippedLength > 7) return 'text-5xl sm:text-6xl !leading-[1.95]';
+            return 'text-6xl sm:text-7xl !leading-[2.0]';
         }
-        if (strippedLength > 75 || wordCount >= 12) return 'text-[13px] sm:text-sm !leading-[1.55]';
-        if (strippedLength > 50 || wordCount >= 9) return 'text-sm sm:text-base !leading-[1.5]';
-        if (strippedLength > 34 || wordCount >= 6) return 'text-base sm:text-lg !leading-[1.45]';
-        if (strippedLength > 22 || wordCount >= 4) return 'text-lg sm:text-xl !leading-[1.45]';
-        if (strippedLength > 12 || wordCount >= 3) return 'text-xl sm:text-2xl !leading-[1.5]';
-        if (strippedLength > 6 || wordCount >= 2) return 'text-2xl sm:text-3xl !leading-[1.55]';
-        if (strippedLength > 3) return 'text-3xl sm:text-4xl !leading-[1.6]';
-        return 'text-4xl sm:text-5xl !leading-[1.65]';
+        if (strippedLength > 75 || wordCount >= 12) return 'text-[15px] sm:text-base !leading-[1.95]';
+        if (strippedLength > 50 || wordCount >= 9) return 'text-base sm:text-lg !leading-[1.9]';
+        if (strippedLength > 34 || wordCount >= 6) return 'text-lg sm:text-xl !leading-[1.85]';
+        if (strippedLength > 22 || wordCount >= 4) return 'text-xl sm:text-2xl !leading-[1.85]';
+        if (strippedLength > 12 || wordCount >= 3) return 'text-2xl sm:text-3xl !leading-[1.9]';
+        if (strippedLength > 6 || wordCount >= 2) return 'text-3xl sm:text-4xl !leading-[1.95]';
+        if (strippedLength > 3) return 'text-4xl sm:text-5xl !leading-[2.0]';
+        return 'text-5xl sm:text-6xl !leading-[2.05]';
     }, [isLargeDisplay, strippedLength, wordCount]);
 
     // Synchronous deterministic translation across all 25 app languages
@@ -132,14 +132,14 @@ export const HijaiyahCard: React.FC<HijaiyahCardProps> = ({
         : 'cursor-pointer hover:border-emerald-dark dark:hover:border-emerald-light';
 
     const sizeClasses = isLarge
-        ? 'p-6 min-h-[200px]'
+        ? 'p-6 min-h-[210px]'
         : isLongPhrase
-            ? 'px-2.5 pt-7 pb-6 sm:px-4 sm:pt-8 sm:pb-6'
-            : 'p-3 sm:p-4';
+            ? 'px-3 pt-8 pb-7 sm:px-4 sm:pt-9 sm:pb-7'
+            : 'px-3 py-5 sm:px-4 sm:py-6';
 
     return (
         <div
-            className={`relative group w-full ${isLarge ? 'min-h-[200px]' : 'min-h-[120px] sm:min-h-[138px]'}`}
+            className={`relative group w-full ${isLarge ? 'min-h-[210px]' : 'min-h-[132px] sm:min-h-[150px]'}`}
             onMouseLeave={() => onHoverLeave?.()}
         >
             <div
@@ -171,6 +171,7 @@ export const HijaiyahCard: React.FC<HijaiyahCardProps> = ({
                         onMouseLeave={() => onHoverLeave?.()}
                         className={`${hasArabic ? `font-arabic ${arabicFontClass}` : 'font-sans font-extrabold text-sm sm:text-base uppercase tracking-wide leading-snug'} block w-full px-1 break-words rounded-lg hover:text-emerald-dark dark:hover:text-emerald-300 transition-colors ${arabicTextColorClasses}`}
                         dir={hasArabic ? 'rtl' : 'ltr'}
+                        lang={hasArabic ? 'ar' : undefined}
                     >
                         {item.char}
                     </span>

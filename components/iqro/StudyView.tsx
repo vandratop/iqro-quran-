@@ -20,12 +20,14 @@ import {
     startAutoSpeak,
     stopWebSpeech,
 } from '../../utils/webSpeech';
+import { recordLastIqro } from '../../utils/lastLearning';
 
 interface StudyViewProps {
     levelData: IqroLevelData;
+    requestedPage?: { pageIndex: number; nonce: number } | null;
 }
 
-const StudyView: React.FC<StudyViewProps> = ({ levelData }) => {
+const StudyView: React.FC<StudyViewProps> = ({ levelData, requestedPage }) => {
     const {
         progress,
         markAsCompleted,
@@ -67,10 +69,22 @@ const StudyView: React.FC<StudyViewProps> = ({ levelData }) => {
         setShowNextGateModal(false);
     }, [levelData.level, levelData.sections.length, getLastPageForLevel]);
 
-    // Persist active page per level and return to page 1 on full reset
+    useEffect(() => {
+        if (!requestedPage) return;
+        const clamped = Math.min(
+            Math.max(0, requestedPage.pageIndex),
+            Math.max(0, levelData.sections.length - 1)
+        );
+        setCurrentPage(clamped);
+        setShowNextGateModal(false);
+    }, [requestedPage, levelData.sections.length]);
+
+    // Persist active page per level and track global last-learning position
     useEffect(() => {
         setLastPageForLevel(levelData.level, currentPage);
-    }, [levelData.level, currentPage, setLastPageForLevel]);
+        const activeSection = levelData.sections[currentPage];
+        recordLastIqro(levelData.level, currentPage, activeSection?.title);
+    }, [levelData.level, currentPage, levelData.sections, setLastPageForLevel]);
 
     useEffect(() => {
         const handleSync = () => {

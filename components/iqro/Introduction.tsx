@@ -1,78 +1,171 @@
 import React from 'react';
-import { ChevronDown, BookOpen } from 'lucide-react';
-import { useTranslation } from '../../contexts/LanguageContext';
+import { ChevronDown, BookOpen, CheckCircle2, Compass } from 'lucide-react';
+import { useTranslation, TranslationKeys } from '../../contexts/LanguageContext';
 
 const Introduction: React.FC = () => {
     const { t } = useTranslation();
+
+    const pillars: TranslationKeys[] = [
+        'introMethod1',
+        'introMethod2',
+        'introMethod3',
+        'introMethod4',
+        'introMethod5',
+    ];
+
+    const features: TranslationKeys[] = [
+        'introFeature1',
+        'introFeature2',
+        'introFeature3',
+        'introFeature4',
+    ];
+
+    const levels: Array<{ num: number; titleKey: TranslationKeys; descKey: TranslationKeys }> = [
+        { num: 1, titleKey: 'introLevel1Title', descKey: 'introLevel1Desc' },
+        { num: 2, titleKey: 'introLevel2Title', descKey: 'introLevel2Desc' },
+        { num: 3, titleKey: 'introLevel3Title', descKey: 'introLevel3Desc' },
+        { num: 4, titleKey: 'introLevel4Title', descKey: 'introLevel4Desc' },
+        { num: 5, titleKey: 'introLevel5Title', descKey: 'introLevel5Desc' },
+        { num: 6, titleKey: 'introLevel6Title', descKey: 'introLevel6Desc' },
+    ];
+
+    const tips: TranslationKeys[] = [
+        'introTip1',
+        'introTip2',
+        'introTip3',
+        'introTip4',
+    ];
 
     return (
         <details className="group bg-white dark:bg-dark-blue-card rounded-xl shadow-md border border-gray-200 dark:border-gray-700 overflow-hidden transition-all duration-300 min-w-0">
             <summary className="font-bold text-base sm:text-lg cursor-pointer list-none flex justify-between items-center gap-2 text-emerald-dark dark:text-white p-4 sm:p-5 hover:bg-gray-50 dark:hover:bg-dark-blue transition-colors min-w-0">
                 <span className="flex items-center gap-2.5 sm:gap-3 min-w-0 break-words">
-                    <BookOpen className="shrink-0" />
+                    <BookOpen className="shrink-0 text-emerald-600 dark:text-emerald-400" />
                     <span className="min-w-0 break-words">{t('introTitle')}</span>
                 </span>
                 <ChevronDown className="text-gray-400 group-open:rotate-180 transition-transform shrink-0" />
             </summary>
-            <div className="px-5 pb-5 border-t border-gray-200 dark:border-gray-700 prose prose-sm dark:prose-invert max-w-none">
-                <p>{t('introP1')}</p>
-                <p>{t('introP2')}</p>
-                <p>{t('introP3')}</p>
-                
-                <h4>{t('introMethodsHeading')}</h4>
-                <p>{t('introMethodsIntro')}</p>
-                <ol>
-                    <li>{t('introMethod1')}</li>
-                    <li>{t('introMethod2')}</li>
-                    <li>{t('introMethod3')}</li>
-                    <li>{t('introMethod4')}</li>
-                    <li>{t('introMethod5')}</li>
-                </ol>
 
-                <h4>{t('introIqroMethodHeading')}</h4>
-                <p>{t('introIqroMethodDesc')}</p>
-                
-                <h4>{t('introGuideHeading')}</h4>
-                <p>{t('introGuideIntro')}</p>
+            <div className="px-4 sm:px-6 pb-6 pt-5 border-t border-gray-200 dark:border-gray-700 space-y-6 text-slate-700 dark:text-slate-200">
+                {/* Opening Overview */}
+                <div className="space-y-3 max-w-4xl">
+                    <p className="text-sm sm:text-base leading-relaxed text-slate-700 dark:text-slate-200">
+                        {t('introP1')}
+                    </p>
+                    <p className="text-sm sm:text-base leading-relaxed text-slate-600 dark:text-slate-300">
+                        {t('introP2')}
+                    </p>
+                    <p className="text-sm sm:text-base leading-relaxed text-slate-600 dark:text-slate-300">
+                        {t('introP3')}
+                    </p>
+                </div>
 
-                <h5>{t('introWhyPopularHeading')}</h5>
-                <p>{t('introWhyPopularDesc')}</p>
+                {/* Five Core Pillars + Why Iqro */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <section className="p-4 sm:p-5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-3">
+                        <h3 className="font-bold text-sm sm:text-base text-slate-900 dark:text-white">
+                            {t('introMethodsHeading')}
+                        </h3>
+                        <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                            {t('introMethodsIntro')}
+                        </p>
+                        <ol className="space-y-2 text-xs sm:text-sm text-slate-700 dark:text-slate-200">
+                            {pillars.map((key, idx) => (
+                                <li key={key} className="flex items-start gap-2.5 leading-relaxed">
+                                    <span className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-300 tabular-nums shrink-0 mt-0.5">
+                                        0{idx + 1}.
+                                    </span>
+                                    <span>{t(key)}</span>
+                                </li>
+                            ))}
+                        </ol>
+                    </section>
 
-                <h5>{t('introFeaturesHeading')}</h5>
-                <ol>
-                    <li>{t('introFeature1')}</li>
-                    <li>{t('introFeature2')}</li>
-                    <li>{t('introFeature3')}</li>
-                    <li>{t('introFeature4')}</li>
-                </ol>
+                    <div className="space-y-4">
+                        <section className="p-4 sm:p-5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-2">
+                            <h3 className="font-bold text-sm sm:text-base text-slate-900 dark:text-white">
+                                {t('introIqroMethodHeading')}
+                            </h3>
+                            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                                {t('introIqroMethodDesc')}
+                            </p>
+                        </section>
 
-                <h4>{t('introLevelsHeading')}</h4>
-                
-                <h5>{t('introLevel1Title')}</h5>
-                <p>{t('introLevel1Desc')}</p>
-                
-                <h5>{t('introLevel2Title')}</h5>
-                <p>{t('introLevel2Desc')}</p>
+                        <section className="p-4 sm:p-5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-2">
+                            <h3 className="font-bold text-sm sm:text-base text-slate-900 dark:text-white">
+                                {t('introWhyPopularHeading')}
+                            </h3>
+                            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                                {t('introWhyPopularDesc')}
+                            </p>
+                        </section>
+                    </div>
+                </div>
 
-                <h5>{t('introLevel3Title')}</h5>
-                <p>{t('introLevel3Desc')}</p>
+                {/* Key Features */}
+                <section className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <div>
+                        <h3 className="font-bold text-sm sm:text-base text-slate-900 dark:text-white">
+                            {t('introFeaturesHeading')}
+                        </h3>
+                        <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-0.5">
+                            {t('introGuideIntro')}
+                        </p>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {features.map((key) => (
+                            <div
+                                key={key}
+                                className="flex items-start gap-2.5 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm leading-relaxed"
+                            >
+                                <CheckCircle2 size={16} className="shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
+                                <span>{t(key)}</span>
+                            </div>
+                        ))}
+                    </div>
+                </section>
 
-                <h5>{t('introLevel4Title')}</h5>
-                <p>{t('introLevel4Desc')}</p>
+                {/* Study Roadmap: Iqro 1 to Iqro 6 */}
+                <section className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <div className="flex items-center gap-2">
+                        <Compass size={18} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        <h3 className="font-bold text-sm sm:text-base text-slate-900 dark:text-white">
+                            {t('introLevelsHeading')}
+                        </h3>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                        {levels.map((lvl) => (
+                            <div
+                                key={lvl.num}
+                                className="p-4 rounded-xl bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 space-y-1.5"
+                            >
+                                <h4 className="font-bold text-xs sm:text-sm text-emerald-800 dark:text-emerald-300 leading-snug">
+                                    {t(lvl.titleKey)}
+                                </h4>
+                                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                                    {t(lvl.descKey)}
+                                </p>
+                            </div>
+                        ))}
+                    </div>
+                </section>
 
-                <h5>{t('introLevel5Title')}</h5>
-                <p>{t('introLevel5Desc')}</p>
-
-                <h5>{t('introLevel6Title')}</h5>
-                <p>{t('introLevel6Desc')}</p>
-                
-                <h4>{t('introTipsHeading')}</h4>
-                <ul>
-                    <li>{t('introTip1')}</li>
-                    <li>{t('introTip2')}</li>
-                    <li>{t('introTip3')}</li>
-                    <li>{t('introTip4')}</li>
-                </ul>
+                {/* Tips for Learning Quickly */}
+                <section className="p-4 sm:p-5 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 space-y-3">
+                    <h3 className="font-bold text-sm sm:text-base text-amber-900 dark:text-amber-200">
+                        {t('introTipsHeading')}
+                    </h3>
+                    <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs sm:text-sm text-slate-700 dark:text-slate-200">
+                        {tips.map((key, idx) => (
+                            <li key={key} className="flex items-start gap-2 leading-relaxed">
+                                <span className="font-mono text-xs font-bold text-amber-700 dark:text-amber-400 tabular-nums shrink-0 mt-0.5">
+                                    {idx + 1}.
+                                </span>
+                                <span>{t(key)}</span>
+                            </li>
+                        ))}
+                    </ul>
+                </section>
             </div>
         </details>
     );
