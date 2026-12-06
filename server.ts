@@ -481,6 +481,15 @@ async function startServer() {
     });
   });
 
+  app.get("/api/client-ip", (req, res) => {
+    const rawForwarded = String(req.headers["x-forwarded-for"] || "");
+    const candidateIp = (rawForwarded.split(",")[0] || req.ip || req.socket?.remoteAddress || "127.0.0.1")
+      .trim()
+      .replace(/^::ffff:/, "");
+    const ipSeed = crypto.createHash("sha256").update(candidateIp).digest("hex").slice(0, 16);
+    res.json({ ipSeed });
+  });
+
   app.post("/api/login", (req, res) => {
     const { username, password } = req.body;
     const ADMIN_USERNAME = process.env.ADMIN_USERNAME;
@@ -1004,10 +1013,16 @@ async function startServer() {
     }
   });
 
-  // Server-side Gemini Recitation Analysis (replaces browser -> ttspro external call)
+  // Server-side Gemini Recitation Analysis (in-memory only; audio is never persisted on disk)
   app.post("/api/gemini/analyze-recitation", async (req, res) => {
     try {
-      const { audioBase64, mimeType, textToAnalyze, languageHint = "Arabic" } = req.body || {};
+      const {
+        audioBase64,
+        mimeType,
+        textToAnalyze,
+        languageHint = "Arabic",
+        responseLanguage = "English",
+      } = req.body || {};
       if (!audioBase64 || typeof audioBase64 !== "string" || !mimeType || typeof mimeType !== "string") {
         res.status(400).json({ error: "Missing 'audioBase64' or 'mimeType'." });
         return;
@@ -1023,12 +1038,17 @@ async function startServer() {
         return;
       }
 
+      const safeLang =
+        typeof responseLanguage === "string" && /^[a-zA-Z ()/-]{2,40}$/.test(responseLanguage.trim())
+          ? responseLanguage.trim()
+          : "English";
+
       const ai = getGeminiClient();
       const cleanMimeType = mimeType.split(";")[0].trim() || "audio/webm";
 
       const prompt = textToAnalyze
-        ? `Listen carefully to the user's ${languageHint} recitation audio and compare it to the target text: "${textToAnalyze}". Evaluate pronunciation (makhraj), tajwid, harakat accuracy, and fluency. Provide constructive, encouraging feedback in Indonesian, and give a fair accuracy score from 0 to 100.`
-        : `Listen carefully to the user's ${languageHint} Quran recitation audio. Evaluate pronunciation (makhraj), tajwid, and fluency. Provide constructive, encouraging feedback in Indonesian, and give an overall score from 0 to 100.`;
+        ? `Listen carefully to the user's ${languageHint} recitation audio and compare it to the target text: "${textToAnalyze}". Evaluate pronunciation (makhraj), tajwid, harakat accuracy, and fluency. Provide constructive, encouraging feedback in ${safeLang}, and give a fair accuracy score from 0 to 100.`
+        : `Listen carefully to the user's ${languageHint} Quran recitation audio. Evaluate pronunciation (makhraj), tajwid, and fluency. Provide constructive, encouraging feedback in ${safeLang}, and give an overall score from 0 to 100.`;
 
       const analysisResponse = await generateWithFallback(ai, (model, useLowThinking) => ({
         model,
@@ -1051,7 +1071,7 @@ async function startServer() {
             properties: {
               feedback: {
                 type: Type.STRING,
-                description: "Constructive recitation feedback in Indonesian.",
+                description: `Constructive recitation feedback written in ${safeLang}.`,
               },
               score: {
                 type: Type.INTEGER,
@@ -1065,7 +1085,7 @@ async function startServer() {
 
       const rawJson = (analysisResponse.text ?? "{}").replace(/^```json\s*|```\s*$/g, "").trim();
       const parsed = JSON.parse(rawJson);
-      const feedback = typeof parsed.feedback === "string" ? parsed.feedback : "Analisis bacaan selesai.";
+      const feedback = typeof parsed.feedback === "string" ? parsed.feedback : "Recitation analysis completed.";
       const score = typeof parsed.score === "number" ? Math.max(0, Math.min(100, Math.round(parsed.score))) : undefined;
 
       // Optionally generate reference pronunciation audio when target text is provided
@@ -1116,7 +1136,8 @@ async function startServer() {
       }
       console.error("Server Gemini recitation analysis error:", error);
       res.status(parsed.status).json({
-        feedback: `Gagal menganalisis bacaan: ${parsed.message}`,
+        feedback: `Unable to analyze recitation via cloud AI: ${parsed.message}`,
+        quotaExceeded: parsed.status === 429,
         error: parsed.message,
         code: parsed.code,
       });

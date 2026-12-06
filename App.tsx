@@ -39,6 +39,7 @@ import AdminStats from './pages/AdminStats';
 import AdminLogin from './pages/AdminLogin';
 import Donation from './pages/Donation';
 import { triggerHaptic } from './utils/haptics';
+import OfflineIndicator from './components/ui/OfflineIndicator';
 
 // Custom Emoji Icon component for 🗣️
 const SpeakingHeadIcon: React.FC<{ className?: string }> = ({ className }) => (
@@ -136,7 +137,8 @@ const AppRoutes: React.FC = () => {
               <Route path="/juz/:number" element={<JuzDetail />} />
               <Route path="/iqro" element={<Iqro />} />
               <Route path="/iqro/:levelNumber" element={<IqroDetail />} />
-              <Route path="/iqro/:levelNumber/certificate" element={<CertificatePage />} /> {/* NEW ROUTE */}
+              <Route path="/iqro/:levelNumber/certificate" element={<CertificatePage />} />
+              <Route path="/iqro/:levelNumber/certificate/:score" element={<CertificatePage />} />
               <Route path="/murotal" element={<Murotal />} />
               <Route path="/tafsir" element={<Tafsir />} />
               <Route path="/doa" element={<DoaPage />} />
@@ -187,9 +189,16 @@ const MainLayout: React.FC<MainLayoutProps> = ({ isLoggedIn, handleLogout }) => 
           e.preventDefault();
           setInstallPrompt(e);
       };
+      const installedHandler = () => {
+          setInstallPrompt(null);
+      };
       window.addEventListener('beforeinstallprompt', handler);
+      window.addEventListener('appinstalled', installedHandler);
 
-      return () => window.removeEventListener('beforeinstallprompt', handler);
+      return () => {
+          window.removeEventListener('beforeinstallprompt', handler);
+          window.removeEventListener('appinstalled', installedHandler);
+      };
   }, []);
 
   useEffect(() => {
@@ -236,6 +245,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({ isLoggedIn, handleLogout }) => 
         </div>
         {!isReadingMode && <BottomNav />}
         <ScrollButtons />
+        <OfflineIndicator />
         {isReadingMode && <ReadingModeExitButton />}
         {showFamilyPrayerPopup && <FamilyPrayerPopup onClose={() => setShowFamilyPrayerPopup(false)} />}
       </div>

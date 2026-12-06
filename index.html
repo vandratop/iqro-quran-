@@ -8,7 +8,9 @@
     
     <!-- PWA Manifest & Meta Tags -->
     <link rel="manifest" href="/manifest.json">
+    <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="IQRO Quran">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="theme-color" content="#036666">
 
@@ -27,7 +29,7 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Poppins:wght@300;400;600&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Amiri+Quran&family=Amiri:wght@400;700&family=Noto+Naskh+Arabic:wght@400;600;700&family=Poppins:wght@300;400;600;700&family=Scheherazade+New:wght@400;700&display=swap" rel="stylesheet">
     
     <style>
       :root { 
@@ -57,8 +59,12 @@
         line-height: 1.6;
       }
       .font-arabic { 
-        font-family: 'Amiri', serif; 
-        line-height: 2.8; 
+        font-family: 'Amiri Quran', 'Scheherazade New', 'Noto Naskh Arabic', 'Amiri', serif; 
+        line-height: 2.45;
+        letter-spacing: 0;
+        word-spacing: 0.08em;
+        font-feature-settings: "kern" 1, "liga" 1, "calt" 1, "mark" 1, "mkmk" 1;
+        overflow-wrap: break-word;
       }
       #root { 
         width: 100%;
@@ -154,7 +160,7 @@
           extend: {
             fontFamily: {
               sans: ['Poppins', 'sans-serif'],
-              arabic: ['Amiri', 'Lateef', 'serif'],
+              arabic: ['Amiri Quran', 'Scheherazade New', 'Noto Naskh Arabic', 'Amiri', 'serif'],
             },
             colors: {
               'emerald-dark': '#036666',
