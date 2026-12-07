@@ -88,13 +88,19 @@ const Welcome: React.FC<{ onFinish: () => void }> = ({ onFinish }) => {
     return (
         <div className="flex items-center justify-center min-h-screen bg-soft-white dark:bg-dark-blue px-4">
             <div className="flex flex-col items-center justify-center text-center">
-                <div className="w-36 h-36 sm:w-40 sm:h-40 mx-auto mb-8 rounded-full overflow-hidden shadow-lg border-2 border-gold-dark dark:border-gold-light bg-white flex items-center justify-center">
+                <div className="w-36 h-36 sm:w-40 sm:h-40 mx-auto mb-5 rounded-full overflow-hidden shadow-lg border-2 border-gold-dark dark:border-gold-light bg-white flex items-center justify-center">
                     <img
                         src="/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg"
                         alt="IQRO Quran Digital Logo"
                         className="w-full h-full object-cover"
                     />
                 </div>
+                <p className="text-xl sm:text-2xl font-extrabold tracking-wide text-emerald-dark dark:text-emerald-light">
+                    IQRO QURAN
+                </p>
+                <p className="text-xs sm:text-sm font-medium text-gray-600 dark:text-gray-300 mt-1 mb-6 max-w-md px-2">
+                    {t('appSlogan' as TranslationKeys)}
+                </p>
                 <h1 className="text-4xl md:text-6xl font-bold text-emerald-dark dark:text-emerald-light whitespace-pre-wrap font-arabic">
                     {currentText}
                     <span className="animate-ping">|</span>

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   Loader2,
   LogIn,
@@ -13,6 +13,9 @@ import {
   MicOff,
   CheckCircle2,
   AlertCircle,
+  X,
+  Shield,
+  FileText,
 } from 'lucide-react';
 import { useTranslation, languages } from '../contexts/LanguageContext';
 import { usePiAuth } from '../contexts/PiAuthContext';
@@ -21,10 +24,10 @@ import {
   detectNativeTtsEngine,
   isAutoSpeechEnabled,
   setAutoSpeechEnabled,
-  speakWithWebSpeech,
   startAutoSpeak,
   stopWebSpeech,
 } from '../utils/webSpeech';
+import { PrivacyPolicyContent, TermsOfServiceContent } from '../components/LegalPages';
 
 const BISMILLAH_ARABIC = 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ';
 const MIC_AUTO_STORAGE_KEY = 'iqro_auto_mic_permission_v1';
@@ -50,7 +53,7 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
   const [isLangOpen, setIsLangOpen] = useState(false);
   const [langFilter, setLangFilter] = useState('');
   const [pendingLang, setPendingLang] = useState<string | null>(null);
-  const [isSpeakingBismillah, setIsSpeakingBismillah] = useState(false);
+  const [legalModal, setLegalModal] = useState<'terms' | 'privacy' | null>(null);
 
   const [autoMicEnabled, setAutoMicEnabled] = useState<boolean>(() => {
     try {
@@ -75,8 +78,6 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
       lang: 'ar-SA',
       rate: 0.88,
       forceEvenIfDisabled: true,
-      onStart: () => setIsSpeakingBismillah(true),
-      onEnd: () => setIsSpeakingBismillah(false),
     });
 
     return () => {
@@ -84,6 +85,17 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
       stopWebSpeech();
     };
   }, []);
+
+  useEffect(() => {
+    if (!legalModal) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setLegalModal(null);
+      }
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [legalModal]);
 
   useEffect(() => {
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
@@ -145,23 +157,6 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
     triggerHaptic('success');
   };
 
-  const handleToggleBismillahAudio = () => {
-    triggerHaptic('tap');
-    if (isSpeakingBismillah) {
-      stopWebSpeech();
-      setIsSpeakingBismillah(false);
-      return;
-    }
-    void speakWithWebSpeech({
-      text: BISMILLAH_ARABIC,
-      isArabic: true,
-      lang: 'ar-SA',
-      rate: 0.88,
-      onStart: () => setIsSpeakingBismillah(true),
-      onEnd: () => setIsSpeakingBismillah(false),
-    });
-  };
-
   const requestMicrophonePermission = async () => {
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
       setMicPermission('unsupported');
@@ -203,7 +198,6 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
     setAutoSpeechEnabled(next);
     if (!next) {
       stopWebSpeech();
-      setIsSpeakingBismillah(false);
     }
   };
 
@@ -321,41 +315,29 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
 
       {/* Main Login Card */}
       <div className="w-full max-w-sm text-center my-auto py-6">
-        <div className="flex flex-col items-center justify-center gap-2 mb-4">
+        <div className="flex flex-col items-center justify-center mb-4">
           <p
             dir="rtl"
             className="font-arabic text-2xl sm:text-3xl text-emerald-dark dark:text-emerald-light leading-relaxed"
           >
             {BISMILLAH_ARABIC}
           </p>
-          <button
-            type="button"
-            onClick={handleToggleBismillahAudio}
-            aria-label={isSpeakingBismillah ? t('stopBtn') : t('audio')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition min-h-[36px] ${
-              isSpeakingBismillah
-                ? 'bg-emerald-dark text-white border-emerald-dark animate-pulse'
-                : 'bg-white dark:bg-dark-blue-card text-emerald-dark dark:text-emerald-light border-emerald-dark/20 dark:border-emerald-light/25 hover:bg-emerald-50 dark:hover:bg-slate-800'
-            }`}
-          >
-            {isSpeakingBismillah ? (
-              <VolumeX className="w-3.5 h-3.5 shrink-0" />
-            ) : (
-              <Volume2 className="w-3.5 h-3.5 shrink-0" />
-            )}
-            <span>{isSpeakingBismillah ? t('stopBtn') : t('audio')}</span>
-          </button>
         </div>
 
-        <div className="flex items-center justify-center gap-3 mb-6">
-          <img
-            src="/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg"
-            alt="IQRO Quran Logo"
-            className="w-12 h-12 sm:w-14 sm:h-14 rounded-full object-cover shadow-md border-2 border-emerald-dark/20 dark:border-emerald-light/30 shrink-0"
-          />
-          <h1 className="text-3xl sm:text-4xl font-bold text-emerald-dark dark:text-emerald-light">
-            IQRO Quran
-          </h1>
+        <div className="flex flex-col items-center justify-center gap-2 mb-6">
+          <div className="flex items-center justify-center gap-3">
+            <img
+              src="/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg"
+              alt="IQRO Quran Logo"
+              className="w-12 h-12 sm:w-14 sm:h-14 rounded-full object-cover shadow-md border-2 border-emerald-dark/20 dark:border-emerald-light/30 shrink-0"
+            />
+            <h1 className="text-3xl sm:text-4xl font-bold text-emerald-dark dark:text-emerald-light">
+              IQRO Quran
+            </h1>
+          </div>
+          <p className="text-xs sm:text-sm font-medium text-gray-600 dark:text-gray-300 leading-snug max-w-xs px-2">
+            {t('appSlogan')}
+          </p>
         </div>
 
         <div className="bg-white dark:bg-dark-blue-card p-6 sm:p-8 rounded-2xl shadow-lg border border-gray-100 dark:border-gray-700/60">
@@ -371,13 +353,27 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
 
         <p className="mt-6 text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
           {t('loginAgreementPrefix')}{' '}
-          <Link to="/terms" className="text-emerald-dark dark:text-emerald-light hover:underline">
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('tap');
+              setLegalModal('terms');
+            }}
+            className="text-emerald-dark dark:text-emerald-light font-semibold underline hover:opacity-80 focus:outline-none"
+          >
             {t('termsOfService')}
-          </Link>{' '}
+          </button>{' '}
           {t('loginAgreementAnd')}{' '}
-          <Link to="/privacy" className="text-emerald-dark dark:text-emerald-light hover:underline">
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('tap');
+              setLegalModal('privacy');
+            }}
+            className="text-emerald-dark dark:text-emerald-light font-semibold underline hover:opacity-80 focus:outline-none"
+          >
             {t('privacyPolicy')}
-          </Link>
+          </button>
           {t('loginAgreementSuffix') && ` ${t('loginAgreementSuffix')}`}
         </p>
 
@@ -510,6 +506,57 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
           </span>
         </div>
       </footer>
+
+      {/* Scrollable Legal Pop-up Modal (Terms / Privacy) */}
+      {legalModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="login-legal-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in"
+          onClick={() => setLegalModal(null)}
+        >
+          <div
+            className="w-full max-w-2xl max-h-[85vh] bg-white dark:bg-dark-blue-card rounded-2xl shadow-2xl border border-gray-200 dark:border-gray-700 flex flex-col overflow-hidden text-start"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-gray-200 dark:border-gray-700 bg-soft-white dark:bg-slate-900/70 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                {legalModal === 'privacy' ? (
+                  <Shield className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                ) : (
+                  <FileText className="w-5 h-5 text-amber-500 shrink-0" />
+                )}
+                <h2
+                  id="login-legal-modal-title"
+                  className="text-base sm:text-lg font-bold text-gray-900 dark:text-white truncate"
+                >
+                  {legalModal === 'privacy' ? t('privacyTitle') : t('termsTitle')}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('tap');
+                  setLegalModal(null);
+                }}
+                aria-label={t('close')}
+                className="p-2 rounded-full text-gray-500 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white hover:bg-gray-200/70 dark:hover:bg-slate-700 transition min-h-[40px] min-w-[40px] flex items-center justify-center shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 sm:p-6 overflow-y-auto flex-1">
+              {legalModal === 'privacy' ? (
+                <PrivacyPolicyContent />
+              ) : (
+                <TermsOfServiceContent />
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

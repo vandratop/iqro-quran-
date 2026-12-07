@@ -6,6 +6,7 @@ import { Surah } from '../types';
 import { fetchAllSurahs } from '../services/quranService';
 import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
 import { ErrorMessage } from '../components/ui/Feedback'; // Import ErrorMessage
+import HadithCard from '../components/ui/HadithCard';
 
 const Mushaf: React.FC = () => {
   const [surahs, setSurahs] = useState<Surah[]>([]);
@@ -72,6 +73,9 @@ const Mushaf: React.FC = () => {
 
   return (
     <div className="max-w-6xl mx-auto space-y-4 pb-20 px-4">
+      <div className="pt-2">
+        <HadithCard />
+      </div>
       <div className="text-center py-4">
         <h2 className="text-2xl font-bold text-emerald-dark dark:text-emerald-light">
           {t('surahList' as TranslationKeys)}
