@@ -1,6 +1,7 @@
 import { IqroSection, IqroItem } from '../types';
 import { seededShuffle } from '../utils/clientIpSeed';
 import { translateIqroTip } from '../utils/iqroTipTranslator';
+import { PDF_EXAM_TRANSLATIONS } from './iqroExamPdfTranslations';
 
 export interface ExamQuestion {
     id: string;
@@ -11,6 +12,7 @@ export interface ExamQuestion {
     correctIndex: number;
     explanation: string;
     arabicOptions?: boolean;
+    preTranslated?: boolean;
 }
 
 interface PdfBankEntry {
@@ -1058,6 +1060,8 @@ export function buildPageExamPool(params: {
     if (!section) return [];
 
     const useIndonesian = lang === 'id';
+    const langTranslations =
+        lang !== 'en' && lang !== 'id' ? PDF_EXAM_TRANSLATIONS[lang] : undefined;
     const levelBank = PDF_EXAM_BANK[level] || [];
     const pagePool: ExamQuestion[] = [];
 
@@ -1066,15 +1070,25 @@ export function buildPageExamPool(params: {
         const startIdx = (pageIndex * 3) % levelBank.length;
         for (let k = 0; k < Math.min(3, levelBank.length); k++) {
             const pdfItem = levelBank[(startIdx + k) % levelBank.length];
+            const pdfTranslation = langTranslations?.[pdfItem.id];
             pagePool.push({
                 id: `${pdfItem.id}-p${pageIndex + 1}`,
                 source: 'pdf-bank',
-                question: useIndonesian ? pdfItem.questionId : pdfItem.questionEn,
+                question: useIndonesian
+                    ? pdfItem.questionId
+                    : pdfTranslation?.q || pdfItem.questionEn,
                 stimulusArabic: pdfItem.stimulusArabic,
-                options: [...(useIndonesian ? pdfItem.optionsId : pdfItem.optionsEn)],
+                options: [
+                    ...(useIndonesian
+                        ? pdfItem.optionsId
+                        : pdfTranslation?.opts || pdfItem.optionsEn),
+                ],
                 correctIndex: pdfItem.correctIndex,
-                explanation: useIndonesian ? pdfItem.explanationId : pdfItem.explanationEn,
+                explanation: useIndonesian
+                    ? pdfItem.explanationId
+                    : pdfTranslation?.exp || pdfItem.explanationEn,
                 arabicOptions: pdfItem.arabicOptions,
+                preTranslated: useIndonesian || lang === 'en' || Boolean(pdfTranslation),
             });
         }
     }
@@ -1157,17 +1171,30 @@ export function buildPageExamPool(params: {
         for (const pdfItem of levelBank) {
             if (pagePool.length >= 10) break;
             const candidateId = `${pdfItem.id}-extra-${pageIndex + 1}`;
-            if (!usedIds.has(candidateId) && !pagePool.some((q) => q.question === (useIndonesian ? pdfItem.questionId : pdfItem.questionEn))) {
+            if (
+                !usedIds.has(candidateId) &&
+                !pagePool.some((q) => q.id.startsWith(`${pdfItem.id}-`))
+            ) {
                 usedIds.add(candidateId);
+                const pdfTranslation = langTranslations?.[pdfItem.id];
                 pagePool.push({
                     id: candidateId,
                     source: 'pdf-bank',
-                    question: useIndonesian ? pdfItem.questionId : pdfItem.questionEn,
+                    question: useIndonesian
+                        ? pdfItem.questionId
+                        : pdfTranslation?.q || pdfItem.questionEn,
                     stimulusArabic: pdfItem.stimulusArabic,
-                    options: [...(useIndonesian ? pdfItem.optionsId : pdfItem.optionsEn)],
+                    options: [
+                        ...(useIndonesian
+                            ? pdfItem.optionsId
+                            : pdfTranslation?.opts || pdfItem.optionsEn),
+                    ],
                     correctIndex: pdfItem.correctIndex,
-                    explanation: useIndonesian ? pdfItem.explanationId : pdfItem.explanationEn,
+                    explanation: useIndonesian
+                        ? pdfItem.explanationId
+                        : pdfTranslation?.exp || pdfItem.explanationEn,
                     arabicOptions: pdfItem.arabicOptions,
+                    preTranslated: useIndonesian || lang === 'en' || Boolean(pdfTranslation),
                 });
             }
         }
