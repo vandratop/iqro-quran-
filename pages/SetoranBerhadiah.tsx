@@ -1,15 +1,38 @@
-
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Mic, StopCircle, Trash2, Download, Loader2, Award, X, BookOpen, AlertCircle, Play, Pause, ChevronDown, User } from 'lucide-react';
-import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
-import { analyzeRecitation, processAudioForGemini, RecitationAnalysisResponse } from '../services/vocalStudioService';
+import {
+    Mic,
+    StopCircle,
+    Download,
+    Loader2,
+    Award,
+    X,
+    BookOpen,
+    AlertCircle,
+    Play,
+    Pause,
+    ChevronDown,
+    User,
+    Trophy,
+    CheckCircle2,
+    AlertTriangle,
+    Lock,
+} from 'lucide-react';
+import {
+    useTranslation,
+    TranslationKeys,
+    languages,
+} from '../contexts/LanguageContext';
+import {
+    analyzeRecitation,
+    processAudioForGemini,
+    RecitationAnalysisResponse,
+    RecitationFallbackReason,
+} from '../services/vocalStudioService';
 import { fetchAllSurahs, fetchSurahWithTranslation } from '../services/quranService';
 import html2canvas from 'html2canvas';
-// FIX: Import decodeAudio and decodeAudioData from geminiService
 import { decodeAudio, decodeAudioData } from '../services/geminiService';
-import CertificateGenerator from '../components/certificate/CertificateGenerator'; // NEW IMPORT
-import { CertificateData } from '../types'; // NEW IMPORT
+import CertificateGenerator from '../components/certificate/CertificateGenerator';
 import { triggerHaptic } from '../utils/haptics';
 import {
     getQuranEditionForLanguage,
@@ -17,7 +40,22 @@ import {
     translateQuranMeaning,
 } from '../utils/quranTranslations';
 import { addSetoranHistoryEntry } from '../utils/setoranHistory';
+import {
+    readSetoranSurahScores,
+    recordSetoranAyahScore,
+    computeSurahScoringSummary,
+    SetoranSurahScoreMap,
+} from '../utils/setoranSurahScores';
+import {
+    startLiveArabicRecognition,
+    LocalSpeechHandle,
+} from '../utils/localSpeechAnalyzer';
+import {
+    downloadRecordingToDevice,
+    buildIqroQuranFileName,
+} from '../utils/offlineRecordingStore';
 import SystemStatusStrip from '../components/ui/SystemStatusStrip';
+import RecordingTipsButton from '../components/ui/RecordingTipsButton';
 
 interface AyahForQuiz {
     number: number;
@@ -44,46 +82,53 @@ const SetoranBerhadiah: React.FC = () => {
     const [analysisResult, setAnalysisResult] = useState<RecitationAnalysisResponse | null>(null);
     const [score, setScore] = useState<number | null>(null);
     const [badge, setBadge] = useState<'gold' | 'silver' | 'bronze' | null>(null);
-    const [userName, setUserName] = useState<string>(''); // NEW: User name for certificate
+    const [userName, setUserName] = useState<string>('');
+    const [recordedBlobState, setRecordedBlobState] = useState<Blob | null>(null);
+    const [surahScoresMap, setSurahScoresMap] = useState<SetoranSurahScoreMap>(() =>
+        readSetoranSurahScores()
+    );
 
-    // Audio recording states
     const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+    const speechHandleRef = useRef<LocalSpeechHandle | null>(null);
     const audioChunksRef = useRef<Blob[]>([]);
     const localAudioURLRef = useRef<string | null>(null);
     const localAudioBlobRef = useRef<Blob | null>(null);
 
-    // AI Audio Playback
     const outputAudioContextRef = useRef<AudioContext | null>(null);
     const sourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
     const [isPlayingModelAudio, setIsPlayingModelAudio] = useState(false);
-    let nextStartTime = 0; // For continuous model audio playback scheduling
+    let nextStartTime = 0;
 
-    // Certification Ref
     const certificateRef = useRef<HTMLDivElement>(null);
     const [isGeneratingCertificate, setIsGeneratingCertificate] = useState(false);
+    const [certBlockedNotice, setCertBlockedNotice] = useState<string | null>(null);
 
-    // Haptic Feedback
+    const activeLanguageName = useMemo(() => {
+        const matched = languages.find((l) => l.code === currentLanguage);
+        return matched?.name?.split('(')[0].trim() || 'English';
+    }, [currentLanguage]);
+
     const startHapticFeedback = (pattern: VibratePattern) => {
         triggerHaptic(pattern);
     };
 
-    // Resets all recording-related state and stops audio
     const resetRecordingState = useCallback(() => {
         if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
             mediaRecorderRef.current.stop();
         }
+        speechHandleRef.current?.stop();
         if (localAudioURLRef.current) {
             URL.revokeObjectURL(localAudioURLRef.current);
             localAudioURLRef.current = null;
         }
         localAudioBlobRef.current = null;
+        setRecordedBlobState(null);
         setIsRecording(false);
         setIsProcessing(false);
         setFeedback('');
         setAnalysisResult(null);
         setScore(null);
         setBadge(null);
-        // Stop model audio playback
         for (const source of sourcesRef.current.values()) {
             source.stop();
         }
@@ -101,16 +146,15 @@ const SetoranBerhadiah: React.FC = () => {
                     setSelectedSurahNumber(allSurahs[0].number);
                 }
             } catch (err) {
-                console.error("Failed to load surah list:", err);
-                setFeedback(t('failedToLoadSurahList' as TranslationKeys)); // FIX: Use translation key
+                console.error('Failed to load surah list:', err);
+                setFeedback(t('failedToLoadSurahList' as TranslationKeys));
             }
         };
         loadSurahs();
 
-        // Initialize output audio context
-        outputAudioContextRef.current = new (window.AudioContext || (window as any).webkitAudioContext)({ sampleRate: 24000 });
+        outputAudioContextRef.current = new (window.AudioContext ||
+            (window as any).webkitAudioContext)({ sampleRate: 24000 });
 
-        // Load user name from localStorage if exists
         const savedUserName = localStorage.getItem('user_name_for_certificate');
         if (savedUserName) {
             setUserName(savedUserName);
@@ -120,10 +164,10 @@ const SetoranBerhadiah: React.FC = () => {
             if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
                 mediaRecorderRef.current.stop();
             }
+            speechHandleRef.current?.stop();
             if (localAudioURLRef.current) {
                 URL.revokeObjectURL(localAudioURLRef.current);
             }
-            // Stop model audio playback
             for (const source of sourcesRef.current.values()) {
                 source.stop();
             }
@@ -137,32 +181,35 @@ const SetoranBerhadiah: React.FC = () => {
         const loadAyahsForQuiz = async () => {
             if (selectedSurahNumber) {
                 setAyahsForQuiz([]);
-                setFeedback(t('loadingAyahs' as TranslationKeys)); 
+                setCertBlockedNotice(null);
+                setFeedback(t('loadingAyahs' as TranslationKeys));
                 try {
                     const edition = getQuranEditionForLanguage(currentLanguage);
-                    const data = await fetchSurahWithTranslation(selectedSurahNumber, edition); 
+                    const data = await fetchSurahWithTranslation(selectedSurahNumber, edition);
                     const arabicEd = data[0];
-                    const translationEd = data[1]; 
+                    const translationEd = data[1];
                     const transliterationEd = data[2];
 
-                    const formattedAyahs: AyahForQuiz[] = arabicEd.ayahs.map((ayah: any, index: number) => ({
-                        number: ayah.number,
-                        surahNumber: arabicEd.number,
-                        surahName: arabicEd.englishName,
-                        numberInSurah: ayah.numberInSurah,
-                        text: ayah.text,
-                        translation: translationEd.ayahs[index]?.text || '',
-                        latin: transliterationEd.ayahs[index]?.text || '',
-                    }));
+                    const formattedAyahs: AyahForQuiz[] = arabicEd.ayahs.map(
+                        (ayah: any, index: number) => ({
+                            number: ayah.number,
+                            surahNumber: arabicEd.number,
+                            surahName: arabicEd.englishName,
+                            numberInSurah: ayah.numberInSurah,
+                            text: ayah.text,
+                            translation: translationEd.ayahs[index]?.text || '',
+                            latin: transliterationEd.ayahs[index]?.text || '',
+                        })
+                    );
                     if (cancelled) return;
                     setAyahsForQuiz(formattedAyahs);
                     setSelectedAyahIndex(0);
-                    setFeedback("");
-                    resetRecordingState(); // Reset recording state when surah changes
+                    setFeedback('');
+                    resetRecordingState();
                 } catch (err) {
-                    console.error("Failed to load ayahs for quiz:", err);
+                    console.error('Failed to load ayahs for quiz:', err);
                     if (!cancelled) {
-                        setFeedback(t('failedToLoadAyahsForQuiz' as TranslationKeys)); 
+                        setFeedback(t('failedToLoadAyahsForQuiz' as TranslationKeys));
                     }
                 }
             }
@@ -193,7 +240,6 @@ const SetoranBerhadiah: React.FC = () => {
         };
     }, [ayahsForQuiz, selectedAyahIndex, currentLanguage]);
 
-    // Play model audio (reusing geminiService decode functions)
     const playModelAudio = async (base64Audio: string) => {
         if (isPlayingModelAudio) {
             for (const source of sourcesRef.current.values()) {
@@ -206,14 +252,15 @@ const SetoranBerhadiah: React.FC = () => {
 
         try {
             if (!outputAudioContextRef.current) {
-                outputAudioContextRef.current = new (window.AudioContext || (window as any).webkitAudioContext)({ sampleRate: 24000 });
+                outputAudioContextRef.current = new (window.AudioContext ||
+                    (window as any).webkitAudioContext)({ sampleRate: 24000 });
             }
             const outputAudioContext = outputAudioContextRef.current;
             nextStartTime = Math.max(nextStartTime, outputAudioContext.currentTime);
 
-            const audioBytes = decodeAudio(base64Audio); 
-            const audioBuffer = await decodeAudioData(audioBytes, outputAudioContext, 24000, 1); 
-            
+            const audioBytes = decodeAudio(base64Audio);
+            const audioBuffer = await decodeAudioData(audioBytes, outputAudioContext, 24000, 1);
+
             const source = outputAudioContext.createBufferSource();
             source.buffer = audioBuffer;
             source.connect(outputAudioContext.destination);
@@ -227,40 +274,46 @@ const SetoranBerhadiah: React.FC = () => {
             sourcesRef.current.add(source);
             setIsPlayingModelAudio(true);
         } catch (e) {
-            console.error("Error playing model audio:", e);
-            alert(t('failedToPlayAIAudio' as TranslationKeys)); 
+            console.error('Error playing model audio:', e);
+            setFeedback(t('failedToPlayAIAudio' as TranslationKeys));
             setIsPlayingModelAudio(false);
         }
     };
 
     const startRecording = async () => {
         if (!ayahsForQuiz[selectedAyahIndex]) {
-            setFeedback(t('selectSurahAndAyahFirst' as TranslationKeys)); 
+            setFeedback(t('selectSurahAndAyahFirst' as TranslationKeys));
             return;
         }
-        resetRecordingState(); 
-        startHapticFeedback([50]); 
+        resetRecordingState();
+        startHapticFeedback([50]);
 
         try {
             const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
             mediaRecorderRef.current = new MediaRecorder(stream, { mimeType: 'audio/webm' });
             audioChunksRef.current = [];
 
+            speechHandleRef.current = startLiveArabicRecognition();
+
             mediaRecorderRef.current.ondataavailable = (event) => {
-                audioChunksRef.current.push(event.data);
+                if (event.data.size > 0) {
+                    audioChunksRef.current.push(event.data);
+                }
             };
 
             mediaRecorderRef.current.onstop = async () => {
                 stream.getTracks().forEach((track) => track.stop());
+                const finalTranscript = speechHandleRef.current?.stop() || '';
                 const blob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
                 localAudioBlobRef.current = blob;
                 localAudioURLRef.current = URL.createObjectURL(blob);
+                setRecordedBlobState(blob);
                 audioChunksRef.current = [];
                 setIsRecording(false);
-                
+
                 setIsProcessing(true);
                 setFeedback(t('sendingRecordingForAnalysis' as TranslationKeys));
-                
+
                 try {
                     const base64Audio = await processAudioForGemini(blob);
                     const targetText = ayahsForQuiz[selectedAyahIndex]?.text || '';
@@ -269,18 +322,38 @@ const SetoranBerhadiah: React.FC = () => {
                         mimeType: blob.type || 'audio/webm',
                         textToAnalyze: targetText,
                         languageHint: 'Arabic',
+                        responseLanguage: activeLanguageName,
+                        recognizedTranscript: finalTranscript,
                     });
                     setAnalysisResult(analysis);
-                    setFeedback(analysis.feedback);
+                    const localizedText = analysis.feedbackKey
+                        ? t(analysis.feedbackKey as TranslationKeys, analysis.feedbackParams)
+                        : analysis.feedback;
+                    setFeedback(localizedText);
+
                     const ayahObj = ayahsForQuiz[selectedAyahIndex];
                     const computedScore = typeof analysis.score === 'number' ? analysis.score : 0;
                     const computedBadge: 'gold' | 'silver' | 'bronze' | null =
-                        computedScore >= 90 ? 'gold' : computedScore >= 70 ? 'silver' : computedScore >= 50 ? 'bronze' : null;
+                        computedScore >= 90
+                            ? 'gold'
+                            : computedScore >= 70
+                              ? 'silver'
+                              : computedScore >= 50
+                                ? 'bronze'
+                                : null;
+
                     if (analysis.score !== undefined) {
                         setScore(analysis.score);
                         setBadge(computedBadge);
                     }
                     if (ayahObj) {
+                        const updatedSurahScores = recordSetoranAyahScore({
+                            surahNumber: ayahObj.surahNumber,
+                            ayahNumber: ayahObj.numberInSurah,
+                            score: computedScore,
+                        });
+                        setSurahScoresMap(updatedSurahScores);
+
                         addSetoranHistoryEntry({
                             title: `${ayahObj.surahName} · ${t('ayah' as TranslationKeys)} ${ayahObj.numberInSurah}`,
                             surahNumber: ayahObj.surahNumber,
@@ -288,12 +361,12 @@ const SetoranBerhadiah: React.FC = () => {
                             score: computedScore,
                             badge: computedBadge,
                             mode: analysis.isFallback ? 'local' : 'ai',
-                            feedbackPreview: (analysis.feedback || '').slice(0, 140),
+                            feedbackPreview: localizedText.slice(0, 140),
                         });
                     }
                     startHapticFeedback([50, 50, 50]);
                 } catch (error) {
-                    console.warn("Error analyzing recording:", error);
+                    console.warn('Error analyzing recording:', error);
                     setFeedback(t('failedToAnalyzeRecording' as TranslationKeys));
                 } finally {
                     setIsProcessing(false);
@@ -302,12 +375,11 @@ const SetoranBerhadiah: React.FC = () => {
             mediaRecorderRef.current.start();
             setIsRecording(true);
             setFeedback(t('recordingYourRecitation' as TranslationKeys));
-
         } catch (err) {
-            console.error("Error starting recording:", err);
-            setFeedback(t('failedToAccessMic' as TranslationKeys)); 
+            console.error('Error starting recording:', err);
+            setFeedback(t('failedToAccessMic' as TranslationKeys));
             setIsRecording(false);
-            startHapticFeedback([100, 30, 100]); 
+            startHapticFeedback([100, 30, 100]);
         }
     };
 
@@ -317,90 +389,145 @@ const SetoranBerhadiah: React.FC = () => {
         }
     };
 
+    const handleDownloadMyRecording = async () => {
+        if (!recordedBlobState || !currentAyah) return;
+        const fileName = buildIqroQuranFileName({
+            level: currentAyah.surahNumber,
+            pageNumber: currentAyah.numberInSurah,
+            latinText: currentAyah.surahName,
+            mimeType: recordedBlobState.type || 'audio/webm',
+        });
+        await downloadRecordingToDevice(recordedBlobState, fileName);
+    };
+
     const handleNextAyah = useCallback(() => {
         resetRecordingState();
-        setSelectedAyahIndex(prev => Math.min(prev + 1, ayahsForQuiz.length - 1));
+        setSelectedAyahIndex((prev) => Math.min(prev + 1, ayahsForQuiz.length - 1));
     }, [ayahsForQuiz.length, resetRecordingState]);
 
     const handlePrevAyah = useCallback(() => {
         resetRecordingState();
-        setSelectedAyahIndex(prev => Math.max(prev - 1, 0));
+        setSelectedAyahIndex((prev) => Math.max(prev - 1, 0));
     }, [resetRecordingState]);
 
     const currentAyah = ayahsForQuiz[selectedAyahIndex];
+    const activeSurahMeta = surahs.find((s) => s.number === selectedSurahNumber);
+    const activeSurahName =
+        currentAyah?.surahName || activeSurahMeta?.englishName || t('setoranBerhadiahTitle' as TranslationKeys);
+
+    const surahSummary = useMemo(
+        () =>
+            computeSurahScoringSummary(
+                selectedSurahNumber || 1,
+                ayahsForQuiz.length,
+                surahScoresMap
+            ),
+        [selectedSurahNumber, ayahsForQuiz.length, surahScoresMap]
+    );
+
+    const resolvedAnalysisFeedback = useMemo(() => {
+        if (!analysisResult) return '';
+        if (analysisResult.feedbackKey) {
+            return t(analysisResult.feedbackKey as TranslationKeys, analysisResult.feedbackParams);
+        }
+        return analysisResult.feedback;
+    }, [analysisResult, t]);
+
+    const getFallbackNoticeKey = (reason?: RecitationFallbackReason | null): TranslationKeys => {
+        if (reason === 'offline') return 'practiceOfflineReasonNotice' as TranslationKeys;
+        if (reason === 'network' || reason === 'server') {
+            return 'practiceNetworkErrorNotice' as TranslationKeys;
+        }
+        return 'practiceQuotaLimitNotice' as TranslationKeys;
+    };
 
     const handleUserNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         setUserName(e.target.value);
-        localStorage.setItem('user_name_for_certificate', e.target.value); // Save to local storage
+        localStorage.setItem('user_name_for_certificate', e.target.value);
     };
 
-    // Certificate data for CertificateGenerator component
-    const certificateData: CertificateData = {
+    const certificateData = {
         userName: userName || t('defaultIqroUser' as TranslationKeys),
-        levelTitle: currentAyah ? `${currentAyah.surahName} (${currentAyah.numberInSurah})` : t('setoranBerhadiahTitle' as TranslationKeys),
-        score: score !== null ? score : 0,
-        badge: badge,
+        levelTitle: `${t('surah')} ${activeSurahName} (${surahSummary.completedAyahs}/${surahSummary.totalAyahs} ${t('ayah')})`,
+        isSurahCertificate: true,
+        score: surahSummary.totalScoring,
+        badge: surahSummary.badge,
         date: new Date().toISOString(),
         appLanguage: currentLanguage,
     };
 
     const handleDownloadCertificate = async () => {
-        if (!certificateRef.current) return;
-        if (!userName) {
-            alert(t('enterYourNameForCertificate' as TranslationKeys));
+        if (!surahSummary.allAyahsCompleted) {
+            setCertBlockedNotice(t('setoranSurahCertGateBlocked' as TranslationKeys));
             return;
         }
-
+        if (!certificateRef.current) return;
+        if (!userName.trim()) {
+            setCertBlockedNotice(t('enterYourNameForCertificate' as TranslationKeys));
+            return;
+        }
+        setCertBlockedNotice(null);
         setIsGeneratingCertificate(true);
         try {
-            // Temporarily show the hidden certificate div to render it correctly for html2canvas
             certificateRef.current.style.display = 'block';
-            const canvas = await html2canvas(certificateRef.current, { 
-                scale: 2, 
-                useCORS: true, 
-                backgroundColor: '#fdfbf7', // Ensure background is set for consistent rendering
+            const canvas = await html2canvas(certificateRef.current, {
+                scale: 2,
+                useCORS: true,
+                backgroundColor: '#fdfbf7',
             });
-            certificateRef.current.style.display = 'none'; // Hide it again
+            certificateRef.current.style.display = 'none';
 
             const imgData = canvas.toDataURL('image/png');
             const link = document.createElement('a');
             link.href = imgData;
-            link.download = `${t('sertifikatKelulusanIqro' as TranslationKeys)}_Setoran_${currentAyah?.surahName}_Ayah_${currentAyah?.numberInSurah}.png`;
+            link.download = `IQRO_QURAN_Setoran_${activeSurahName.replace(/\s+/g, '_')}_Score_${surahSummary.totalScoring}.png`;
             document.body.appendChild(link);
             link.click();
             document.body.removeChild(link);
         } catch (error) {
-            console.error("Error generating certificate:", error);
-            alert(t('failedToGenerateCertificate' as TranslationKeys));
+            console.error('Error generating certificate:', error);
+            setCertBlockedNotice(t('failedToGenerateCertificate' as TranslationKeys));
         } finally {
             setIsGeneratingCertificate(false);
         }
     };
 
-
     return (
-        <div className="max-w-4xl mx-auto space-y-8 animate-in fade-in duration-500 pb-12">
-            <div className="flex items-center justify-between">
-                <h1 className="text-3xl font-black text-emerald-dark dark:text-white">{t('setoranBerhadiahTitle' as TranslationKeys)}</h1>
-                <button onClick={() => navigate(-1)} className="p-2 rounded-full hover:bg-gray-200 dark:hover:bg-gray-700 min-h-[44px] min-w-[44px]" aria-label={t('cancel' as TranslationKeys)}>
+        <div className="max-w-4xl mx-auto space-y-6 sm:space-y-8 animate-in fade-in duration-500 pb-12 min-w-0">
+            <div className="flex items-center justify-between gap-3">
+                <h1 className="text-2xl sm:text-3xl font-black text-emerald-dark dark:text-white break-words">
+                    {t('setoranBerhadiahTitle' as TranslationKeys)}
+                </h1>
+                <button
+                    type="button"
+                    onClick={() => navigate(-1)}
+                    className="p-2 rounded-full hover:bg-gray-200 dark:hover:bg-gray-700 min-h-[44px] min-w-[44px] flex items-center justify-center shrink-0"
+                    aria-label={t('cancel' as TranslationKeys)}
+                >
                     <X size={24} />
                 </button>
             </div>
-            <p className="text-slate-500 text-center">{t('setoranBerhadiahInstruction' as TranslationKeys)}</p>
+            <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 text-center">
+                {t('setoranBerhadiahInstruction' as TranslationKeys)}
+            </p>
 
-            <div className="bg-white dark:bg-dark-blue-card p-6 rounded-3xl shadow-xl border border-slate-100 dark:border-slate-700 space-y-6">
+            {/* 1. Surah & Ayah Selector + Arabic Reader Box */}
+            <div className="bg-white dark:bg-dark-blue-card p-5 sm:p-6 rounded-3xl shadow-xl border border-slate-100 dark:border-slate-700 space-y-5">
                 <div className="space-y-2">
-                    <label htmlFor="surah-select" className="block text-sm font-semibold text-gray-700 dark:text-gray-300 flex items-center gap-2">
+                    <label
+                        htmlFor="surah-select"
+                        className="block text-sm font-semibold text-gray-700 dark:text-gray-300 flex items-center gap-2"
+                    >
                         <BookOpen size={16} /> {t('selectASurah' as TranslationKeys)}
                     </label>
                     <select
                         id="surah-select"
                         value={selectedSurahNumber || ''}
-                        onChange={(e) => setSelectedSurahNumber(parseInt(e.target.value))}
-                        className="w-full p-3 bg-gray-100 dark:bg-dark-blue border-2 border-gray-200 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-emerald-dark"
+                        onChange={(e) => setSelectedSurahNumber(parseInt(e.target.value, 10))}
+                        className="w-full p-3 bg-gray-100 dark:bg-dark-blue border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-emerald-dark min-h-[44px] font-semibold"
                         aria-label={t('selectASurah' as TranslationKeys)}
                     >
-                        {surahs.map(surah => (
+                        {surahs.map((surah) => (
                             <option key={surah.number} value={surah.number}>
                                 {surah.number}. {surah.englishName} ({surah.name})
                             </option>
@@ -416,50 +543,73 @@ const SetoranBerhadiah: React.FC = () => {
                 ) : (
                     <div className="space-y-4">
                         <div className="relative">
-                            <label htmlFor="ayah-select" className="block text-sm font-semibold text-gray-700 dark:text-gray-300 flex items-center gap-2 mb-1">
-                                <ChevronDown size={16} /> {t('selectAyah' as TranslationKeys)} ({selectedAyahIndex + 1}/{ayahsForQuiz.length})
+                            <label
+                                htmlFor="ayah-select"
+                                className="block text-sm font-semibold text-gray-700 dark:text-gray-300 flex items-center gap-2 mb-1"
+                            >
+                                <ChevronDown size={16} /> {t('selectAyah' as TranslationKeys)} (
+                                <span className="tabular-nums">
+                                    {selectedAyahIndex + 1}/{ayahsForQuiz.length}
+                                </span>
+                                )
                             </label>
                             <select
                                 id="ayah-select"
                                 value={selectedAyahIndex}
                                 onChange={(e) => {
-                                    setSelectedAyahIndex(parseInt(e.target.value));
+                                    setSelectedAyahIndex(parseInt(e.target.value, 10));
                                     resetRecordingState();
                                 }}
-                                className="w-full p-3 bg-gray-100 dark:bg-dark-blue border-2 border-gray-200 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-emerald-dark"
+                                className="w-full p-3 bg-gray-100 dark:bg-dark-blue border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-emerald-dark min-h-[44px]"
                                 aria-label={t('selectAyahForQuiz' as TranslationKeys)}
                             >
-                                {ayahsForQuiz.map((ayah, index) => (
-                                    <option key={ayah.number} value={index}>
-                                        {t('ayah' as TranslationKeys)} {ayah.numberInSurah} - {ayah.text.substring(0, 50)}...
-                                    </option>
-                                ))}
+                                {ayahsForQuiz.map((ayah, index) => {
+                                    const ayahScore =
+                                        surahScoresMap[String(ayah.surahNumber)]?.[
+                                            String(ayah.numberInSurah)
+                                        ]?.score;
+                                    const doneMark =
+                                        typeof ayahScore === 'number' ? ` · ✓ ${ayahScore}%` : '';
+                                    return (
+                                        <option key={ayah.number} value={index}>
+                                            {t('ayah' as TranslationKeys)} {ayah.numberInSurah}
+                                            {doneMark}
+                                        </option>
+                                    );
+                                })}
                             </select>
                         </div>
+
                         <div
                             dir="rtl"
                             lang="ar"
-                            className="text-center bg-gray-50 dark:bg-dark-blue p-5 sm:p-7 rounded-xl font-arabic text-2xl sm:text-3xl md:text-4xl leading-[2.45] sm:leading-[2.6] text-slate-900 dark:text-white break-words"
+                            className="text-center bg-slate-50 dark:bg-dark-blue px-5 py-6 sm:px-8 sm:py-8 rounded-2xl border border-slate-200 dark:border-slate-700 font-arabic text-2xl sm:text-3xl md:text-4xl !leading-[2.35] sm:!leading-[2.5] text-slate-900 dark:text-white break-words"
                         >
                             {currentAyah.text}
                         </div>
-                        <p className="text-center text-sm text-gray-600 dark:text-gray-400 italic">
+
+                        <p className="text-center text-sm text-slate-600 dark:text-slate-300 italic leading-relaxed px-2">
                             "{dynamicMeaning || currentAyah.translation}"
                         </p>
-                        <div className="flex justify-between items-center text-sm text-gray-500">
+
+                        <div className="flex justify-between items-center text-sm text-slate-600 dark:text-slate-300 gap-2 pt-1">
                             <button
+                                type="button"
                                 onClick={handlePrevAyah}
                                 disabled={selectedAyahIndex === 0}
-                                className="px-3 py-1 bg-gray-200 dark:bg-gray-700 rounded-md disabled:opacity-50 min-h-[44px] min-w-[44px] flex items-center justify-center"
+                                className="px-4 py-2 bg-gray-200 dark:bg-gray-700 rounded-xl font-bold disabled:opacity-40 min-h-[44px] flex items-center justify-center"
                                 aria-label={t('previous' as TranslationKeys)}
                             >
                                 {t('previous' as TranslationKeys)}
                             </button>
-                            <span>QS. {currentAyah.surahName}: {currentAyah.numberInSurah}</span>
+                            <span className="font-bold text-xs sm:text-sm tabular-nums text-center">
+                                QS. {currentAyah.surahName}: {currentAyah.numberInSurah}
+                            </span>
                             <button
+                                type="button"
                                 onClick={handleNextAyah}
                                 disabled={selectedAyahIndex === ayahsForQuiz.length - 1}
-                                className="px-3 py-1 bg-gray-200 dark:bg-gray-700 rounded-md disabled:opacity-50 min-h-[44px] min-w-[44px] flex items-center justify-center"
+                                className="px-4 py-2 bg-gray-200 dark:bg-gray-700 rounded-xl font-bold disabled:opacity-40 min-h-[44px] flex items-center justify-center"
                                 aria-label={t('next' as TranslationKeys)}
                             >
                                 {t('next' as TranslationKeys)}
@@ -471,70 +621,258 @@ const SetoranBerhadiah: React.FC = () => {
 
             <SystemStatusStrip compact />
 
-            <div className="bg-white dark:bg-dark-blue-card p-6 rounded-3xl shadow-xl border border-slate-100 dark:border-slate-700 text-center">
-                <div className={`w-32 h-32 mx-auto rounded-full flex items-center justify-center mb-8 transition-all duration-500 ${isRecording ? 'bg-red-500 animate-pulse shadow-lg shadow-red-500/50' : 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600'}`}>
-                    {isProcessing ? <Loader2 size={48} className="animate-spin text-emerald-600" /> : <Mic size={48} className={isRecording ? 'text-white' : ''} />}
+            {/* 2. Microphone Recorder Card + "tips recording" directly below the microphone image */}
+            <div className="bg-white dark:bg-dark-blue-card p-6 sm:p-8 rounded-3xl shadow-xl border border-slate-100 dark:border-slate-700 text-center space-y-4">
+                <div className="flex flex-col items-center gap-3">
+                    <div
+                        className={`w-28 h-28 sm:w-32 sm:h-32 rounded-full flex items-center justify-center transition-colors shadow-sm ${
+                            isRecording
+                                ? 'bg-red-600 text-white shadow-lg shadow-red-600/30'
+                                : 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-300'
+                        }`}
+                    >
+                        {isProcessing ? (
+                            <Loader2 size={46} className="animate-spin text-emerald-600" />
+                        ) : (
+                            <Mic size={46} className={isRecording ? 'text-white' : ''} />
+                        )}
+                    </div>
+
+                    <RecordingTipsButton />
                 </div>
 
-                <div className="space-y-4 mb-8">
-                    <p className={`text-xl font-bold ${isRecording ? 'text-red-500' : 'text-slate-900 dark:text-white'}`}>
+                <div className="space-y-2">
+                    <p
+                        className={`text-lg sm:text-xl font-bold ${
+                            isRecording ? 'text-red-600' : 'text-slate-900 dark:text-white'
+                        }`}
+                    >
                         {isRecording ? t('listening' as TranslationKeys) : t('readyToRecord' as TranslationKeys)}
                     </p>
-                    <p className="text-slate-500 italic max-w-sm mx-auto">{feedback || t('pressToStartRecording' as TranslationKeys)}</p>
+                    <p className="text-sm text-slate-500 dark:text-slate-400 italic max-w-md mx-auto">
+                        {feedback || t('pressToStartRecording' as TranslationKeys)}
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {t('setoranOfflineSavedHint' as TranslationKeys)}
+                    </p>
                 </div>
 
                 <button
+                    type="button"
                     onClick={isRecording ? stopRecording : startRecording}
-                    className={`px-10 py-4 rounded-2xl font-black text-lg transition-all transform hover:scale-105 active:scale-95 flex items-center gap-3 mx-auto shadow-lg min-h-[44px] ${isRecording ? 'bg-slate-900 text-white' : 'bg-emerald-600 text-white hover:bg-emerald-700'}`}
+                    className={`px-8 sm:px-10 py-3.5 sm:py-4 rounded-2xl font-black text-base sm:text-lg transition-transform active:scale-95 flex items-center gap-3 mx-auto shadow-lg min-h-[48px] ${
+                        isRecording
+                            ? 'bg-slate-900 text-white'
+                            : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                    }`}
                     disabled={isProcessing || !currentAyah}
-                    aria-label={isRecording ? t('stopRecording' as TranslationKeys) : t('startSetoran' as TranslationKeys)}
+                    aria-label={
+                        isRecording
+                            ? t('stopRecording' as TranslationKeys)
+                            : t('startSetoran' as TranslationKeys)
+                    }
                 >
-                    {isProcessing ? <Loader2 size={24} className="animate-spin" /> : (isRecording ? <><StopCircle size={24} fill="currentColor" /> {t('stopRecording' as TranslationKeys)}</> : <><Mic size={24} /> {t('startSetoran' as TranslationKeys)}</>)}
+                    {isProcessing ? (
+                        <Loader2 size={24} className="animate-spin" />
+                    ) : isRecording ? (
+                        <>
+                            <StopCircle size={24} fill="currentColor" />{' '}
+                            {t('stopRecording' as TranslationKeys)}
+                        </>
+                    ) : (
+                        <>
+                            <Mic size={24} /> {t('startSetoran' as TranslationKeys)}
+                        </>
+                    )}
                 </button>
             </div>
 
+            {/* 3. Analysis Result (Translated & Fallback Aware) */}
             {analysisResult && (
-                <div className="bg-amber-500/10 dark:bg-amber-400/5 border border-amber-500/20 rounded-2xl p-6 space-y-4">
-                    <h3 className="font-bold text-lg flex items-center gap-2 text-amber-700 dark:text-amber-400">
-                        <AlertCircle size={20} /> {t('analysisResult' as TranslationKeys)}
-                    </h3>
-                    <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">{analysisResult.feedback}</p>
-                    {score !== null && (
-                        <div className="flex items-center gap-2 text-xl font-bold text-emerald-dark dark:text-emerald-light">
-                            {t('yourScore' as TranslationKeys)}: {score}% {badge && (
-                                <span className="ml-2">
-                                    {badge === 'gold' && <Award size={24} fill="#FFD700" className="text-gold-light" />}
-                                    {badge === 'silver' && <Award size={24} fill="#C0C0C0" className="text-slate-400" />}
-                                    {badge === 'bronze' && <Award size={24} fill="#CD7F32" className="text-amber-700" />}
-                                </span>
-                            )}
+                <div className="bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 rounded-2xl p-5 sm:p-6 space-y-4">
+                    {analysisResult.isFallback && (
+                        <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-xs flex items-start gap-2">
+                            <AlertTriangle
+                                size={16}
+                                className="shrink-0 mt-0.5 text-amber-600 dark:text-amber-400"
+                            />
+                            <p className="leading-relaxed font-medium">
+                                {t(getFallbackNoticeKey(analysisResult.fallbackReason))}
+                            </p>
                         </div>
                     )}
-                    {analysisResult.modelAudio && (
-                        <div className="flex items-center gap-3 bg-slate-50 dark:bg-slate-700 p-3 rounded-lg mt-4">
+
+                    <h3 className="font-bold text-lg flex items-center gap-2 text-emerald-800 dark:text-emerald-300">
+                        <AlertCircle size={20} /> {t('analysisResult' as TranslationKeys)}
+                    </h3>
+                    <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
+                        {resolvedAnalysisFeedback}
+                    </p>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                        {score !== null && (
+                            <div className="flex items-center gap-2 text-xl font-black text-emerald-dark dark:text-emerald-light tabular-nums">
+                                <span>
+                                    {t('yourScore' as TranslationKeys)}: {score}%
+                                </span>
+                                {badge && (
+                                    <span>
+                                        {badge === 'gold' && (
+                                            <Award size={24} fill="#FFD700" className="text-gold-light" />
+                                        )}
+                                        {badge === 'silver' && (
+                                            <Award size={24} fill="#C0C0C0" className="text-slate-400" />
+                                        )}
+                                        {badge === 'bronze' && (
+                                            <Award size={24} fill="#CD7F32" className="text-amber-700" />
+                                        )}
+                                    </span>
+                                )}
+                            </div>
+                        )}
+
+                        {recordedBlobState && (
                             <button
-                                onClick={() => playModelAudio(analysisResult.modelAudio!)}
-                                className={`p-2 rounded-full transition-all min-h-[44px] min-w-[44px] ${isPlayingModelAudio ? 'bg-purple-600 text-white' : 'bg-gray-200 dark:bg-gray-600'}`}
-                                aria-label={isPlayingModelAudio ? t('pauseModelAudio' as TranslationKeys) : t('playModelAudio' as TranslationKeys)}
+                                type="button"
+                                onClick={() => void handleDownloadMyRecording()}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 dark:bg-slate-700 hover:bg-slate-900 text-white text-xs font-bold min-h-[40px]"
+                            >
+                                <Download size={14} />
+                                <span>{t('practiceDownloadBtn' as TranslationKeys)}</span>
+                            </button>
+                        )}
+                    </div>
+
+                    {analysisResult.modelAudio && (
+                        <div className="flex items-center gap-3 bg-white dark:bg-slate-800 p-3 rounded-xl border border-slate-200 dark:border-slate-700">
+                            <button
+                                type="button"
+                                onClick={() => void playModelAudio(analysisResult.modelAudio!)}
+                                className={`p-2 rounded-full transition min-h-[44px] min-w-[44px] flex items-center justify-center ${
+                                    isPlayingModelAudio
+                                        ? 'bg-emerald-600 text-white'
+                                        : 'bg-gray-200 dark:bg-gray-600'
+                                }`}
+                                aria-label={
+                                    isPlayingModelAudio
+                                        ? t('pauseModelAudio' as TranslationKeys)
+                                        : t('playModelAudio' as TranslationKeys)
+                                }
                             >
                                 {isPlayingModelAudio ? <Pause size={20} /> : <Play size={20} />}
                             </button>
-                            <p className="text-sm text-slate-700 dark:text-slate-300">{t('listenToCorrectPronunciation' as TranslationKeys)}</p>
+                            <p className="text-sm text-slate-700 dark:text-slate-300">
+                                {t('listenToCorrectPronunciation' as TranslationKeys)}
+                            </p>
                         </div>
                     )}
                 </div>
             )}
-            
-            {score !== null && score >= 50 && (
-                <div className="bg-white dark:bg-dark-blue-card p-6 rounded-2xl shadow-md border border-slate-100 dark:border-slate-700 space-y-4">
+
+            {/* 4. Surah SCORING Panel & TOTAL SCORING */}
+            {ayahsForQuiz.length > 0 && (
+                <div className="bg-white dark:bg-dark-blue-card p-5 sm:p-6 rounded-3xl shadow-lg border border-slate-200 dark:border-slate-700 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+                        <div className="flex items-center gap-2.5">
+                            <div className="p-2 rounded-xl bg-amber-100 dark:bg-amber-900/50 text-amber-700 dark:text-amber-300">
+                                <Trophy size={20} />
+                            </div>
+                            <div>
+                                <h3 className="font-black text-base sm:text-lg text-slate-900 dark:text-white">
+                                    {t('setoranSurahScoringTitle' as TranslationKeys)} · {activeSurahName}
+                                </h3>
+                                <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                                    {t('setoranCompletedAyahsLabel' as TranslationKeys)}:{' '}
+                                    {surahSummary.completedAyahs} / {surahSummary.totalAyahs}
+                                </p>
+                            </div>
+                        </div>
+
+                        <div className="px-4 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-300 dark:border-emerald-700 text-right">
+                            <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 uppercase">
+                                {t('scoringTotalLabel' as TranslationKeys)}
+                            </p>
+                            <p className="text-xl sm:text-2xl font-black text-emerald-900 dark:text-white tabular-nums">
+                                {surahSummary.totalScoring}%
+                            </p>
+                        </div>
+                    </div>
+
+                    {/* Ayah completion quick-jump badges */}
+                    <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto py-1">
+                        {ayahsForQuiz.map((ayah, idx) => {
+                            const entry =
+                                surahScoresMap[String(ayah.surahNumber)]?.[
+                                    String(ayah.numberInSurah)
+                                ];
+                            const done = typeof entry?.score === 'number';
+                            const isActive = idx === selectedAyahIndex;
+                            return (
+                                <button
+                                    key={ayah.number}
+                                    type="button"
+                                    onClick={() => {
+                                        setSelectedAyahIndex(idx);
+                                        resetRecordingState();
+                                    }}
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold tabular-nums border transition min-h-[34px] ${
+                                        done
+                                            ? 'bg-emerald-50 dark:bg-emerald-900/40 border-emerald-400 dark:border-emerald-600 text-emerald-800 dark:text-emerald-200'
+                                            : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                                    } ${isActive ? 'ring-2 ring-emerald-500' : ''}`}
+                                >
+                                    {done && <CheckCircle2 size={12} />}
+                                    <span>
+                                        {ayah.numberInSurah}
+                                        {done ? ` (${entry.score}%)` : ''}
+                                    </span>
+                                </button>
+                            );
+                        })}
+                    </div>
+                </div>
+            )}
+
+            {/* 5. IQRO QURAN Certificate Section (Strictly Gated Until ALL Verses of Selected Surah Are Completed) */}
+            {ayahsForQuiz.length > 0 && (
+                <div className="bg-white dark:bg-dark-blue-card p-6 rounded-3xl shadow-md border border-slate-200 dark:border-slate-700 space-y-4">
                     <h3 className="text-lg font-bold text-emerald-dark dark:text-white flex items-center gap-2">
-                        <Award size={20} /> {t('sertifikatKelulusanIqro' as TranslationKeys)}
+                        <Award size={20} className="text-gold-dark" />{' '}
+                        {t('sertifikatKelulusanIqro' as TranslationKeys)} · IQRO QURAN
                     </h3>
-                    <p className="text-sm text-gray-600 dark:text-gray-300">{t('certificateInstruction' as TranslationKeys)}</p>
-                    
+
+                    {surahSummary.allAyahsCompleted ? (
+                        <p className="text-sm text-emerald-700 dark:text-emerald-300 font-semibold">
+                            {t('setoranSurahCertReadyDesc' as TranslationKeys, {
+                                surah: activeSurahName,
+                            })}
+                        </p>
+                    ) : (
+                        <div className="p-4 rounded-2xl bg-red-50 dark:bg-red-950/50 border border-red-300 dark:border-red-700 text-red-800 dark:text-red-200 text-xs sm:text-sm font-bold flex items-start gap-2.5">
+                            <Lock size={18} className="shrink-0 mt-0.5 text-red-600 dark:text-red-400" />
+                            <div className="space-y-1">
+                                <p>{t('setoranSurahCertGateBlocked' as TranslationKeys)}</p>
+                                <p className="text-xs font-semibold tabular-nums">
+                                    {t('setoranCompletedAyahsLabel' as TranslationKeys)}:{' '}
+                                    {surahSummary.completedAyahs} / {surahSummary.totalAyahs}
+                                </p>
+                            </div>
+                        </div>
+                    )}
+
+                    {certBlockedNotice && surahSummary.allAyahsCompleted && (
+                        <p className="text-xs font-bold text-red-600 dark:text-red-400">
+                            {certBlockedNotice}
+                        </p>
+                    )}
+
                     <div className="space-y-2">
-                        <label htmlFor="user-name-input-cert" className="block text-sm font-semibold text-gray-700 dark:text-gray-300 flex items-center gap-2">
-                            <User size={16} /> {t('enterYourNameForCertificate' as TranslationKeys)}
+                        <label
+                            htmlFor="user-name-input-cert"
+                            className="block text-sm font-semibold text-gray-700 dark:text-gray-300 flex items-center gap-2"
+                        >
+                            <User size={16} />{' '}
+                            {t('enterYourNameForCertificate' as TranslationKeys)}
                         </label>
                         <input
                             id="user-name-input-cert"
@@ -542,28 +880,46 @@ const SetoranBerhadiah: React.FC = () => {
                             value={userName}
                             onChange={handleUserNameChange}
                             placeholder={t('yourName' as TranslationKeys)}
-                            className="w-full p-3 bg-gray-100 dark:bg-dark-blue border-2 border-gray-200 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-emerald-dark"
+                            className="w-full p-3 bg-gray-100 dark:bg-dark-blue border-2 border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-emerald-dark"
                             aria-label={t('enterYourNameForCertificate' as TranslationKeys)}
                         />
                     </div>
-                    
+
                     <button
+                        type="button"
                         onClick={handleDownloadCertificate}
-                        className="w-full bg-gold-dark text-white font-bold py-3 px-4 rounded-lg flex items-center justify-center gap-2 hover:bg-gold-light transition"
-                        disabled={isGeneratingCertificate || !userName}
+                        className={`w-full font-bold py-3 px-4 rounded-xl flex items-center justify-center gap-2 transition min-h-[44px] ${
+                            surahSummary.allAyahsCompleted && userName.trim()
+                                ? 'bg-gold-dark text-white hover:bg-gold-light'
+                                : 'bg-slate-300 dark:bg-slate-700 text-slate-500 dark:text-slate-400 cursor-not-allowed'
+                        }`}
+                        disabled={
+                            isGeneratingCertificate ||
+                            !userName.trim() ||
+                            !surahSummary.allAyahsCompleted
+                        }
                         aria-label={t('downloadCertificate' as TranslationKeys)}
                     >
-                        {isGeneratingCertificate ? <Loader2 size={20} className="animate-spin" /> : <Download size={20} />} {t('downloadCertificate' as TranslationKeys)}
+                        {isGeneratingCertificate ? (
+                            <Loader2 size={20} className="animate-spin" />
+                        ) : (
+                            <Download size={20} />
+                        )}{' '}
+                        {t('downloadCertificate' as TranslationKeys)}
                     </button>
                 </div>
             )}
-            {/* Render the CertificateGenerator component off-screen for html2canvas to capture */}
+
+            {/* Off-screen Certificate target */}
             <div style={{ position: 'absolute', left: '-9999px', top: '-9999px', zIndex: -1 }}>
-                <CertificateGenerator certificateRef={certificateRef} data={certificateData} userNameInput={userName} />
+                <CertificateGenerator
+                    certificateRef={certificateRef}
+                    data={certificateData}
+                    userNameInput={userName}
+                />
             </div>
         </div>
     );
 };
 
 export default SetoranBerhadiah;
-    

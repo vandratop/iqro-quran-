@@ -2,7 +2,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { Mic, StopCircle, Trash2, Download, Loader2, AlertCircle, Headphones, MessageSquareText, Play, Pause, X, FileText } from 'lucide-react';
 import { encodeAudio, decodeAudio, decodeAudioData } from '../services/geminiService';
-import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
+import { useTranslation, TranslationKeys, languages } from '../contexts/LanguageContext';
 import { analyzeRecitation, processAudioForGemini, RecitationAnalysisResponse } from '../services/vocalStudioService';
 import { useApiHealth } from '../contexts/ApiHealthContext';
 import AudioTranscribePanel from '../components/AudioTranscribePanel';
@@ -11,9 +11,10 @@ import { triggerHaptic } from '../utils/haptics';
 import { safePlayMedia } from '../utils/mediaPlayback';
 import { addSetoranHistoryEntry } from '../utils/setoranHistory';
 import SystemStatusStrip from '../components/ui/SystemStatusStrip';
+import RecordingTipsButton from '../components/ui/RecordingTipsButton';
 
 const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for consistency with pages
-  const { t } = useTranslation();
+  const { t, currentLanguage } = useTranslation();
   const { isVocalStudioApiHealthy, setVocalStudioApiHealthy, triggerApiHealthCheck } = useApiHealth();
   const [studioMode, setStudioMode] = useState<'live' | 'transcribe'>('live');
   const [isRecording, setIsRecording] = useState(false);
@@ -374,13 +375,18 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
         setFeedback(t('aiGeneratingFeedback' as TranslationKeys));
         try {
           const base64Audio = await processAudioForGemini(blob);
+          const cleanLang = languages.find(l => l.code === currentLanguage)?.name?.split('(')[0].trim() || 'English';
           const analysis = await analyzeRecitation({
             audioBase64: base64Audio,
             mimeType: blob.type || 'audio/webm',
             languageHint: 'Arabic',
+            responseLanguage: cleanLang,
           });
           setAnalysisResult(analysis);
-          setFeedback(analysis.feedback);
+          const localizedFb = analysis.feedbackKey
+            ? t(analysis.feedbackKey as TranslationKeys, analysis.feedbackParams)
+            : analysis.feedback;
+          setFeedback(localizedFb);
 
           if (analysis.error) {
             setVocalStudioApiHealthy(false);
@@ -397,7 +403,7 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
               score: computedScore,
               badge: computedBadge,
               mode: analysis.isFallback ? 'local' : 'ai',
-              feedbackPreview: (analysis.feedback || '').slice(0, 140),
+              feedbackPreview: localizedFb.slice(0, 140),
             });
           }
 
@@ -558,8 +564,11 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
       ) : (
         <>
       <div className="bg-white dark:bg-slate-800 rounded-2xl sm:rounded-3xl p-5 sm:p-8 md:p-10 shadow-xl border border-slate-100 dark:border-slate-700 text-center min-w-0 overflow-hidden">
-        <div className={`w-24 h-24 sm:w-32 sm:h-32 mx-auto rounded-full flex items-center justify-center mb-6 sm:mb-8 transition-all duration-500 ${isRecording ? 'bg-red-500 animate-pulse shadow-lg shadow-red-500/50' : 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600'}`}>
-           {isProcessing ? <Loader2 className="w-10 h-10 sm:w-12 sm:h-12 animate-spin text-emerald-600" /> : <Mic className={`w-10 h-10 sm:w-12 sm:h-12 ${isRecording ? 'text-white' : ''}`} />}
+        <div className="flex flex-col items-center gap-3 mb-6 sm:mb-8">
+          <div className={`w-24 h-24 sm:w-32 sm:h-32 rounded-full flex items-center justify-center transition-colors ${isRecording ? 'bg-red-600 shadow-lg shadow-red-600/35' : 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600'}`}>
+             {isProcessing ? <Loader2 className="w-10 h-10 sm:w-12 sm:h-12 animate-spin text-emerald-600" /> : <Mic className={`w-10 h-10 sm:w-12 sm:h-12 ${isRecording ? 'text-white' : ''}`} />}
+          </div>
+          <RecordingTipsButton />
         </div>
 
         {/* Audio Waveform Visualizer */}
@@ -646,7 +655,9 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
                           />
                         )}
                          <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed pt-2 break-words">
-                            {analysisResult?.feedback || t('noTranscriptionYet' as TranslationKeys)}
+                            {analysisResult?.feedbackKey
+                              ? t(analysisResult.feedbackKey as TranslationKeys, analysisResult.feedbackParams)
+                              : (analysisResult?.feedback || t('noTranscriptionYet' as TranslationKeys))}
                          </p>
                     </>
                 ) : (

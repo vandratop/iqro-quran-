@@ -28,6 +28,9 @@ const CertificatePage: React.FC = () => {
   const levelObj = iqroData.find((l) => l.level === numericLevel);
   const levelSummary = getLevelSummary(numericLevel, levelObj?.sections.length || 30);
 
+  const totalPages = levelObj?.sections.length || 30;
+  const allExamsDone = totalPages > 0 && levelSummary.examPagesScored >= totalPages;
+
   const parsedParamScore = scoreParam ? parseInt(scoreParam, 10) : NaN;
   const score = Number.isFinite(parsedParamScore)
     ? parsedParamScore
@@ -57,7 +60,7 @@ const CertificatePage: React.FC = () => {
   };
 
   const handleDownloadCertificate = async () => {
-    if (!certificateRef.current) return;
+    if (!certificateRef.current || !allExamsDone) return;
 
     setIsGenerating(true);
     try {
@@ -130,6 +133,18 @@ const CertificatePage: React.FC = () => {
           </div>
         </div>
 
+        {!allExamsDone && (
+          <div className="p-4 rounded-2xl bg-red-50 dark:bg-red-950/50 border border-red-300 dark:border-red-700 text-red-800 dark:text-red-200 text-xs sm:text-sm font-bold space-y-1 text-center">
+            <p>{t('examCertGateBlocked' as TranslationKeys)}</p>
+            <p className="text-xs font-semibold tabular-nums">
+              {t('examCertProgressSummary' as TranslationKeys, {
+                done: levelSummary.examPagesScored,
+                total: totalPages,
+              })}
+            </p>
+          </div>
+        )}
+
         <div className="space-y-2">
           <label
             htmlFor="user-name-input"
@@ -151,8 +166,12 @@ const CertificatePage: React.FC = () => {
 
         <button
           onClick={handleDownloadCertificate}
-          className="w-full bg-emerald-600 text-white font-bold py-3 px-4 rounded-lg flex items-center justify-center gap-2 mt-6 hover:bg-emerald-700 transition min-h-[44px]"
-          disabled={isGenerating || !userName}
+          className={`w-full font-bold py-3 px-4 rounded-lg flex items-center justify-center gap-2 mt-6 transition min-h-[44px] ${
+            allExamsDone
+              ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+              : 'bg-slate-300 dark:bg-slate-700 text-slate-500 dark:text-slate-400 cursor-not-allowed'
+          }`}
+          disabled={isGenerating || !userName || !allExamsDone}
           aria-label={t('downloadCertificate' as TranslationKeys)}
         >
           {isGenerating ? (

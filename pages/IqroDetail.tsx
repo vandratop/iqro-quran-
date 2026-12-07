@@ -65,30 +65,53 @@ const IqroDetail: React.FC = () => {
             </button>
             <IqroModule t={t} levelData={levelData} />
 
-            {(isLevelCompleted || scoreSummary.totalScoring > 0) && (
-                <div className="mt-6 p-5 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 text-center space-y-3">
-                    {isLevelCompleted && (
-                        <p className="text-base sm:text-lg font-bold text-emerald-dark dark:text-white">
-                            {t('levelCompletedMessage' as TranslationKeys)}
-                        </p>
-                    )}
-                    <div className="flex flex-wrap items-center justify-center gap-3 text-xs sm:text-sm font-bold text-slate-700 dark:text-slate-200 tabular-nums">
-                        <span>{t('scoringTotalLabel' as TranslationKeys)}: {certScore}%</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{t('scoringPracticeCol' as TranslationKeys)}: {scoreSummary.avgPracticeScore}%</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{t('scoringExamCol' as TranslationKeys)}: {scoreSummary.avgExamScore}%</span>
+            {(() => {
+                const totalPages = levelData.sections.length;
+                const allExamsDone = totalPages > 0 && scoreSummary.examPagesScored >= totalPages;
+                return (
+                    <div className="mt-6 p-5 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 text-center space-y-3">
+                        {isLevelCompleted && (
+                            <p className="text-base sm:text-lg font-bold text-emerald-dark dark:text-white">
+                                {t('levelCompletedMessage' as TranslationKeys)}
+                            </p>
+                        )}
+                        <div className="flex flex-wrap items-center justify-center gap-3 text-xs sm:text-sm font-bold text-slate-700 dark:text-slate-200 tabular-nums">
+                            <span>{t('scoringTotalLabel' as TranslationKeys)}: {certScore}%</span>
+                            <span aria-hidden="true">·</span>
+                            <span>{t('scoringPracticeCol' as TranslationKeys)}: {scoreSummary.avgPracticeScore}%</span>
+                            <span aria-hidden="true">·</span>
+                            <span>{t('scoringExamCol' as TranslationKeys)}: {scoreSummary.avgExamScore}%</span>
+                        </div>
+                        {!allExamsDone && (
+                            <div className="max-w-xl mx-auto p-3 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-300 dark:border-red-700 text-xs sm:text-sm font-bold text-red-800 dark:text-red-200 space-y-1">
+                                <p>{t('examCertGateBlocked' as TranslationKeys)}</p>
+                                <p className="text-xs font-semibold tabular-nums">
+                                    {t('examCertProgressSummary' as TranslationKeys, {
+                                        done: scoreSummary.examPagesScored,
+                                        total: totalPages,
+                                    })}
+                                </p>
+                            </div>
+                        )}
+                        <button
+                            type="button"
+                            disabled={!allExamsDone}
+                            onClick={() => {
+                                if (!allExamsDone) return;
+                                navigate(`/iqro/${levelData.level}/certificate/${certScore}`);
+                            }}
+                            className={`px-6 py-3 rounded-xl font-bold inline-flex items-center justify-center gap-2.5 mx-auto transition min-h-[44px] ${
+                                allExamsDone
+                                    ? 'bg-gold-dark text-white hover:bg-gold-light'
+                                    : 'bg-slate-300 dark:bg-slate-700 text-slate-500 dark:text-slate-400 cursor-not-allowed'
+                            }`}
+                            aria-label={t('viewCertificate' as TranslationKeys)}
+                        >
+                            <Award size={20} /> {t('viewCertificate' as TranslationKeys)}
+                        </button>
                     </div>
-                    <button
-                        type="button"
-                        onClick={() => navigate(`/iqro/${levelData.level}/certificate/${certScore}`)}
-                        className="px-6 py-3 bg-gold-dark text-white rounded-xl font-bold inline-flex items-center justify-center gap-2.5 mx-auto hover:bg-gold-light transition min-h-[44px]"
-                        aria-label={t('viewCertificate' as TranslationKeys)}
-                    >
-                        <Award size={20} /> {t('viewCertificate' as TranslationKeys)}
-                    </button>
-                </div>
-            )}
+                );
+            })()}
         </div>
     );
 };
