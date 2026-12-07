@@ -204,6 +204,22 @@ const SettingsDropdown: React.FC<SettingsDropdownProps> = ({
           )}
         </div>
 
+        <div className="rounded-xl bg-emerald-dark/5 dark:bg-emerald-light/10 border border-emerald-dark/15 dark:border-emerald-light/20 p-3 flex items-center gap-2.5">
+          <img
+            src="/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg"
+            alt="IQRO QURAN"
+            className="w-9 h-9 rounded-full object-cover border border-emerald-dark/25 shrink-0"
+          />
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-extrabold text-emerald-dark dark:text-emerald-light leading-tight">
+              IQRO QURAN
+            </p>
+            <p className="text-[11px] text-gray-600 dark:text-gray-300 leading-snug mt-0.5">
+              {t('appSlogan')}
+            </p>
+          </div>
+        </div>
+
         {installPrompt && (
           <button
             onClick={handleInstallClick}

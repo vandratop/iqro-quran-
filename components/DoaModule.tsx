@@ -14,6 +14,7 @@ import {
   speakWithWebSpeech,
   stopWebSpeech,
 } from '../utils/webSpeech';
+import DailyDuaWidget from './dashboard/DailyDuaWidget';
 
 const DoaModule: React.FC = () => {
   const { t, currentLanguage } = useTranslation();
@@ -225,6 +226,8 @@ const DoaModule: React.FC = () => {
             </button>
         </div>
       </div>
+
+      <DailyDuaWidget hideFooterLink />
 
       {showTranslation && availableTranslations.length > 0 && (
         <div className="flex items-center gap-2 bg-slate-50 dark:bg-slate-800 px-3 py-1 rounded-xl border border-slate-200 dark:border-slate-700 flex-shrink min-w-0 mb-6">
