@@ -48,7 +48,7 @@ interface LanguageContextType {
 }
 
 const LanguageContext = createContext<LanguageContextType | undefined>(undefined);
-const PER_LANG_CACHE_PREFIX = 'iqro_lang_cache_v2_';
+const PER_LANG_CACHE_PREFIX = 'iqro_lang_cache_v3_';
 const EXPLICIT_LANG_FLAG = 'iqro_lang_explicit_v2';
 
 function getInitialLanguageCode(): LanguageCode {
