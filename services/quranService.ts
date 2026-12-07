@@ -90,6 +90,7 @@ export interface RandomAyahResult {
   number: number;
   numberInSurah: number;
   arabic: string;
+  audio?: string;
   translationId: string;
   translationEn: string;
   translationLocalized?: string;
@@ -105,7 +106,7 @@ export const fetchRandomAyah = async (
   translationEdition?: string
 ): Promise<RandomAyahResult> => {
   const ayahNumber = specificAyahNumber ?? Math.floor(Math.random() * 6236) + 1;
-  const editionsList = ['quran-uthmani', 'id.indonesian', 'en.sahih'];
+  const editionsList = ['quran-uthmani', 'id.indonesian', 'en.sahih', 'ar.alafasy'];
   if (
     translationEdition &&
     translationEdition !== 'id.indonesian' &&
@@ -120,7 +121,8 @@ export const fetchRandomAyah = async (
   const arabicEd = editions?.[0];
   const idEd = editions?.[1];
   const enEd = editions?.[2];
-  const localizedEd = editionsList.length > 3 ? editions?.[3] : undefined;
+  const audioEd = editions?.[3];
+  const localizedEd = editionsList.length > 4 ? editions?.[4] : undefined;
 
   if (!arabicEd || !arabicEd.text) {
     throw new Error('Failed to parse random ayah response.');
@@ -130,6 +132,9 @@ export const fetchRandomAyah = async (
     number: arabicEd.number,
     numberInSurah: arabicEd.numberInSurah,
     arabic: arabicEd.text,
+    audio:
+      audioEd?.audio ||
+      `https://cdn.islamic.network/quran/audio/128/ar.alafasy/${arabicEd.number}.mp3`,
     translationId: idEd?.text || enEd?.text || '',
     translationEn: enEd?.text || idEd?.text || '',
     translationLocalized: localizedEd?.text,
