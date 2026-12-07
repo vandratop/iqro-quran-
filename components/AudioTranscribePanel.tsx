@@ -4,6 +4,7 @@ import { transcribeAudioWithStatus } from '../services/geminiService';
 import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
 import AudioWaveform from './AudioWaveform';
 import { safePlayMedia } from '../utils/mediaPlayback';
+import RecordingTipsButton from './ui/RecordingTipsButton';
 
 const HINT_TO_RECOGNITION_LANG: Record<string, string> = {
   Arabic: 'ar-SA',
@@ -263,18 +264,21 @@ const AudioTranscribePanel: React.FC = () => {
           </select>
         </div>
 
-        <div
-          className={`w-24 h-24 sm:w-28 sm:h-28 mx-auto rounded-full flex items-center justify-center transition-all duration-300 ${
-            isRecording
-              ? 'bg-red-500 animate-pulse shadow-lg shadow-red-500/40'
-              : 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600'
-          }`}
-        >
-          {isTranscribing ? (
-            <Loader2 className="w-9 h-9 sm:w-10 sm:h-10 animate-spin text-emerald-600" />
-          ) : (
-            <Mic className={`w-9 h-9 sm:w-10 sm:h-10 ${isRecording ? 'text-white' : ''}`} />
-          )}
+        <div className="flex flex-col items-center gap-3">
+          <div
+            className={`w-24 h-24 sm:w-28 sm:h-28 rounded-full flex items-center justify-center transition-colors ${
+              isRecording
+                ? 'bg-red-600 shadow-lg shadow-red-600/35'
+                : 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600'
+            }`}
+          >
+            {isTranscribing ? (
+              <Loader2 className="w-9 h-9 sm:w-10 sm:h-10 animate-spin text-emerald-600" />
+            ) : (
+              <Mic className={`w-9 h-9 sm:w-10 sm:h-10 ${isRecording ? 'text-white' : ''}`} />
+            )}
+          </div>
+          <RecordingTipsButton />
         </div>
 
         <AudioWaveform
