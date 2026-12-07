@@ -1,10 +1,10 @@
 
 <!DOCTYPE html>
-<html lang="id">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>IQRO Quran Digital V.3</title>
+    <title>IQRO Quran Digital – Learn Iqro, Read Al-Qur'an &amp; Tajwid</title>
     
     <!-- PWA Manifest & Meta Tags -->
     <link rel="manifest" href="/manifest.json">
@@ -13,17 +13,55 @@
     <meta name="apple-mobile-web-app-title" content="IQRO Quran">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="theme-color" content="#036666">
+    <meta name="application-name" content="IQRO Quran Digital">
+    <meta name="author" content="Te_eR™ Inovative">
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+    <link rel="canonical" href="https://iqroquran.app/" />
 
     <!-- Favicon & Apple Touch Icons -->
     <link rel="icon" type="image/gif" href="/favicon.gif">
     <link rel="shortcut icon" type="image/gif" href="/favicon.gif">
     <link rel="icon" type="image/jpeg" sizes="192x192" href="/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg">
     <link rel="apple-touch-icon" href="/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg">
-    <link rel="mask-icon" href="/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg" color="#036666">
+    <link rel="mask-icon" href="/assets/iqro-quran-icon.svg" color="#036666">
 
-    <!-- SEO Meta Tags -->
-    <meta name="description" content="Aplikasi Quran Digital IQRO untuk belajar membaca Al-Quran, tajwid, tafsir, murotal, dan rekaman bacaan. Akses offline, responsif, dan inklusif. Quran digital, Iqro online, belajar Quran, tajwid, tafsir Al-Quran, murotal, rekaman Quran, PWA Quran, offline Quran.">
-    <meta name="keywords" content="Quran digital, Iqro online, belajar Quran, tajwid, tafsir Al-Quran, murotal, rekaman Quran, PWA Quran, offline Quran, Alquran Digital, Belajar Iqro, Kitab Suci Al-Quran, Aplikasi Quran, Iqro 1-6, Quran Offline, Quran App, Read Quran, Learn Quran, Tajweed, Tafsir Quran, Murotal Quran, Quran Recitation, Digital Quran App, Quran PWA, Holy Quran, القرآن الرقمي, تعلم القرآن, تجويد, تفسير القرآن, مرتّل, تسجيل القرآن, PWA القرآن, القرآن بدون إنترنت, digitaler Koran, Iqro lernen, Koran-App, Tajwid-Regeln, Koran-Auslegung, Quran-Lern-App, цифровой Коран, изучение Корана, Таджвид, толкование Корана, Коран приложение, lectura del Corán, Corán digital, aprender Corán, Corán sin conexión, Quran App Español, 数字古兰经, 在线学习古兰经, 泰吉威德, 古兰经注释, 古兰经应用程序, 古兰经PWA">
+    <!-- Primary SEO Meta Tags -->
+    <meta name="description" content="Learn Iqro Vol. 1–6, read Al-Qur'an Mushaf, listen to Murotal, study Tajwid & Tafsir, and practice recitation offline with IQRO QURAN.">
+    <meta name="keywords" content="IQRO QURAN, IQRO Quran Digital, Learn Iqro, Iqro 1-6, Read Quran, Digital Mushaf, Tajwid, Tafsir, Murotal, Quran Recitation, Offline Quran App, PWA Quran, Islamic Education, Belajar Iqro, Alquran Digital">
+
+    <!-- OpenGraph / Facebook / WhatsApp -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="IQRO Quran Digital" />
+    <meta property="og:title" content="IQRO Quran Digital – Learn Iqro, Read Al-Qur'an &amp; Tajwid" />
+    <meta property="og:description" content="Learn Iqro Vol. 1–6, read Al-Qur'an Mushaf, listen to Murotal, study Tajwid & Tafsir, and practice recitation offline with IQRO QURAN." />
+    <meta property="og:image" content="/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg" />
+    <meta property="og:locale" content="en_US" />
+
+    <!-- Twitter / X Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="IQRO Quran Digital – Learn Iqro, Read Al-Qur'an &amp; Tajwid" />
+    <meta name="twitter:description" content="Learn Iqro Vol. 1–6, read Al-Qur'an Mushaf, listen to Murotal, study Tajwid & Tafsir, and practice recitation offline with IQRO QURAN." />
+    <meta name="twitter:image" content="/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg" />
+
+    <!-- Schema.org Structured Data (JSON-LD) -->
+    <script id="iqro-jsonld" type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "IQRO Quran Digital",
+        "alternateName": "IQRO QURAN",
+        "applicationCategory": "EducationalApplication",
+        "operatingSystem": "All",
+        "inLanguage": "en",
+        "description": "Learn Iqro Vol. 1–6, read Al-Qur'an Mushaf, listen to Murotal, study Tajwid & Tafsir, and practice recitation offline with IQRO QURAN.",
+        "keywords": "IQRO QURAN, IQRO Quran Digital, Learn Iqro, Iqro 1-6, Read Quran, Digital Mushaf, Tajwid, Tafsir, Murotal, Quran Recitation, Offline Quran App",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      }
+    </script>
     
     <script src="https://sdk.minepi.com/pi-sdk.js"></script>
     <script src="https://cdn.tailwindcss.com"></script>

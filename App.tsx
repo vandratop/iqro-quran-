@@ -2,7 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { HashRouter, Routes, Route, useLocation, Link, Navigate, Outlet } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { HomeIcon, BookOpen, Mic, BrainCircuit, Headphones, BookHeart, Menu, X, Cog, Sun, Moon, Bookmark, Mail, Heart, ShieldCheck, FileText, HelpCircle, Users, Accessibility, Award, Server, Download, Coins } from 'lucide-react'; // Import Award, Server, Download, and Coins icon
+import { HomeIcon, BookOpen, Mic, BrainCircuit, Headphones, BookHeart, Menu, X, Cog, Sun, Moon, Bookmark, Mail, Heart, ShieldCheck, FileText, HelpCircle, Users, Accessibility, Award, Server, Download, Coins, BarChart3, GraduationCap } from 'lucide-react'; // Import Award, Server, Download, Coins, BarChart3, and GraduationCap icons
 
 import { ThemeProvider, useTheme } from './contexts/ThemeContext';
 import { BookmarkProvider } from './contexts/BookmarkContext';
@@ -38,6 +38,8 @@ import CertificatePage from './pages/CertificatePage'; // NEW IMPORT
 import AdminStats from './pages/AdminStats';
 import AdminLogin from './pages/AdminLogin';
 import Donation from './pages/Donation';
+import ProgresBelajar from './pages/ProgresBelajar';
+import GuruNgaji from './pages/GuruNgaji';
 import { triggerHaptic } from './utils/haptics';
 import OfflineIndicator from './components/ui/OfflineIndicator';
 
@@ -144,6 +146,8 @@ const AppRoutes: React.FC = () => {
               <Route path="/doa" element={<DoaPage />} />
               <Route path="/rekam" element={<Rekam />} />
               <Route path="/setoran-berhadiah" element={<SetoranBerhadiah />} /> {/* NEW ROUTE */}
+              <Route path="/progres-belajar" element={<ProgresBelajar />} />
+              <Route path="/guru-ngaji" element={<GuruNgaji />} />
               <Route path="/bookmarks" element={<Bookmarks />} />
               <Route path="/privacy" element={<PrivacyPolicy />} />
               <Route path="/terms" element={<TermsOfService />} />
@@ -294,7 +298,12 @@ const Header: React.FC<HeaderProps> = ({ onMenuClick, onSettingsClick, isSetting
                       alt="IQRO Quran Logo"
                       className="w-7 h-7 sm:w-8 sm:h-8 rounded-full object-cover shadow-sm border border-emerald-dark/20 dark:border-emerald-light/30 shrink-0"
                     />
-                    <h1 className="text-sm sm:text-xl font-bold text-emerald-dark dark:text-emerald-light truncate min-w-0">IQRO Quran</h1>
+                    <div className="flex flex-col min-w-0">
+                      <h1 className="text-sm sm:text-xl font-bold text-emerald-dark dark:text-emerald-light truncate leading-tight">IQRO Quran</h1>
+                      <p className="hidden sm:block text-[10px] text-emerald-700/80 dark:text-emerald-300/80 truncate leading-tight">
+                        {t('appSlogan' as TranslationKeys)}
+                      </p>
+                    </div>
                     <Link
                       to="/donation"
                       onClick={() => triggerHaptic('tap')}
@@ -340,6 +349,8 @@ const Sidebar: React.FC<{ isSidebarOpen: boolean; setSidebarOpen: (isOpen: boole
         { path: '/', icon: HomeIcon, label: t('dashboard' as TranslationKeys) },
         { path: '/mushaf', icon: BookOpen, label: t('mushaf' as TranslationKeys) },
         { path: '/iqro', icon: SpeakingHeadIcon, label: t('learnIqro' as TranslationKeys) },
+        { path: '/progres-belajar', icon: BarChart3, label: t('learningProgress' as TranslationKeys) },
+        { path: '/guru-ngaji', icon: GraduationCap, label: t('guruNgajiNav' as TranslationKeys) },
         { path: '/murotal', icon: Headphones, label: t('murotal' as TranslationKeys) },
         { path: '/tafsir', icon: BookOpen, label: t('tafsir' as TranslationKeys) },
         { path: '/doa', icon: BookHeart, label: t('prayers' as TranslationKeys) },
@@ -382,7 +393,12 @@ const Sidebar: React.FC<{ isSidebarOpen: boolean; setSidebarOpen: (isOpen: boole
                         alt="IQRO Quran Logo"
                         className="w-8 h-8 rounded-full object-cover shadow-sm border border-emerald-dark/20 dark:border-emerald-light/30 shrink-0"
                       />
-                      <h1 className="text-xl font-bold text-emerald-dark dark:text-emerald-light truncate">IQRO</h1>
+                      <div className="min-w-0">
+                        <h1 className="text-lg font-bold text-emerald-dark dark:text-emerald-light truncate leading-tight">IQRO QURAN</h1>
+                        <p className="text-[10px] text-emerald-700/80 dark:text-emerald-300/80 leading-snug line-clamp-2">
+                          {t('appSlogan' as TranslationKeys)}
+                        </p>
+                      </div>
                   </div>
                   <button onClick={() => setSidebarOpen(false)} className="md:hidden p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 min-h-[44px] min-w-[44px] flex items-center justify-center shrink-0" aria-label={t('closeMenu' as TranslationKeys)}>
                       <X className="h-6 w-6" />
@@ -434,10 +450,10 @@ const BottomNav: React.FC = () => {
     const location = useLocation();
     const { t } = useTranslation();
     const navItems = [
-        { path: '/iqro', icon: SpeakingHeadIcon, label: t('learnIqro' as TranslationKeys) },
-        { path: '/tafsir', icon: BookHeart, label: t('tafsir' as TranslationKeys) },
         { path: '/mushaf', icon: BookOpen, label: t('mushaf' as TranslationKeys) },
         { path: '/murotal', icon: Headphones, label: t('murotal' as TranslationKeys) },
+        { path: '/iqro', icon: SpeakingHeadIcon, label: t('learnIqro' as TranslationKeys), isCenter: true },
+        { path: '/setoran-berhadiah', icon: Award, label: t('setoranNavLabel' as TranslationKeys) },
         { path: '/rekam', icon: Mic, label: t('record' as TranslationKeys) },
     ];
     
@@ -448,16 +464,16 @@ const BottomNav: React.FC = () => {
                     <Link 
                         to={item.path} 
                         key={item.path} 
-                        className={`flex flex-col items-center justify-center flex-1 min-w-0 px-0.5 pt-2 pb-1 transition-all duration-200 min-h-[44px] ${location.pathname === item.path ? 'text-emerald-dark dark:text-gold-light' : 'text-gray-500 dark:text-gray-400'} ${item.path === '/mushaf' ? 'transform -translate-y-3' : ''}`}
+                        className={`flex flex-col items-center justify-center flex-1 min-w-0 px-0.5 pt-2 pb-1 transition-all duration-200 min-h-[44px] ${location.pathname === item.path ? 'text-emerald-dark dark:text-gold-light' : 'text-gray-500 dark:text-gray-400'} ${item.isCenter ? 'transform -translate-y-3' : ''}`}
                         aria-label={item.label}
                     >
-                        <div className={`flex items-center justify-center rounded-full transition-all duration-200 ${item.path === '/mushaf' ? 'bg-emerald-dark dark:bg-gold-light p-3.5 sm:p-4 -mt-6 shadow-lg' : 'p-1.5 sm:p-2'}`}>
-                          { item.label === t('learnIqro' as TranslationKeys)
-                            ? <item.icon className={`${item.path === '/mushaf' ? 'text-2xl sm:text-3xl' : 'text-xl sm:text-2xl'}`} />
-                            : <item.icon className={`${item.path === '/mushaf' ? 'h-7 w-7 sm:h-8 sm:w-8 text-white dark:text-emerald-dark' : 'h-5 w-5 sm:h-6 sm:w-6'}`} />
+                        <div className={`flex items-center justify-center rounded-full transition-all duration-200 ${item.isCenter ? 'bg-emerald-dark dark:bg-gold-light p-2 sm:p-2.5 -mt-6 shadow-lg ring-4 ring-white dark:ring-dark-blue-card' : 'p-1.5 sm:p-2'}`}>
+                          { item.isCenter
+                            ? <img src="/assets/iqro-quran-icon.svg" alt={item.label} className="h-8 w-8 sm:h-9 sm:w-9 rounded-full object-contain" />
+                            : <item.icon className="h-5 w-5 sm:h-6 sm:w-6" />
                           }
                         </div>
-                        <span className={`text-[10px] mt-0.5 leading-tight truncate max-w-full px-0.5 text-center ${item.path === '/mushaf' ? 'font-semibold text-emerald-dark dark:text-gold-light' : ''}`}>{item.label}</span>
+                        <span className={`text-[10px] mt-0.5 leading-tight truncate max-w-full px-0.5 text-center ${item.isCenter ? 'font-semibold text-emerald-dark dark:text-gold-light' : ''}`}>{item.label}</span>
                     </Link>
                 ))}
             </div>
