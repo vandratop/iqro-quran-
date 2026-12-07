@@ -6,6 +6,11 @@ export interface PageScoreEntry {
     examScore?: number;
     examCorrect?: number;
     examTotal?: number;
+    examLocked?: boolean;
+    examAnswers?: Record<string, number>;
+    examStartedAt?: number;
+    examExpired?: boolean;
+    examSubmittedAt?: string;
     updatedAt: string;
 }
 
@@ -26,6 +31,7 @@ export interface LevelScoreSummary {
 
 export const IQRO_SCORES_KEY = 'iqro_scores_v1';
 export const IQRO_SCORES_EVENT = 'iqro-scores-updated';
+export const EXAM_DURATION_SECONDS = 5 * 60; // 5 minutes per page exam
 
 export function readIqroScores(): IqroScoresStore {
     try {
@@ -98,25 +104,58 @@ export function recordPracticePageScore(params: {
     return updated;
 }
 
-export function recordExamPageScore(params: {
-    level: number;
-    pageIndex: number;
-    correct: number;
-    total: number;
-}): IqroScoresStore {
+export function markExamStarted(level: number, pageIndex: number): IqroScoresStore {
     const store = readIqroScores();
-    const key = getPageScoreKey(params.level, params.pageIndex);
+    const key = getPageScoreKey(level, pageIndex);
     const existing = store[key];
-    const pct = params.total > 0 ? Math.round((params.correct / params.total) * 100) : 0;
+    if (existing?.examLocked || typeof existing?.examStartedAt === 'number') {
+        return store;
+    }
 
     const updated: IqroScoresStore = {
         ...store,
         [key]: {
             ...existing,
-            examScore: Math.max(existing?.examScore ?? 0, pct),
+            examStartedAt: Date.now(),
+            updatedAt: new Date().toISOString(),
+        },
+    };
+    writeIqroScores(updated);
+    return updated;
+}
+
+export function recordExamPageScore(params: {
+    level: number;
+    pageIndex: number;
+    correct: number;
+    total: number;
+    answers?: Record<string, number>;
+    expired?: boolean;
+}): IqroScoresStore {
+    const store = readIqroScores();
+    const key = getPageScoreKey(params.level, params.pageIndex);
+    const existing = store[key];
+
+    // Enforce 1x attempt lock: once submitted & locked, answers & score cannot be overwritten
+    if (existing?.examLocked) {
+        return store;
+    }
+
+    const pct = params.total > 0 ? Math.round((params.correct / params.total) * 100) : 0;
+    const nowIso = new Date().toISOString();
+
+    const updated: IqroScoresStore = {
+        ...store,
+        [key]: {
+            ...existing,
+            examScore: pct,
             examCorrect: params.correct,
             examTotal: params.total,
-            updatedAt: new Date().toISOString(),
+            examLocked: true,
+            examAnswers: params.answers ? { ...params.answers } : existing?.examAnswers,
+            examExpired: Boolean(params.expired),
+            examSubmittedAt: nowIso,
+            updatedAt: nowIso,
         },
     };
     writeIqroScores(updated);
@@ -132,6 +171,28 @@ export function clearAllIqroScores(): void {
     } catch {
         // Ignore storage errors
     }
+}
+
+export function areAllVolumeExamsCompleted(
+    level: number,
+    totalPages: number,
+    store: IqroScoresStore = readIqroScores()
+): { done: number; total: number; allCompleted: boolean } {
+    if (totalPages <= 0) {
+        return { done: 0, total: 0, allCompleted: false };
+    }
+    let done = 0;
+    for (let p = 0; p < totalPages; p++) {
+        const entry = store[getPageScoreKey(level, p)];
+        if (entry?.examLocked || typeof entry?.examScore === 'number') {
+            done++;
+        }
+    }
+    return {
+        done,
+        total: totalPages,
+        allCompleted: done >= totalPages,
+    };
 }
 
 export function computeLevelScoreSummary(
