@@ -5,6 +5,7 @@ import {
     readIqroScores,
     recordPracticePageScore,
     recordExamPageScore,
+    markExamStarted,
     computeLevelScoreSummary,
     getPageScoreKey,
     IQRO_SCORES_EVENT,
@@ -39,12 +40,19 @@ export const useIqroScores = () => {
         []
     );
 
+    const startExamTimer = useCallback((level: number, pageIndex: number) => {
+        const updated = markExamStarted(level, pageIndex);
+        setScores(updated);
+    }, []);
+
     const saveExamScore = useCallback(
         (params: {
             level: number;
             pageIndex: number;
             correct: number;
             total: number;
+            answers?: Record<string, number>;
+            expired?: boolean;
         }) => {
             const updated = recordExamPageScore(params);
             setScores(updated);
@@ -66,6 +74,7 @@ export const useIqroScores = () => {
     return {
         scores,
         savePracticeScore,
+        startExamTimer,
         saveExamScore,
         getPageScore,
         getLevelSummary,
