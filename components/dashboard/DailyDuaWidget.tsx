@@ -6,7 +6,11 @@ import { formatHonorifics } from '../../utils/honorifics';
 import { useTranslation, TranslationKeys } from '../../contexts/LanguageContext';
 import { resolveAccentLocale, speakWithWebSpeech, stopWebSpeech } from '../../utils/webSpeech';
 
-const DailyDuaWidget: React.FC = () => {
+interface DailyDuaWidgetProps {
+  hideFooterLink?: boolean;
+}
+
+const DailyDuaWidget: React.FC<DailyDuaWidgetProps> = ({ hideFooterLink = false }) => {
   const { t, currentLanguage } = useTranslation();
   const [playingMode, setPlayingMode] = useState<'arabic' | 'latin' | null>(null);
 
@@ -132,15 +136,17 @@ const DailyDuaWidget: React.FC = () => {
         </p>
       </div>
 
-      <div className="flex justify-end">
-        <Link
-          to="/doa"
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-dark text-white text-sm font-bold hover:bg-opacity-90 transition shadow-sm min-h-[44px]"
-        >
-          <span>{t('learnMoreBtn' as TranslationKeys)}</span>
-          <ArrowRight size={16} />
-        </Link>
-      </div>
+      {!hideFooterLink && (
+        <div className="flex justify-end">
+          <Link
+            to="/doa"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-dark text-white text-sm font-bold hover:bg-opacity-90 transition shadow-sm min-h-[44px]"
+          >
+            <span>{t('learnMoreBtn' as TranslationKeys)}</span>
+            <ArrowRight size={16} />
+          </Link>
+        </div>
+      )}
     </section>
   );
 };

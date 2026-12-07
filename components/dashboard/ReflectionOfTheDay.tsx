@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { Sparkles, Share2, RefreshCw, BookOpen, Loader2, Volume2 } from 'lucide-react';
+import { Sparkles, Share2, RefreshCw, BookOpen, Loader2, Volume2, Play, Pause } from 'lucide-react';
 import { fetchRandomAyah, RandomAyahResult } from '../../services/quranService';
 import { useTranslation, TranslationKeys } from '../../contexts/LanguageContext';
 import ShareModal from '../ShareModal';
@@ -11,6 +11,7 @@ import {
   translateQuranMeaning,
 } from '../../utils/quranTranslations';
 import { resolveAccentLocale, speakWithWebSpeech, stopWebSpeech } from '../../utils/webSpeech';
+import { safePlayMedia } from '../../utils/mediaPlayback';
 
 const DAILY_REFLECTION_STORAGE_KEY = 'daily_reflection_ayah';
 
@@ -31,17 +32,31 @@ const ReflectionOfTheDay: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [isShareOpen, setIsShareOpen] = useState(false);
   const [isSpeakingTranslation, setIsSpeakingTranslation] = useState(false);
+  const [isPlayingAyah, setIsPlayingAyah] = useState(false);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
     return () => {
+      audioRef.current?.pause();
+      audioRef.current = null;
       stopWebSpeech();
     };
+  }, []);
+
+  const stopAyahAudio = useCallback(() => {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current = null;
+    }
+    setIsPlayingAyah(false);
   }, []);
 
   const loadReflection = useCallback(async (forceRandom: boolean = false) => {
     const todayKey = getTodayDateKey();
     const targetEdition = getQuranEditionForLanguage(currentLanguage);
     let cachedAyahNumber: number | undefined;
+
+    stopAyahAudio();
 
     if (!forceRandom) {
       try {
@@ -55,7 +70,13 @@ const ReflectionOfTheDay: React.FC = () => {
               targetEdition === 'en.sahih' ||
               cached.ayah.translationEdition === targetEdition;
             if (hasRequestedEdition) {
-              setReflection(cached.ayah);
+              const ayahWithAudio: RandomAyahResult = {
+                ...cached.ayah,
+                audio:
+                  cached.ayah.audio ||
+                  `https://cdn.islamic.network/quran/audio/128/ar.alafasy/${cached.ayah.number}.mp3`,
+              };
+              setReflection(ayahWithAudio);
               setLoading(false);
               return;
             }
@@ -94,7 +115,7 @@ const ReflectionOfTheDay: React.FC = () => {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [currentLanguage, t]);
+  }, [currentLanguage, stopAyahAudio, t]);
 
   useEffect(() => {
     void loadReflection(false);
@@ -128,6 +149,33 @@ const ReflectionOfTheDay: React.FC = () => {
       : reflection.translationLocalized || reflection.translationEn
     : '';
 
+  const handleTogglePlayAyah = () => {
+    if (!reflection) return;
+    stopWebSpeech();
+    setIsSpeakingTranslation(false);
+
+    if (audioRef.current && isPlayingAyah) {
+      audioRef.current.pause();
+      return;
+    }
+
+    if (audioRef.current && !isPlayingAyah) {
+      void safePlayMedia(audioRef.current, () => setIsPlayingAyah(false));
+      return;
+    }
+
+    const audioUrl =
+      reflection.audio ||
+      `https://cdn.islamic.network/quran/audio/128/ar.alafasy/${reflection.number}.mp3`;
+    const newAudio = new Audio(audioUrl);
+    audioRef.current = newAudio;
+    newAudio.onplay = () => setIsPlayingAyah(true);
+    newAudio.onpause = () => setIsPlayingAyah(false);
+    newAudio.onended = () => setIsPlayingAyah(false);
+    newAudio.onerror = () => setIsPlayingAyah(false);
+    void safePlayMedia(newAudio, () => setIsPlayingAyah(false));
+  };
+
   const handleToggleTranslationAudio = async () => {
     if (!displayedTranslation) return;
     if (isSpeakingTranslation) {
@@ -135,6 +183,9 @@ const ReflectionOfTheDay: React.FC = () => {
       setIsSpeakingTranslation(false);
       return;
     }
+    audioRef.current?.pause();
+    setIsPlayingAyah(false);
+
     const locale = await resolveAccentLocale({ selectedLangCode: currentLanguage });
     await speakWithWebSpeech({
       text: displayedTranslation,
@@ -150,55 +201,80 @@ const ReflectionOfTheDay: React.FC = () => {
     <>
       <section
         aria-label={t('reflectionOfTheDay' as TranslationKeys)}
-        className="bg-white dark:bg-dark-blue-card rounded-2xl shadow-md border border-emerald-dark/15 dark:border-gray-700 overflow-hidden min-w-0"
+        className="bg-gradient-to-br from-emerald-dark to-emerald-light dark:from-emerald-dark dark:to-gray-800 text-white p-4 sm:p-5 md:p-6 rounded-2xl shadow-lg relative min-h-[200px] overflow-hidden min-w-0"
       >
-        <div className="bg-gradient-to-r from-emerald-dark/10 via-gold-dark/10 to-emerald-light/20 dark:from-emerald-dark/30 dark:via-slate-800 dark:to-slate-800 px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 dark:border-gray-700">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gold-dark/15 dark:bg-gold-light/15 text-gold-dark dark:text-gold-light flex items-center justify-center shrink-0">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-white/20 text-amber-300 flex items-center justify-center shrink-0">
               <Sparkles size={20} />
             </div>
-            <div>
-              <h2 className="text-lg font-bold text-emerald-dark dark:text-white leading-tight">
+            <div className="min-w-0">
+              <h2 className="text-base sm:text-lg font-bold text-white leading-tight">
                 {t('reflectionOfTheDay' as TranslationKeys)}
               </h2>
-              <p className="text-xs text-gray-500 dark:text-gray-400">
+              <p className="text-xs text-white/80 leading-snug">
                 {t('reflectionSubtitle' as TranslationKeys)}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => void loadReflection(true)}
+              disabled={loading || refreshing}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-xs font-semibold bg-white/20 hover:bg-white/35 text-white transition min-h-[44px] disabled:opacity-50"
+              aria-label={t('newReflection' as TranslationKeys)}
+              title={t('newReflection' as TranslationKeys)}
+            >
+              <RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} />
+              <span className="hidden sm:inline">{t('newReflection' as TranslationKeys)}</span>
+            </button>
+
             <button
               type="button"
               onClick={() => void handleToggleTranslationAudio()}
               disabled={!displayedTranslation || loading}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition min-h-[44px] disabled:opacity-50 ${
+              className={`p-2 rounded-full transition min-h-[44px] min-w-[44px] flex items-center justify-center disabled:opacity-50 ${
                 isSpeakingTranslation
-                  ? 'bg-emerald-dark text-white border-emerald-dark animate-pulse'
-                  : 'bg-white dark:bg-slate-700 text-gray-700 dark:text-gray-200 border-gray-200 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-slate-600'
+                  ? 'bg-amber-400 text-slate-900 animate-pulse'
+                  : 'bg-white/20 hover:bg-white/35 text-white'
               }`}
               aria-label={t('listenTranslation' as TranslationKeys)}
               title={t('listenTranslation' as TranslationKeys)}
             >
-              <Volume2 size={15} />
+              <Volume2 size={20} />
             </button>
+
             <button
               type="button"
-              onClick={() => loadReflection(true)}
-              disabled={loading || refreshing}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-slate-700 text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-slate-600 transition min-h-[44px] disabled:opacity-50"
-              aria-label={t('newReflection' as TranslationKeys)}
+              onClick={handleTogglePlayAyah}
+              disabled={!reflection || loading || !!error}
+              className={`p-2.5 rounded-full transition min-h-[44px] min-w-[44px] flex items-center justify-center shadow-sm disabled:opacity-50 ${
+                isPlayingAyah
+                  ? 'bg-amber-400 text-slate-950'
+                  : 'bg-white/25 hover:bg-white/40 text-white'
+              }`}
+              aria-label={
+                isPlayingAyah
+                  ? t('pauseAyahAudio' as TranslationKeys)
+                  : t('playAyahAudio' as TranslationKeys)
+              }
+              title={
+                isPlayingAyah
+                  ? t('pauseAyahAudio' as TranslationKeys)
+                  : t('playAyahAudio' as TranslationKeys)
+              }
             >
-              <RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} />
-              <span>{t('newReflection' as TranslationKeys)}</span>
+              {isPlayingAyah ? <Pause size={20} /> : <Play size={20} />}
             </button>
           </div>
         </div>
 
-        <div className="p-4 sm:p-6">
+        <div className="mt-4">
           {loading ? (
-            <div className="flex justify-center items-center py-10">
-              <Loader2 className="animate-spin text-emerald-dark dark:text-emerald-light" size={28} />
+            <div className="flex justify-center items-center h-32">
+              <Loader2 className="animate-spin text-white" size={28} />
             </div>
           ) : error && !reflection ? (
             <div className="space-y-3">
@@ -206,47 +282,48 @@ const ReflectionOfTheDay: React.FC = () => {
               <button
                 type="button"
                 onClick={() => loadReflection(true)}
-                className="px-4 py-2 rounded-xl bg-emerald-dark text-white text-sm font-semibold hover:opacity-90 transition min-h-[44px]"
+                className="px-4 py-2 rounded-xl bg-white/25 hover:bg-white/40 text-white text-sm font-semibold transition min-h-[44px]"
               >
                 {t('tryAgain' as TranslationKeys)}
               </button>
             </div>
           ) : reflection ? (
-            <div className="space-y-4">
+            <div className="space-y-3.5">
               <div className="flex items-center justify-between flex-wrap gap-2">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-dark/10 text-emerald-dark dark:bg-emerald-light/15 dark:text-emerald-light max-w-full break-words">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-white/20 text-white max-w-full break-words">
                   <BookOpen size={14} className="shrink-0" />
                   QS. {reflection.surahEnglishName} ({reflection.surahName}): {reflection.numberInSurah}
                 </span>
               </div>
 
               <p
-                className="font-arabic text-xl sm:text-2xl md:text-3xl text-right text-gray-900 dark:text-white leading-[2.2] py-2 break-words"
                 dir="rtl"
+                lang="ar"
+                className="font-arabic text-2xl sm:text-3xl text-right text-white my-2 leading-[2.45] break-words"
               >
                 {reflection.arabic}
               </p>
 
-              <blockquote className="text-sm md:text-base text-gray-700 dark:text-gray-300 italic border-l-4 border-gold-dark pl-4 py-1 leading-relaxed">
+              <blockquote className="text-xs sm:text-sm md:text-base text-white/95 italic border-l-4 border-amber-300 pl-3.5 py-1 leading-relaxed break-words">
                 "{displayedTranslation}"
               </blockquote>
 
               <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
                 <Link
                   to={`/surah/${reflection.surahNumber}`}
-                  className="text-sm font-semibold text-emerald-dark dark:text-emerald-light hover:underline inline-flex items-center gap-1.5 min-h-[44px]"
+                  className="bg-white/25 hover:bg-white/40 text-white font-bold py-2 px-4 rounded-full transition text-xs sm:text-sm min-h-[42px] inline-flex items-center gap-1.5"
                 >
-                  <BookOpen size={16} />
+                  <BookOpen size={15} />
                   <span>{t('readSurah' as TranslationKeys)}</span>
                 </Link>
 
                 <button
                   type="button"
                   onClick={() => setIsShareOpen(true)}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gold-dark hover:bg-amber-600 text-white font-bold text-sm shadow-sm transition min-h-[44px]"
+                  className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs sm:text-sm shadow-sm transition min-h-[42px]"
                   aria-label={t('shareReflection' as TranslationKeys)}
                 >
-                  <Share2 size={16} />
+                  <Share2 size={15} />
                   <span>{t('shareReflection' as TranslationKeys)}</span>
                 </button>
               </div>

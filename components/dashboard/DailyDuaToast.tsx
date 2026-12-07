@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { BookHeart, X, ArrowRight } from 'lucide-react';
 import { useTranslation, TranslationKeys } from '../../contexts/LanguageContext';
@@ -11,6 +11,7 @@ const DISMISS_PREFIX = 'iqro_daily_dua_toast_dismissed_';
 
 const DailyDuaToast: React.FC = () => {
   const { t, isRTL } = useTranslation();
+  const navigate = useNavigate();
   const prefersReducedMotion = useReducedMotion();
   const dailyDua = useMemo(() => getDailyDua(), []);
   const todayDismissKey = useMemo(() => `${DISMISS_PREFIX}${getLocalDateKey()}`, []);
@@ -62,6 +63,8 @@ const DailyDuaToast: React.FC = () => {
         behavior: prefersReducedMotion ? 'auto' : 'smooth',
         block: 'center',
       });
+    } else {
+      navigate('/doa');
     }
   };
 
