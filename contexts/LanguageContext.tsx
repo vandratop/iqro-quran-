@@ -137,10 +137,181 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
 
   const isRTL = isRtlLanguage(currentLanguage);
 
+  const [ipSeoBundle, setIpSeoBundle] = useState<{
+    langCode: LanguageCode;
+    bundle: Partial<Translations>;
+  } | null>(null);
+
   useEffect(() => {
     document.documentElement.lang = currentLanguage;
     document.documentElement.dir = isRTL ? 'rtl' : 'ltr';
   }, [currentLanguage, isRTL]);
+
+  // Resolve device IP language for SEO meta tags & keywords when no explicit language was picked
+  useEffect(() => {
+    let cancelled = false;
+    const hasExplicit = (() => {
+      try {
+        return localStorage.getItem(EXPLICIT_LANG_FLAG) === 'true';
+      } catch {
+        return false;
+      }
+    })();
+
+    if (hasExplicit) {
+      setIpSeoBundle(null);
+      return;
+    }
+
+    const resolveIpSeo = async () => {
+      try {
+        const res = await fetch('/api/device-locale', {
+          method: 'GET',
+          signal: AbortSignal.timeout(2500),
+        });
+        if (!res.ok) return;
+        const data = (await res.json().catch(() => null)) as {
+          countryCode?: string | null;
+          locale?: string;
+        } | null;
+
+        const countryToLang: Record<string, LanguageCode> = {
+          ID: 'id',
+          MY: 'ms',
+          SG: 'en',
+          BN: 'ms',
+          SA: 'ar',
+          AE: 'ar',
+          EG: 'ar',
+          QA: 'ar',
+          KW: 'ar',
+          BH: 'ar',
+          OM: 'ar',
+          JO: 'ar',
+          LB: 'ar',
+          RU: 'ru',
+          DE: 'de',
+          AT: 'de',
+          CH: 'de',
+          FR: 'fr',
+          ES: 'es',
+          MX: 'es',
+          AR: 'es',
+          NL: 'nl',
+          BE: 'nl',
+          TR: 'tr',
+          IT: 'it',
+          SE: 'sv',
+          PL: 'pl',
+          PT: 'pt',
+          BR: 'pt',
+          CN: 'zh',
+          TW: 'zh',
+          HK: 'zh',
+          JP: 'ja',
+          KR: 'ko',
+          IN: 'hi',
+          PH: 'fil',
+          PK: 'ur',
+          TH: 'th',
+          VN: 'vi',
+          IR: 'fa',
+          IQ: 'ku',
+          UZ: 'uz',
+        };
+
+        const cc = (data?.countryCode || '').toUpperCase();
+        const localeBase = (data?.locale || '').split(/[-_]/)[0].toLowerCase();
+        const mappedLang: LanguageCode =
+          (cc && countryToLang[cc]) ||
+          (languages.some((l) => l.code === localeBase) ? (localeBase as LanguageCode) : 'en');
+
+        if (!data?.countryCode && mappedLang === 'en') return;
+
+        const bundle = await loadLocaleStrings(mappedLang);
+        if (!cancelled) {
+          setIpSeoBundle({ langCode: mappedLang, bundle });
+        }
+      } catch {
+        // Default cleanly to English ('en')
+      }
+    };
+
+    void resolveIpSeo();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentLanguage]);
+
+  // Synchronize <head> SEO title, description, keywords, OpenGraph, Twitter, canonical, and JSON-LD
+  useEffect(() => {
+    const hasExplicit = (() => {
+      try {
+        return localStorage.getItem(EXPLICIT_LANG_FLAG) === 'true';
+      } catch {
+        return false;
+      }
+    })();
+
+    const activeSeoLang = !hasExplicit && ipSeoBundle ? ipSeoBundle.langCode : currentLanguage;
+    const activeSeoStrings = !hasExplicit && ipSeoBundle ? ipSeoBundle.bundle : translations;
+
+    const seoTitle = activeSeoStrings.seoTitle || enStrings.seoTitle;
+    const seoDescription = activeSeoStrings.seoDescription || enStrings.seoDescription;
+    const seoKeywords = activeSeoStrings.seoKeywords || enStrings.seoKeywords;
+
+    document.title = seoTitle;
+
+    const upsertMeta = (attr: 'name' | 'property', key: string, content: string) => {
+      let el = document.head.querySelector(`meta[${attr}="${key}"]`) as HTMLMetaElement | null;
+      if (!el) {
+        el = document.createElement('meta');
+        el.setAttribute(attr, key);
+        document.head.appendChild(el);
+      }
+      el.setAttribute('content', content);
+    };
+
+    upsertMeta('name', 'description', seoDescription);
+    upsertMeta('name', 'keywords', seoKeywords);
+    upsertMeta('property', 'og:title', seoTitle);
+    upsertMeta('property', 'og:description', seoDescription);
+    upsertMeta('property', 'og:locale', activeSeoLang === 'en' ? 'en_US' : activeSeoLang);
+    upsertMeta('name', 'twitter:title', seoTitle);
+    upsertMeta('name', 'twitter:description', seoDescription);
+
+    if (typeof window !== 'undefined') {
+      const currentUrl = `${window.location.origin}${window.location.pathname}`;
+      upsertMeta('property', 'og:url', currentUrl);
+      let canonical = document.head.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+      if (!canonical) {
+        canonical = document.createElement('link');
+        canonical.setAttribute('rel', 'canonical');
+        document.head.appendChild(canonical);
+      }
+      canonical.setAttribute('href', currentUrl);
+    }
+
+    const jsonLdEl = document.getElementById('iqro-jsonld');
+    if (jsonLdEl) {
+      jsonLdEl.textContent = JSON.stringify({
+        '@context': 'https://schema.org',
+        '@type': 'WebApplication',
+        name: 'IQRO Quran Digital',
+        alternateName: 'IQRO QURAN',
+        applicationCategory: 'EducationalApplication',
+        operatingSystem: 'All',
+        inLanguage: activeSeoLang,
+        description: seoDescription,
+        keywords: seoKeywords,
+        offers: {
+          '@type': 'Offer',
+          price: '0',
+          priceCurrency: 'USD',
+        },
+      });
+    }
+  }, [currentLanguage, translations, ipSeoBundle]);
 
   const translateAndApply = useCallback(
     async (
