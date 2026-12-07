@@ -203,30 +203,66 @@ const ScoringView: React.FC<ScoringViewProps> = ({
                 </div>
             </div>
 
-            {/* 3. End-of-Volume Total Scoring & IQRO QURAN Certificate Download */}
-            <div className="rounded-2xl border-2 border-amber-300 dark:border-amber-700 bg-amber-50/80 dark:bg-amber-950/30 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="space-y-1">
-                    <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300 font-bold text-xs uppercase tracking-wide">
-                        <Award size={16} />
-                        <span>{t('scoringTotalLabel' as TranslationKeys)} · Iqro {levelData.level}</span>
-                    </div>
-                    <p className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tabular-nums">
-                        {certificateScore}%
-                    </p>
-                    <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300">
-                        {t('scoringCertDesc' as TranslationKeys)}
-                    </p>
-                </div>
+            {/* 3. End-of-Volume Total Scoring & IQRO QURAN Certificate Download (Gated by All Volume Exams) */}
+            {(() => {
+                const allExamsDone = totalPages > 0 && summary.examPagesScored >= totalPages;
+                return (
+                    <div
+                        className={`rounded-2xl border-2 p-5 sm:p-6 space-y-4 ${
+                            allExamsDone
+                                ? 'border-amber-300 dark:border-amber-700 bg-amber-50/80 dark:bg-amber-950/30'
+                                : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60'
+                        }`}
+                    >
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                            <div className="space-y-1">
+                                <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300 font-bold text-xs uppercase tracking-wide">
+                                    <Award size={16} />
+                                    <span>
+                                        {t('scoringTotalLabel' as TranslationKeys)} · Iqro{' '}
+                                        {levelData.level}
+                                    </span>
+                                </div>
+                                <p className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tabular-nums">
+                                    {certificateScore}%
+                                </p>
+                                <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300">
+                                    {t('scoringCertDesc' as TranslationKeys)}
+                                </p>
+                            </div>
 
-                <button
-                    type="button"
-                    onClick={() => navigate(`/iqro/${levelData.level}/certificate/${certificateScore}`)}
-                    className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-black shadow-md transition min-h-[44px] shrink-0"
-                >
-                    <Download size={18} />
-                    <span>{t('downloadCertificate')}</span>
-                </button>
-            </div>
+                            <button
+                                type="button"
+                                disabled={!allExamsDone}
+                                onClick={() => {
+                                    if (!allExamsDone) return;
+                                    navigate(`/iqro/${levelData.level}/certificate/${certificateScore}`);
+                                }}
+                                className={`inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-black shadow-md transition min-h-[44px] shrink-0 ${
+                                    allExamsDone
+                                        ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                        : 'bg-slate-300 dark:bg-slate-700 text-slate-500 dark:text-slate-400 cursor-not-allowed'
+                                }`}
+                            >
+                                <Download size={18} />
+                                <span>{t('downloadCertificate')}</span>
+                            </button>
+                        </div>
+
+                        {!allExamsDone && (
+                            <div className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-300 dark:border-red-700 text-red-800 dark:text-red-200 text-xs sm:text-sm font-bold space-y-1">
+                                <p>{t('examCertGateBlocked' as TranslationKeys)}</p>
+                                <p className="text-xs font-semibold opacity-90 tabular-nums">
+                                    {t('examCertProgressSummary' as TranslationKeys, {
+                                        done: summary.examPagesScored,
+                                        total: totalPages,
+                                    })}
+                                </p>
+                            </div>
+                        )}
+                    </div>
+                );
+            })()}
         </div>
     );
 };

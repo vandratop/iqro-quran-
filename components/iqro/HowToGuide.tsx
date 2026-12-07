@@ -198,6 +198,46 @@ const HowToGuide: React.FC = () => {
                         </p>
                     </section>
                 </div>
+
+                {/* Detailed Recording & Exam Process Rules */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {/* Recording Process Guidelines */}
+                    <section className="p-4 sm:p-5 rounded-xl bg-emerald-50/50 dark:bg-emerald-950/25 border border-emerald-200 dark:border-emerald-800/60 space-y-3">
+                        <div className="flex items-center gap-2.5">
+                            <div className="p-2 rounded-lg bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300">
+                                <Mic size={18} />
+                            </div>
+                            <h3 className="font-bold text-sm sm:text-base text-slate-900 dark:text-white">
+                                {t('howToRecordProcessHeading' as TranslationKeys)}
+                            </h3>
+                        </div>
+                        <ul className="space-y-2 text-xs sm:text-sm leading-relaxed text-slate-700 dark:text-slate-200 list-disc pl-5">
+                            <li>{t('tipsRecordingStep1' as TranslationKeys)}</li>
+                            <li>{t('tipsRecordingStep2' as TranslationKeys)}</li>
+                            <li>{t('tipsRecordingStep3' as TranslationKeys)}</li>
+                            <li>{t('tipsRecordingStep4' as TranslationKeys)}</li>
+                            <li>{t('tipsRecordingStep5' as TranslationKeys)}</li>
+                        </ul>
+                    </section>
+
+                    {/* Exam Process Rules */}
+                    <section className="p-4 sm:p-5 rounded-xl bg-amber-50/50 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-800/60 space-y-3">
+                        <div className="flex items-center gap-2.5">
+                            <div className="p-2 rounded-lg bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300">
+                                <Lock size={18} />
+                            </div>
+                            <h3 className="font-bold text-sm sm:text-base text-slate-900 dark:text-white">
+                                {t('howToExamRulesHeading' as TranslationKeys)}
+                            </h3>
+                        </div>
+                        <ul className="space-y-2 text-xs sm:text-sm leading-relaxed text-slate-700 dark:text-slate-200 list-disc pl-5">
+                            <li>{t('howToExamRule1' as TranslationKeys)}</li>
+                            <li>{t('howToExamRule2' as TranslationKeys)}</li>
+                            <li>{t('howToExamRule3' as TranslationKeys)}</li>
+                            <li>{t('howToExamRule4' as TranslationKeys)}</li>
+                        </ul>
+                    </section>
+                </div>
             </div>
         </details>
     );

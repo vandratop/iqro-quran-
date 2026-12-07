@@ -20,6 +20,7 @@ import {
     ChevronRight,
     ClipboardCheck,
 } from 'lucide-react';
+import RecordingTipsButton from '../ui/RecordingTipsButton';
 import { HijaiyahCard } from './HijaiyahCard';
 import { useIqroProgress } from '../../hooks/useIqroProgress';
 import { useIqroScores } from '../../hooks/useIqroScores';
@@ -695,6 +696,8 @@ const PracticeView: React.FC<PracticeViewProps> = ({
                                     <Mic />
                                 )}
                             </button>
+
+                            <RecordingTipsButton />
 
                             {isProcessing && (
                                 <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">

@@ -126,7 +126,7 @@ const StudyView: React.FC<StudyViewProps> = ({ levelData, requestedPage }) => {
         }
     }, [allRead, currentPage, levelData.level, totalCount, isPageCompletedOffline, saveCompletedPageOffline]);
 
-    // Speak translated gate notice when Next-Page Confirmation Pop-up opens
+    // Speak translated gate notice (including congrats or incomplete message) when Next-Page Confirmation Pop-up opens
     useEffect(() => {
         if (!showNextGateModal) {
             gateStopRef.current?.();
@@ -135,7 +135,13 @@ const StudyView: React.FC<StudyViewProps> = ({ levelData, requestedPage }) => {
         }
 
         let cancelled = false;
-        const msg = `${t('iqroGatePopupMessage' as TranslationKeys)}. ${t('iqroGateReadCount' as TranslationKeys)}: ${readCount} / ${totalCount}.`;
+        const pageNum = currentPage + 1;
+        const outcomeMsg = allRead
+            ? t('iqroStudyGateCongratsMsg' as TranslationKeys, { page: pageNum })
+            : t('iqroStudyGateIncompleteMsg' as TranslationKeys);
+        const msg = `${t('iqroGatePopupMessage' as TranslationKeys)}. ${t(
+            'iqroGateReadFullCountLabel' as TranslationKeys
+        )}: ${readCount} / ${totalCount}. ${outcomeMsg}`;
 
         void (async () => {
             const locale = await resolveAccentLocale({ selectedLangCode: currentLanguage });
@@ -155,7 +161,7 @@ const StudyView: React.FC<StudyViewProps> = ({ levelData, requestedPage }) => {
             gateStopRef.current?.();
             gateStopRef.current = null;
         };
-    }, [showNextGateModal, currentLanguage, readCount, totalCount, t]);
+    }, [showNextGateModal, currentLanguage, readCount, totalCount, allRead, currentPage, t]);
 
     // Arabic-only Middle-Eastern TTS with slow intonation on hover
     const handleHoverArabic = useCallback((char: string, id: string) => {
@@ -398,12 +404,12 @@ const StudyView: React.FC<StudyViewProps> = ({ levelData, requestedPage }) => {
                         </p>
 
                         {/* Read count status card */}
-                        <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 space-y-2">
-                            <div className="flex items-center justify-between gap-2 text-xs sm:text-sm font-bold">
-                                <span className="text-slate-600 dark:text-slate-300">
-                                    {t('iqroGateReadCount' as TranslationKeys)}
+                        <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 space-y-2.5">
+                            <div className="flex items-start justify-between gap-2 text-xs sm:text-sm font-bold">
+                                <span className="text-slate-600 dark:text-slate-300 leading-snug">
+                                    {t('iqroGateReadFullCountLabel' as TranslationKeys)}
                                 </span>
-                                <span className={`tabular-nums font-black ${allRead ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
+                                <span className={`tabular-nums font-black shrink-0 ${allRead ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
                                     {readCount} / {totalCount}
                                 </span>
                             </div>
@@ -413,10 +419,14 @@ const StudyView: React.FC<StudyViewProps> = ({ levelData, requestedPage }) => {
                                     style={{ width: `${totalCount > 0 ? Math.round((readCount / totalCount) * 100) : 0}%` }}
                                 />
                             </div>
-                            {!allRead && (
-                                <p className="text-xs font-semibold text-amber-700 dark:text-amber-300 pt-0.5">
-                                    {t('iqroPageLockedNotice' as TranslationKeys)}
-                                </p>
+                            {allRead ? (
+                                <div className="p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-700 text-xs font-bold text-emerald-800 dark:text-emerald-200 leading-relaxed">
+                                    {t('iqroStudyGateCongratsMsg' as TranslationKeys, { page: currentPage + 1 })}
+                                </div>
+                            ) : (
+                                <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-700 text-xs font-bold text-amber-800 dark:text-amber-200 leading-relaxed">
+                                    {t('iqroStudyGateIncompleteMsg' as TranslationKeys)}
+                                </div>
                             )}
                         </div>
 
