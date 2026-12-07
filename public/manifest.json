@@ -2,7 +2,7 @@
   "id": "/",
   "name": "IQRO Quran Digital",
   "short_name": "IQRO Quran",
-  "description": "Aplikasi Quran Digital IQRO untuk belajar membaca Al-Quran, tajwid, tafsir, murotal, dan rekaman bacaan. Akses offline, responsif, dan inklusif.",
+  "description": "Light of life in this world and the hereafter for all humanity. Learn Iqro Vol. 1–6, read Al-Qur'an Mushaf, listen to Murotal, Tajwid, and Tafsir offline.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -21,6 +21,12 @@
       "src": "/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg",
       "sizes": "512x512",
       "type": "image/jpeg",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/iqro-quran-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
       "purpose": "any"
     }
   ]

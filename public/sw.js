@@ -1,4 +1,4 @@
-const CACHE_NAME = 'iqro-quran-v5';
+const CACHE_NAME = 'iqro-quran-v6';
 const MUROTAL_AUDIO_CACHE = 'iqro-murotal-audio-v1';
 const ASSETS_TO_CACHE = [
   '/',
@@ -6,6 +6,7 @@ const ASSETS_TO_CACHE = [
   '/manifest.json',
   '/favicon.gif',
   '/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg',
+  '/assets/iqro-quran-icon.svg',
 ];
 
 function fetchWithTimeout(request, timeoutMs) {
