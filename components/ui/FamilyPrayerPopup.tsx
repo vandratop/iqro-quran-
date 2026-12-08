@@ -12,7 +12,7 @@ interface FamilyPrayerPopupProps {
 
 const FamilyPrayerPopup: React.FC<FamilyPrayerPopupProps> = ({ onClose }) => {
     const { names } = usePopup();
-    const { t } = useTranslation();
+    const { t, isRTL } = useTranslation();
 
     if (names.length === 0) {
         return null;
@@ -21,6 +21,7 @@ const FamilyPrayerPopup: React.FC<FamilyPrayerPopupProps> = ({ onClose }) => {
     return (
         <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
             <div 
+                dir={isRTL ? 'rtl' : 'ltr'}
                 className="bg-white dark:bg-dark-blue-card w-full max-w-md rounded-2xl p-6 pt-10 space-y-4 shadow-xl relative animate-fade-in"
                 onClick={(e) => e.stopPropagation()}
             >
