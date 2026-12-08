@@ -11,7 +11,11 @@ import {
   translateQuranMeaning,
 } from '../../utils/quranTranslations';
 import { resolveAccentLocale, speakWithWebSpeech, stopWebSpeech } from '../../utils/webSpeech';
-import { safePlayMedia } from '../../utils/mediaPlayback';
+import {
+  buildQuranAyahAudioCandidates,
+  playAudioWithFallback,
+  safePlayMedia,
+} from '../../utils/mediaPlayback';
 
 const DAILY_REFLECTION_STORAGE_KEY = 'daily_reflection_ayah';
 
@@ -34,9 +38,11 @@ const ReflectionOfTheDay: React.FC = () => {
   const [isSpeakingTranslation, setIsSpeakingTranslation] = useState(false);
   const [isPlayingAyah, setIsPlayingAyah] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioSessionRef = useRef(0);
 
   useEffect(() => {
     return () => {
+      audioSessionRef.current += 1;
       audioRef.current?.pause();
       audioRef.current = null;
       stopWebSpeech();
@@ -44,6 +50,7 @@ const ReflectionOfTheDay: React.FC = () => {
   }, []);
 
   const stopAyahAudio = useCallback(() => {
+    audioSessionRef.current += 1;
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current = null;
@@ -155,25 +162,53 @@ const ReflectionOfTheDay: React.FC = () => {
     setIsSpeakingTranslation(false);
 
     if (audioRef.current && isPlayingAyah) {
+      audioSessionRef.current += 1;
       audioRef.current.pause();
+      setIsPlayingAyah(false);
       return;
     }
 
-    if (audioRef.current && !isPlayingAyah) {
+    if (audioRef.current && !isPlayingAyah && audioRef.current.src) {
       void safePlayMedia(audioRef.current, () => setIsPlayingAyah(false));
       return;
     }
 
-    const audioUrl =
-      reflection.audio ||
-      `https://cdn.islamic.network/quran/audio/128/ar.alafasy/${reflection.number}.mp3`;
-    const newAudio = new Audio(audioUrl);
-    audioRef.current = newAudio;
-    newAudio.onplay = () => setIsPlayingAyah(true);
-    newAudio.onpause = () => setIsPlayingAyah(false);
-    newAudio.onended = () => setIsPlayingAyah(false);
-    newAudio.onerror = () => setIsPlayingAyah(false);
-    void safePlayMedia(newAudio, () => setIsPlayingAyah(false));
+    const sessionId = ++audioSessionRef.current;
+    const candidates = buildQuranAyahAudioCandidates({
+      ayahNumber: reflection.number,
+      surahNumber: reflection.surahNumber,
+      ayahInSurah: reflection.numberInSurah,
+      preferredUrl: reflection.audio,
+    });
+
+    setIsPlayingAyah(true);
+    void playAudioWithFallback({
+      urls: candidates,
+      isCancelled: () => audioSessionRef.current !== sessionId,
+      onAudioCreated: (audio) => {
+        audioRef.current = audio;
+      },
+      onPlay: () => {
+        if (audioSessionRef.current === sessionId) {
+          setIsPlayingAyah(true);
+        }
+      },
+      onPause: () => {
+        if (audioSessionRef.current === sessionId) {
+          setIsPlayingAyah(false);
+        }
+      },
+      onEnded: () => {
+        if (audioSessionRef.current === sessionId) {
+          setIsPlayingAyah(false);
+        }
+      },
+      onAllFailed: () => {
+        if (audioSessionRef.current === sessionId) {
+          setIsPlayingAyah(false);
+        }
+      },
+    });
   };
 
   const handleToggleTranslationAudio = async () => {
@@ -183,6 +218,7 @@ const ReflectionOfTheDay: React.FC = () => {
       setIsSpeakingTranslation(false);
       return;
     }
+    audioSessionRef.current += 1;
     audioRef.current?.pause();
     setIsPlayingAyah(false);
 

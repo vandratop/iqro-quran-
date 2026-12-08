@@ -221,8 +221,9 @@ const DailyQuranQuiz: React.FC = () => {
 
               {currentQuestion.arabicSnippet && (
                 <div
-                  className="bg-gray-50 dark:bg-slate-800/80 border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-3 text-center font-arabic text-3xl text-emerald-dark dark:text-emerald-light"
+                  className="bg-gray-50 dark:bg-slate-800/80 border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-4 text-center font-arabic text-2xl sm:text-3xl !leading-[2.4] text-emerald-dark dark:text-emerald-light break-words"
                   dir="rtl"
+                  lang="ar"
                 >
                   {currentQuestion.arabicSnippet}
                 </div>
