@@ -1,4 +1,4 @@
-const CACHE_NAME = 'iqro-quran-v6';
+const CACHE_NAME = 'iqro-quran-v7';
 const MUROTAL_AUDIO_CACHE = 'iqro-murotal-audio-v1';
 const ASSETS_TO_CACHE = [
   '/',
@@ -138,7 +138,15 @@ self.addEventListener('fetch', (event) => {
   }
 
   // Serve cached Murotal MP3 audio offline (with HTTP Range support for seeking)
+  // Let cross-origin ayah streams (cdn.islamic.network / everyayah.com) bypass SW so Chrome handles Range media natively
   if (url.pathname.endsWith('.mp3')) {
+    if (
+      url.origin !== self.location.origin &&
+      !url.hostname.endsWith('mp3quran.net') &&
+      !url.hostname.endsWith('holol.com')
+    ) {
+      return;
+    }
     event.respondWith(
       caches.open(MUROTAL_AUDIO_CACHE).then(async (audioCache) => {
         const cached = await audioCache.match(url.href);
