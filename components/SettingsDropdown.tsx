@@ -37,6 +37,7 @@ const SettingsDropdown: React.FC<SettingsDropdownProps> = ({
 }) => {
   const { theme, toggleTheme } = useTheme();
   const {
+    zoom,
     increaseZoom,
     decreaseZoom,
     toggleReadingMode,
@@ -105,16 +106,19 @@ const SettingsDropdown: React.FC<SettingsDropdownProps> = ({
     <div
       ref={dropdownRef}
       dir={isRTL ? 'rtl' : 'ltr'}
-      className={`absolute top-full ${isRTL ? 'left-0' : 'right-0'} mt-2 w-[min(20rem,calc(100vw-1rem))] bg-soft-white dark:bg-dark-blue-card rounded-2xl shadow-2xl p-4 z-[60] border border-gray-200 dark:border-gray-700`}
+      style={{ zoom: 1 }}
+      className={`fixed sm:absolute top-[60px] sm:top-full inset-x-3 sm:inset-x-auto ${
+        isRTL ? 'sm:left-0' : 'sm:right-0'
+      } sm:mt-2 mx-auto sm:mx-0 w-auto sm:w-80 max-w-[340px] max-h-[min(74dvh,32rem)] overflow-y-auto overscroll-contain scroll-smooth bg-soft-white dark:bg-dark-blue-card rounded-2xl shadow-2xl p-4 z-[60] border border-gray-200 dark:border-gray-700 transition-all duration-200 animate-fade-in`}
     >
       <button
         onClick={onClose}
-        className={`absolute top-3 ${isRTL ? 'left-3' : 'right-3'} p-1.5 text-gray-500 hover:text-gray-800 dark:hover:text-white rounded-full hover:bg-gray-200 dark:hover:bg-gray-700 transition`}
+        className={`sticky top-0 float-end p-1.5 text-gray-500 hover:text-gray-800 dark:hover:text-white rounded-full bg-soft-white/90 dark:bg-dark-blue-card/90 hover:bg-gray-200 dark:hover:bg-gray-700 transition z-10`}
         aria-label={t('closeSettings')}
       >
         <X size={20} />
       </button>
-      <div className="space-y-4 pt-5">
+      <div className="space-y-3.5 pt-2 clear-both">
         {isLoggedIn && (
           <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-gray-100/90 dark:bg-dark-blue border border-gray-200/80 dark:border-gray-700 text-xs">
             {piUser ? (
@@ -164,7 +168,7 @@ const SettingsDropdown: React.FC<SettingsDropdownProps> = ({
           <div
             role="listbox"
             aria-label={t('language')}
-            className="max-h-48 overflow-y-auto space-y-1 pe-1 custom-scrollbar"
+            className="max-h-40 overflow-y-auto overscroll-contain scroll-smooth space-y-1 pe-1 custom-scrollbar"
           >
             {filteredLanguages.map((lang) => {
               const isSelected = currentLanguage === lang.code;
@@ -239,16 +243,21 @@ const SettingsDropdown: React.FC<SettingsDropdownProps> = ({
             <span className="font-medium text-sm">{t('zoom')}</span>
             <div className="flex items-center gap-2">
               <button
+                type="button"
                 onClick={decreaseZoom}
                 aria-label={t('decreaseFontSize')}
-                className="p-1.5 rounded-full bg-gray-200 dark:bg-dark-blue hover:bg-gray-300 dark:hover:bg-gray-700"
+                className="p-1.5 rounded-full bg-gray-200 dark:bg-dark-blue hover:bg-gray-300 dark:hover:bg-gray-700 transition"
               >
                 <ZoomOut size={18} />
               </button>
+              <span className="text-xs font-bold tabular-nums min-w-[3rem] text-center text-emerald-dark dark:text-emerald-light">
+                {Math.round(zoom * 100)}%
+              </span>
               <button
+                type="button"
                 onClick={increaseZoom}
                 aria-label={t('increaseFontSize')}
-                className="p-1.5 rounded-full bg-gray-200 dark:bg-dark-blue hover:bg-gray-300 dark:hover:bg-gray-700"
+                className="p-1.5 rounded-full bg-gray-200 dark:bg-dark-blue hover:bg-gray-300 dark:hover:bg-gray-700 transition"
               >
                 <ZoomIn size={18} />
               </button>
