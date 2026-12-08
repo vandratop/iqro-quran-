@@ -5,6 +5,9 @@ export interface LocalSpeechHandle {
 
 export interface LocalRecitationEvaluation {
     score: number;
+    makhrajScore: number;
+    intonationScore: number;
+    fluencyScore: number;
     durationSec: number;
     rmsLevel: number;
     activeRatio: number;
@@ -191,6 +194,9 @@ export async function evaluateRecitationLocally(params: {
     if (!metrics || metrics.durationSec < 0.35 || metrics.rmsLevel < 0.004) {
         return {
             score: 25,
+            makhrajScore: 25,
+            intonationScore: 25,
+            fluencyScore: 25,
             durationSec: metrics?.durationSec ?? 0,
             rmsLevel: metrics?.rmsLevel ?? 0,
             activeRatio: metrics?.activeRatio ?? 0,
@@ -206,22 +212,35 @@ export async function evaluateRecitationLocally(params: {
 
     const durationScore = Math.min(30, Math.round(metrics.durationSec * 8));
     const clarityScore = Math.min(35, Math.round(metrics.rmsLevel * 420));
-    const fluencyScore = Math.min(25, Math.round(metrics.activeRatio * 36));
-    const acousticScore = Math.max(58, Math.min(92, 18 + durationScore + clarityScore + fluencyScore));
+    const fluencyBonus = Math.min(25, Math.round(metrics.activeRatio * 36));
+    const acousticScore = Math.max(58, Math.min(92, 18 + durationScore + clarityScore + fluencyBonus));
 
     const transcriptMatchPct =
         recognizedTranscript && target
             ? computeArabicSimilarity(recognizedTranscript, target)
             : null;
 
+    const intonationSub = Math.max(
+        52,
+        Math.min(95, Math.round(52 + Math.min(25, metrics.rmsLevel * 280) + Math.min(18, metrics.durationSec * 3.5)))
+    );
+    const fluencySub = Math.max(
+        50,
+        Math.min(96, Math.round(48 + Math.min(30, metrics.activeRatio * 42) + Math.min(18, metrics.durationSec * 3.5)))
+    );
+
     if (transcriptMatchPct !== null) {
         const combinedScore = Math.max(
             45,
             Math.min(96, Math.round(acousticScore * 0.45 + Math.max(45, transcriptMatchPct) * 0.55))
         );
+        const makhrajSub = Math.max(45, Math.min(98, Math.round(transcriptMatchPct * 0.75 + acousticScore * 0.25)));
         const duration = metrics.durationSec.toFixed(1);
         return {
             score: combinedScore,
+            makhrajScore: makhrajSub,
+            intonationScore: intonationSub,
+            fluencyScore: fluencySub,
             durationSec: metrics.durationSec,
             rmsLevel: metrics.rmsLevel,
             activeRatio: metrics.activeRatio,
@@ -240,6 +259,9 @@ export async function evaluateRecitationLocally(params: {
     const duration = metrics.durationSec.toFixed(1);
     return {
         score: acousticScore,
+        makhrajScore: Math.max(54, Math.min(92, acousticScore - 2)),
+        intonationScore: intonationSub,
+        fluencyScore: fluencySub,
         durationSec: metrics.durationSec,
         rmsLevel: metrics.rmsLevel,
         activeRatio: metrics.activeRatio,
