@@ -5,7 +5,7 @@ import {
     XCircle,
     BookText,
     Trophy,
-    Shuffle,
+    ChevronDown,
     Volume2,
     ArrowRight,
     Clock,
@@ -90,7 +90,7 @@ const ExamView: React.FC<ExamViewProps> = ({
     );
 
     // Deterministic 1x attempt selection per IP & page
-    const { poolCount, questions } = useMemo(
+    const { questions } = useMemo(
         () =>
             selectPageExamQuestions({
                 level: levelData.level,
@@ -312,8 +312,37 @@ const ExamView: React.FC<ExamViewProps> = ({
     }
 
     return (
-        <div className="flex flex-col space-y-5 sm:space-y-6 w-full max-w-3xl mx-auto min-w-0">
-            {/* 1. Exam Header, Page Dropdown & Live 5-Minute Timer */}
+        <div className="flex flex-col space-y-5 sm:space-y-6 w-full max-w-3xl mx-auto min-w-0 relative">
+            {/* Floating sticky 5-minute countdown timer that follows page scroll */}
+            {!isLocked && (
+                <div className="sticky top-[68px] sm:top-[76px] z-30 flex justify-end pointer-events-none">
+                    <div
+                        role="timer"
+                        aria-live="polite"
+                        className={`pointer-events-auto inline-flex flex-col items-center px-4 py-2 rounded-2xl border-2 shadow-xl backdrop-blur-md transition-colors ${
+                            isTimerLow
+                                ? 'bg-red-600/95 border-red-300 text-white animate-pulse'
+                                : 'bg-white/95 dark:bg-slate-900/95 border-emerald-500/70 dark:border-emerald-400/70 text-slate-900 dark:text-white'
+                        }`}
+                    >
+                        <span
+                            className={`text-[10px] sm:text-[11px] font-bold uppercase tracking-wider leading-tight ${
+                                isTimerLow
+                                    ? 'text-red-100'
+                                    : 'text-emerald-700 dark:text-emerald-300'
+                            }`}
+                        >
+                            {t('examTimerLabel' as TranslationKeys)}
+                        </span>
+                        <div className="flex items-center gap-1.5 mt-0.5 text-base sm:text-lg font-black tabular-nums leading-none">
+                            <Clock size={16} className="shrink-0" />
+                            <span>{formatCountdown(secondsLeft)}</span>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* 1. Exam Header, Page Dropdown, Best Score & Pedoman Proses Exam Dropdown */}
             <div className="space-y-3 border-b border-slate-200 dark:border-slate-700 pb-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
@@ -350,38 +379,40 @@ const ExamView: React.FC<ExamViewProps> = ({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                        <span className="inline-flex items-center gap-1 tabular-nums">
-                            <Shuffle size={14} className="text-emerald-600 dark:text-emerald-400" />
-                            {t('examPoolSummary' as TranslationKeys, {
-                                pool: poolCount,
-                                shown: localizedQuestions.length,
-                            })}
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                            {isLocked ? <Lock size={13} /> : <Trophy size={13} />}
+                            {t('examBestScoreLabel' as TranslationKeys)}:{' '}
+                            {isLocked
+                                ? examPct
+                                : typeof savedPageScore?.examScore === 'number'
+                                  ? savedPageScore.examScore
+                                  : 0}
+                            %
                         </span>
-
-                        {!isLocked ? (
-                            <span
-                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border font-black tabular-nums ${
-                                    isTimerLow
-                                        ? 'bg-red-50 dark:bg-red-950/60 border-red-400 dark:border-red-700 text-red-700 dark:text-red-300'
-                                        : 'bg-slate-100 dark:bg-slate-800 border-slate-300 dark:border-slate-600 text-slate-900 dark:text-white'
-                                }`}
-                            >
-                                <Clock size={14} className="shrink-0" />
-                                <span>{t('examTimerLabel' as TranslationKeys)}:</span>
-                                <span>{formatCountdown(secondsLeft)}</span>
-                            </span>
-                        ) : (
-                            <span className="inline-flex items-center gap-1 font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
-                                <Lock size={13} />
-                                {t('examBestScoreLabel' as TranslationKeys)}: {examPct}%
-                            </span>
-                        )}
                     </div>
                 </div>
 
-                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                    {t('examSubtitleDesc' as TranslationKeys)}
-                </p>
+                {/* Collapsible Dropdown: Pedoman Proses Exam */}
+                <details className="group rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/70 overflow-hidden">
+                    <summary className="cursor-pointer list-none flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs sm:text-sm font-bold text-amber-900 dark:text-amber-200 hover:bg-amber-100/50 dark:hover:bg-amber-900/20 transition min-h-[42px]">
+                        <span className="flex items-center gap-2 min-w-0">
+                            <Lock size={15} className="shrink-0 text-amber-600 dark:text-amber-400" />
+                            <span>{t('howToExamRulesHeading' as TranslationKeys)}</span>
+                        </span>
+                        <ChevronDown
+                            size={16}
+                            className="shrink-0 text-amber-700 dark:text-amber-300 group-open:rotate-180 transition-transform"
+                        />
+                    </summary>
+                    <div className="px-4 pb-3.5 pt-2 border-t border-amber-200/70 dark:border-amber-800/50">
+                        <ul className="space-y-1.5 text-xs sm:text-sm leading-relaxed text-slate-700 dark:text-slate-200 list-disc pl-5">
+                            <li>{t('howToExamRule1' as TranslationKeys)}</li>
+                            <li>{t('howToExamRule2' as TranslationKeys)}</li>
+                            <li>{t('howToExamRule3' as TranslationKeys)}</li>
+                            <li>{t('howToExamRule4' as TranslationKeys)}</li>
+                        </ul>
+                    </div>
+                </details>
 
                 {!isLocked && (
                     <div className="flex items-start gap-2 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs font-semibold text-amber-900 dark:text-amber-200">

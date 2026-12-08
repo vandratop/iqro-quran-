@@ -21,6 +21,7 @@ import {
     ClipboardCheck,
 } from 'lucide-react';
 import RecordingTipsButton from '../ui/RecordingTipsButton';
+import SystemStatusStrip from '../ui/SystemStatusStrip';
 import { HijaiyahCard } from './HijaiyahCard';
 import { useIqroProgress } from '../../hooks/useIqroProgress';
 import { useIqroScores } from '../../hooks/useIqroScores';
@@ -907,6 +908,9 @@ const PracticeView: React.FC<PracticeViewProps> = ({
                     <ArrowRight />
                 </button>
             </div>
+
+            {/* Audio, Microphone & AI Quota Status Indicators directly below Next Lesson */}
+            <SystemStatusStrip />
 
             {/* Study Completion Gate Pop-up Modal */}
             {showIncompleteModal && (

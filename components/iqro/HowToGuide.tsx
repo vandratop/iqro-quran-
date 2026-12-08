@@ -6,7 +6,6 @@ import {
     Info,
     Bookmark,
     Mic,
-    ClipboardCheck,
     Award,
     Volume2,
     HardDrive,
@@ -129,7 +128,7 @@ const HowToGuide: React.FC = () => {
                             )}
                         </div>
 
-                        {/* Callout 2: Recitation Recording Button Preview */}
+                        {/* Callout 2: Recitation Recording Button Preview + Pedoman Proses Rekaman directly below */}
                         <div className="bg-white dark:bg-slate-900 rounded-xl p-4 border border-slate-200 dark:border-slate-700 flex flex-col justify-between gap-3">
                             <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
                                 {t('howToIconRecordCaption' as TranslationKeys)}
@@ -148,6 +147,23 @@ const HowToGuide: React.FC = () => {
                                 <p className="text-[11px] text-slate-500 dark:text-slate-400 text-center px-3">
                                     {t('howToRecordFolderHint' as TranslationKeys)}
                                 </p>
+                            </div>
+
+                            {/* Pedoman Proses Rekaman placed directly below My Recitation (AI) Recording Button */}
+                            <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 space-y-2">
+                                <div className="flex items-center gap-2">
+                                    <Mic size={15} className="text-emerald-700 dark:text-emerald-300 shrink-0" />
+                                    <h5 className="font-bold text-xs sm:text-sm text-slate-900 dark:text-white">
+                                        {t('howToRecordProcessHeading' as TranslationKeys)}
+                                    </h5>
+                                </div>
+                                <ul className="space-y-1.5 text-[11px] sm:text-xs leading-relaxed text-slate-700 dark:text-slate-200 list-disc pl-4">
+                                    <li>{t('tipsRecordingStep1' as TranslationKeys)}</li>
+                                    <li>{t('tipsRecordingStep2' as TranslationKeys)}</li>
+                                    <li>{t('tipsRecordingStep3' as TranslationKeys)}</li>
+                                    <li>{t('tipsRecordingStep4' as TranslationKeys)}</li>
+                                    <li>{t('tipsRecordingStep5' as TranslationKeys)}</li>
+                                </ul>
                             </div>
                         </div>
 
@@ -168,59 +184,8 @@ const HowToGuide: React.FC = () => {
                     </div>
                 </div>
 
-                {/* Step 3: Exam, Scoring, Tajwid & Bookmarks */}
+                {/* Step 3: Pedoman Proses Exam (replaces old Exam card) & Scoring */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <section className="p-4 sm:p-5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-2.5">
-                        <div className="flex items-center gap-2.5">
-                            <div className="p-2 rounded-lg bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300">
-                                <ClipboardCheck size={18} />
-                            </div>
-                            <h3 className="font-bold text-sm sm:text-base text-slate-900 dark:text-white">
-                                {t('howToExamHeading' as TranslationKeys)}
-                            </h3>
-                        </div>
-                        <p className="text-xs sm:text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-                            {t('howToExamDesc' as TranslationKeys)}
-                        </p>
-                    </section>
-
-                    <section className="p-4 sm:p-5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-2.5">
-                        <div className="flex items-center gap-2.5">
-                            <div className="p-2 rounded-lg bg-amber-100 dark:bg-amber-900/50 text-amber-700 dark:text-amber-300">
-                                <Award size={18} />
-                            </div>
-                            <h3 className="font-bold text-sm sm:text-base text-slate-900 dark:text-white">
-                                {t('howToScoringHeading' as TranslationKeys)}
-                            </h3>
-                        </div>
-                        <p className="text-xs sm:text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-                            {t('howToScoringDesc' as TranslationKeys)}
-                        </p>
-                    </section>
-                </div>
-
-                {/* Detailed Recording & Exam Process Rules */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {/* Recording Process Guidelines */}
-                    <section className="p-4 sm:p-5 rounded-xl bg-emerald-50/50 dark:bg-emerald-950/25 border border-emerald-200 dark:border-emerald-800/60 space-y-3">
-                        <div className="flex items-center gap-2.5">
-                            <div className="p-2 rounded-lg bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300">
-                                <Mic size={18} />
-                            </div>
-                            <h3 className="font-bold text-sm sm:text-base text-slate-900 dark:text-white">
-                                {t('howToRecordProcessHeading' as TranslationKeys)}
-                            </h3>
-                        </div>
-                        <ul className="space-y-2 text-xs sm:text-sm leading-relaxed text-slate-700 dark:text-slate-200 list-disc pl-5">
-                            <li>{t('tipsRecordingStep1' as TranslationKeys)}</li>
-                            <li>{t('tipsRecordingStep2' as TranslationKeys)}</li>
-                            <li>{t('tipsRecordingStep3' as TranslationKeys)}</li>
-                            <li>{t('tipsRecordingStep4' as TranslationKeys)}</li>
-                            <li>{t('tipsRecordingStep5' as TranslationKeys)}</li>
-                        </ul>
-                    </section>
-
-                    {/* Exam Process Rules */}
                     <section className="p-4 sm:p-5 rounded-xl bg-amber-50/50 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-800/60 space-y-3">
                         <div className="flex items-center gap-2.5">
                             <div className="p-2 rounded-lg bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300">
@@ -236,6 +201,20 @@ const HowToGuide: React.FC = () => {
                             <li>{t('howToExamRule3' as TranslationKeys)}</li>
                             <li>{t('howToExamRule4' as TranslationKeys)}</li>
                         </ul>
+                    </section>
+
+                    <section className="p-4 sm:p-5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-2.5">
+                        <div className="flex items-center gap-2.5">
+                            <div className="p-2 rounded-lg bg-amber-100 dark:bg-amber-900/50 text-amber-700 dark:text-amber-300">
+                                <Award size={18} />
+                            </div>
+                            <h3 className="font-bold text-sm sm:text-base text-slate-900 dark:text-white">
+                                {t('howToScoringHeading' as TranslationKeys)}
+                            </h3>
+                        </div>
+                        <p className="text-xs sm:text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                            {t('howToScoringDesc' as TranslationKeys)}
+                        </p>
                     </section>
                 </div>
             </div>

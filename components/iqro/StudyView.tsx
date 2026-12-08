@@ -245,42 +245,42 @@ const StudyView: React.FC<StudyViewProps> = ({ levelData, requestedPage }) => {
         <div className="flex flex-col space-y-5 sm:space-y-6 min-w-0">
             {/* 1. HEADER: Title, Read Counter & Info */}
             <div className="space-y-3 sm:space-y-4 min-w-0">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-emerald-100 dark:border-emerald-900 pb-3 min-w-0">
+                <div className="flex flex-col gap-3 border-b-2 border-emerald-100 dark:border-emerald-900 pb-3 min-w-0">
                     <div className="flex items-center gap-3 min-w-0">
                         <div className="bg-emerald-600 text-white p-2 rounded-xl shrink-0">
                             <BookText size={20} />
                         </div>
-                        <h3 className="font-bold text-lg sm:text-xl text-emerald-dark dark:text-white min-w-0 break-words">
+                        <h3 className="font-bold text-lg sm:text-xl text-emerald-dark dark:text-white min-w-0 flex-1 break-words">
                             {t(section.title as TranslationKeys)}
                         </h3>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                    <div className="w-full flex items-center gap-2 flex-wrap min-w-0">
                         <div
-                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border ${
+                            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold border max-w-full ${
                                 allRead
                                     ? 'bg-emerald-50 dark:bg-emerald-900/50 border-emerald-400 dark:border-emerald-500 text-emerald-800 dark:text-emerald-200'
                                     : 'bg-amber-50 dark:bg-amber-950/60 border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200'
                             }`}
                         >
                             {allRead && <CheckCircle2 size={14} className="shrink-0" />}
-                            <span>{t('iqroReadProgressLabel' as TranslationKeys)}:</span>
-                            <span className="tabular-nums font-black">{readCount} / {totalCount}</span>
+                            <span className="truncate">{t('iqroReadProgressLabel' as TranslationKeys)}:</span>
+                            <span className="tabular-nums font-black shrink-0">{readCount} / {totalCount}</span>
                         </div>
 
                         {isSavedOffline && (
-                            <div className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-emerald-700 dark:text-emerald-300 border border-slate-200 dark:border-slate-700">
+                            <div className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold bg-slate-100 dark:bg-slate-800 text-emerald-700 dark:text-emerald-300 border border-slate-200 dark:border-slate-700 shrink-0">
                                 <HardDrive size={13} className="shrink-0" />
-                                <span>{t('iqroOfflineSavedBadge' as TranslationKeys)}</span>
+                                <span className="whitespace-nowrap">{t('iqroOfflineSavedBadge' as TranslationKeys)}</span>
                             </div>
                         )}
 
                         <button
                             type="button"
                             onClick={() => setShowLatinOnCards(prev => !prev)}
-                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition min-h-[36px] ${
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition min-h-[36px] shrink-0 whitespace-nowrap ${
                                 showLatinOnCards
-                                    ? 'bg-gold-dark text-white'
-                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                                    ? 'bg-gold-dark text-white shadow-sm'
+                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
                             }`}
                             aria-pressed={showLatinOnCards}
                         >
