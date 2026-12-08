@@ -27,7 +27,10 @@ import {
   speakWithWebSpeech,
   stopWebSpeech,
 } from '../utils/webSpeech';
-import { safePlayMedia } from '../utils/mediaPlayback';
+import {
+  buildQuranAyahAudioCandidates,
+  playAudioWithFallback,
+} from '../utils/mediaPlayback';
 import { recordLastJuz } from '../utils/lastLearning';
 
 const JuzDetail: React.FC = () => {
@@ -56,6 +59,7 @@ const JuzDetail: React.FC = () => {
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const rafRef = useRef<number | null>(null);
+  const audioSessionRef = useRef(0);
 
   useEffect(() => {
     setTranslationLang(getQuranEditionForLanguage(currentLanguage));
@@ -64,6 +68,7 @@ const JuzDetail: React.FC = () => {
 
   useEffect(() => {
     return () => {
+      audioSessionRef.current += 1;
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
       audioRef.current?.pause();
       stopWebSpeech();
@@ -158,6 +163,8 @@ const JuzDetail: React.FC = () => {
     stopWebSpeech();
     setPlayingTTS(null);
 
+    const sessionId = ++audioSessionRef.current;
+
     if (playingAyah === ayahNum) {
       audioRef.current?.pause();
       setPlayingAyah(null);
@@ -165,42 +172,50 @@ const JuzDetail: React.FC = () => {
       return;
     }
 
+    audioRef.current?.pause();
+
     const matchedAyah = data?.[0]?.ayahs?.find((a: Ayah) => a.number === ayahNum);
     if (number) {
       recordLastJuz(parseInt(number, 10), matchedAyah?.numberInSurah || 1);
     }
 
-    const audioUrl = `https://cdn.islamic.network/quran/audio/128/ar.alafasy/${ayahNum}.mp3`;
-    const audio = audioRef.current || new Audio();
-    audio.pause();
-    audio.src = audioUrl;
-    audio.currentTime = 0;
+    const candidates = buildQuranAyahAudioCandidates({
+      ayahNumber: ayahNum,
+      surahNumber: matchedAyah?.surah?.number,
+      ayahInSurah: matchedAyah?.numberInSurah,
+    });
+
     setAyahProgress(0);
     setPlayingAyah(ayahNum);
 
-    audio.ontimeupdate = () => {
-      if (Number.isFinite(audio.duration) && audio.duration > 0) {
-        setAyahProgress(Math.min(1, audio.currentTime / audio.duration));
-      }
-    };
-    audio.onended = () => {
-      setPlayingAyah(null);
-      setAyahProgress(0);
-    };
-    audio.onerror = () => {
-      setPlayingAyah(null);
-      setAyahProgress(0);
-    };
-    audioRef.current = audio;
-    void safePlayMedia(audio, (err) => {
-      console.error("Failed to play Qori audio:", err);
-      setPlayingAyah(null);
-      setAyahProgress(0);
+    void playAudioWithFallback({
+      urls: candidates,
+      isCancelled: () => audioSessionRef.current !== sessionId,
+      onAudioCreated: (audio) => {
+        audioRef.current = audio;
+      },
+      onTimeUpdate: (audio) => {
+        if (audioSessionRef.current !== sessionId) return;
+        if (Number.isFinite(audio.duration) && audio.duration > 0) {
+          setAyahProgress(Math.min(1, audio.currentTime / audio.duration));
+        }
+      },
+      onEnded: () => {
+        if (audioSessionRef.current !== sessionId) return;
+        setPlayingAyah(null);
+        setAyahProgress(0);
+      },
+      onAllFailed: () => {
+        if (audioSessionRef.current !== sessionId) return;
+        setPlayingAyah(null);
+        setAyahProgress(0);
+      },
     });
   };
 
   // Mushaf Web Speech TTS applies ONLY to translation text per ayah (never Arabic or Latin)
   const handleTTS = async (text: string, ayahNum: number) => {
+    audioSessionRef.current += 1;
     audioRef.current?.pause();
     setPlayingAyah(null);
     setAyahProgress(0);

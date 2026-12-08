@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { fetchAllSurahs } from '../services/quranService';
 import { Surah } from '../types';
 import {
@@ -18,6 +19,8 @@ import {
   HardDriveDownload,
   CheckCircle2,
   Trash2,
+  Tv,
+  Headphones,
 } from 'lucide-react';
 import { LoadingSpinner, ErrorMessage } from '../components/ui/Feedback';
 import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
@@ -79,7 +82,25 @@ const Murotal: React.FC = () => {
   const [isCachingTrack, setIsCachingTrack] = useState(false);
   const [cacheError, setCacheError] = useState<string | null>(null);
   const { t } = useTranslation();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab: 'audio' | 'video' = searchParams.get('tab') === 'video' ? 'video' : 'audio';
   const isPlayingRef = useRef(isPlaying);
+
+  const handleSelectTab = (tab: 'audio' | 'video') => {
+    triggerHaptic('tap');
+    if (tab === 'video' && audioRef.current) {
+      audioRef.current.pause();
+      setIsPlaying(false);
+    }
+    setSearchParams({ tab }, { replace: true });
+  };
+
+  useEffect(() => {
+    if (activeTab === 'video' && audioRef.current && !audioRef.current.paused) {
+      audioRef.current.pause();
+      setIsPlaying(false);
+    }
+  }, [activeTab]);
 
   useEffect(() => {
     isPlayingRef.current = isPlaying;
@@ -399,20 +420,62 @@ const Murotal: React.FC = () => {
   if (isLoading) return <LoadingSpinner />;
 
   return (
-    <div className="w-full min-w-0 max-w-5xl mx-auto space-y-8 sm:space-y-10 pb-20 sm:pb-24 px-0 sm:px-2 animate-in fade-in duration-500">
+    <div className="w-full min-w-0 max-w-5xl mx-auto space-y-6 sm:space-y-8 pb-20 sm:pb-24 px-0 sm:px-2 animate-in fade-in duration-500">
       <div className="text-center space-y-2 px-1">
         <h1 className="text-2xl sm:text-3xl md:text-4xl font-black text-emerald-dark dark:text-white tracking-tight uppercase break-words">{t('murotalPlayer' as TranslationKeys)}</h1>
-        <p className="text-sm sm:text-base text-slate-500 dark:text-slate-400 font-medium italic">{t('murotalPlayerIntro' as TranslationKeys)}</p>
+        <p className="text-sm sm:text-base text-slate-500 dark:text-slate-400 font-medium italic">
+          {activeTab === 'video' ? t('murotalVideoTabDesc' as TranslationKeys) : t('murotalAudioTabDesc' as TranslationKeys)}
+        </p>
       </div>
 
-      {isOffline && (
-        <div className="flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-xs sm:text-sm font-semibold">
-          <WifiOff size={18} className="shrink-0" />
-          <span>{t('offlineModeBanner' as TranslationKeys)}</span>
+      {/* Audio / Video Tab Switcher */}
+      <div className="flex justify-center px-1">
+        <div
+          role="tablist"
+          aria-label={t('murotalPlayer' as TranslationKeys)}
+          className="inline-grid grid-cols-2 w-full max-w-md p-1.5 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-sm gap-1.5"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'audio'}
+            onClick={() => handleSelectTab('audio')}
+            className={`flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-sm font-extrabold transition min-h-[44px] ${
+              activeTab === 'audio'
+                ? 'bg-emerald-dark text-white shadow-md'
+                : 'text-slate-600 dark:text-slate-300 hover:text-emerald-dark dark:hover:text-white'
+            }`}
+          >
+            <Headphones size={18} className="shrink-0" />
+            <span>{t('murotalTabAudio' as TranslationKeys)}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'video'}
+            onClick={() => handleSelectTab('video')}
+            className={`flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-sm font-extrabold transition min-h-[44px] ${
+              activeTab === 'video'
+                ? 'bg-emerald-dark text-white shadow-md'
+                : 'text-slate-600 dark:text-slate-300 hover:text-emerald-dark dark:hover:text-white'
+            }`}
+          >
+            <Tv size={18} className="shrink-0" />
+            <span>{t('murotalTabVideo' as TranslationKeys)}</span>
+          </button>
         </div>
-      )}
+      </div>
 
-      <div className="bg-white dark:bg-dark-blue-card rounded-2xl sm:rounded-[2.5rem] shadow-2xl overflow-hidden border-2 border-slate-50 dark:border-slate-800 transition-all w-full min-w-0">
+      {activeTab === 'audio' ? (
+        <>
+          {isOffline && (
+            <div className="flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-xs sm:text-sm font-semibold">
+              <WifiOff size={18} className="shrink-0" />
+              <span>{t('offlineModeBanner' as TranslationKeys)}</span>
+            </div>
+          )}
+
+          <div className="bg-white dark:bg-dark-blue-card rounded-2xl sm:rounded-[2.5rem] shadow-2xl overflow-hidden border-2 border-slate-50 dark:border-slate-800 transition-all w-full min-w-0">
         <div className="grid grid-cols-1 lg:grid-cols-12 min-w-0">
           {/* Player Controls */}
           <div className="lg:col-span-7 p-4 sm:p-7 md:p-8 lg:p-10 flex flex-col justify-between bg-gradient-to-br from-emerald-50/50 to-white dark:from-emerald-950/10 dark:to-dark-blue-card min-w-0">
@@ -666,7 +729,7 @@ const Murotal: React.FC = () => {
                             </p>
                           </div>
                         </div>
-                        <p className="font-arabic text-lg sm:text-xl shrink-0">{surah.name}</p>
+                        <p dir="rtl" lang="ar" className="font-arabic text-lg sm:text-xl leading-[2.2] shrink-0">{surah.name}</p>
                       </button>
                     );
                   })}
@@ -785,15 +848,17 @@ const Murotal: React.FC = () => {
           })}
         </div>
       </div>
-
-      {/* Live TV Murotal Section */}
-      <div className="pt-12 sm:pt-20 border-t-2 border-slate-100 dark:border-slate-800 min-w-0">
-        <div className="mb-8 sm:mb-10 text-center space-y-2">
-          <h2 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white uppercase tracking-tight">{t('liveTvMurotal' as TranslationKeys)}</h2>
-          <p className="text-sm sm:text-base text-slate-500 dark:text-slate-400 font-medium">{t('liveTvMurotalDescription' as TranslationKeys)}</p>
+        </>
+      ) : (
+        /* Live TV Murotal Video Tab (Makkah & Madinah) */
+        <div className="pt-2 min-w-0 space-y-6">
+          <div className="text-center space-y-2">
+            <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white uppercase tracking-tight">{t('liveTvMurotal' as TranslationKeys)}</h2>
+            <p className="text-sm sm:text-base text-slate-500 dark:text-slate-400 font-medium">{t('liveTvMurotalDescription' as TranslationKeys)}</p>
+          </div>
+          <LiveTvMurotal t={t} />
         </div>
-        <LiveTvMurotal t={t} />
-      </div>
+      )}
     </div>
   );
 };

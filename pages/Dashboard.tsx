@@ -4,16 +4,11 @@ import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
 import { fetchAllSurahs } from '../services/quranService';
 import { LoadingSpinner } from '../components/ui/Feedback';
 import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
-import { HeartHandshake, Coins, ArrowRight, BookOpen, Mic, Award } from 'lucide-react';
+import { HeartHandshake, Coins, ArrowRight, BookOpen, Mic, Award, BarChart3 } from 'lucide-react';
 import { useLastLearning } from '../hooks/useLastLearning';
 import SystemStatusStrip from '../components/ui/SystemStatusStrip';
 import { triggerHaptic } from '../utils/haptics';
-import PopupDisplay from '../components/ui/PopupDisplay';
 import ReflectionOfTheDay from '../components/dashboard/ReflectionOfTheDay';
-import LearningProgressWidget from '../components/dashboard/LearningProgressWidget';
-import DailyQuranQuiz from '../components/dashboard/DailyQuranQuiz';
-import ReadingStreakTracker from '../components/dashboard/ReadingStreakTracker';
-import DailyGoalWidget from '../components/dashboard/DailyGoalWidget';
 import DailyDuaToast from '../components/dashboard/DailyDuaToast';
 import SyncStatusWidget from '../components/dashboard/SyncStatusWidget';
 
@@ -23,7 +18,7 @@ const COLORS = ['#036666', '#D4AF37']; // Emerald and Gold
 const Dashboard: React.FC = () => {
   const [stats, setStats] = useState<{ name: string; value: number }[]>([]);
   const [loading, setLoading] = useState(true);
-  const { t } = useTranslation();
+  const { t, isRTL } = useTranslation();
 
   useEffect(() => {
     const getStats = async () => {
@@ -73,8 +68,9 @@ const Dashboard: React.FC = () => {
   })();
 
   return (
-    <div className="space-y-6 sm:space-y-8 w-full min-w-0 max-w-6xl mx-auto">
-      <div className="text-center px-2 space-y-1">
+    <div dir={isRTL ? 'rtl' : 'ltr'} className="space-y-6 sm:space-y-8 w-full min-w-0 max-w-6xl mx-auto">
+      {/* Bismillah Header */}
+      <div className="text-center px-2">
         <p
           dir="rtl"
           lang="ar"
@@ -82,12 +78,59 @@ const Dashboard: React.FC = () => {
         >
           {BISMILLAH_ARABIC}
         </p>
-        <p className="text-xs sm:text-sm font-medium text-emerald-dark/80 dark:text-emerald-light/85">
-          {t('appSlogan' as TranslationKeys)}
-        </p>
       </div>
 
-      {/* 1. Primary Hero Action: Lanjutkan Belajar Terakhir + Akses Cepat Setoran & Analisis Suara */}
+      {/* 1. Refleksi Hari Ini (directly under Bismillah / top bar header) */}
+      <ReflectionOfTheDay />
+
+      {/* 2. Statistik Al-Qur'an (directly under Refleksi Hari Ini) */}
+      <div className="bg-white dark:bg-dark-blue-card p-4 sm:p-6 rounded-2xl shadow-md overflow-hidden min-w-0">
+        <h2 className="text-lg sm:text-xl font-bold mb-4 text-emerald-dark dark:text-white">{t('quranStats' as TranslationKeys)}</h2>
+        {loading ? (
+          <div className="h-56 sm:h-64 flex items-center justify-center"><LoadingSpinner /></div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-center min-w-0">
+            <div className="h-56 sm:h-64 w-full min-w-0">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={stats}
+                    cx="50%"
+                    cy="50%"
+                    labelLine={false}
+                    outerRadius={100}
+                    fill="#8884d8"
+                    dataKey="value"
+                    nameKey="name"
+                    label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
+                  >
+                    {stats.map((entry, index) => (
+                      <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip wrapperStyle={{ zIndex: 10 }}/>
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+            <div className="text-center md:text-start">
+              <h3 className="text-lg font-semibold">{t('surahType' as TranslationKeys)}</h3>
+              <p className="text-gray-600 dark:text-gray-300">{t('totalSurahs' as TranslationKeys)} 114 {t('surahSuffix' as TranslationKeys)}</p>
+              <div className="mt-4 space-y-2">
+                <div className="flex items-center justify-center md:justify-start gap-2">
+                  <div className="w-4 h-4 rounded-full bg-[#036666]"></div>
+                  <span>{t('makkiyah' as TranslationKeys)}: {stats.find(s => s.name === t('makkiyah' as TranslationKeys))?.value} {t('surahSuffix' as TranslationKeys)}</span>
+                </div>
+                <div className="flex items-center justify-center md:justify-start gap-2">
+                  <div className="w-4 h-4 rounded-full bg-[#D4AF37]"></div>
+                  <span>{t('madaniyah' as TranslationKeys)}: {stats.find(s => s.name === t('madaniyah' as TranslationKeys))?.value} {t('surahSuffix' as TranslationKeys)}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* 3. Primary Hero Action: Lanjutkan Belajar Terakhir + Akses Cepat Setoran & Analisis Suara */}
       <section
         aria-label={t('continueLastLearningBtn' as TranslationKeys)}
         className="rounded-2xl bg-gradient-to-br from-emerald-dark via-[#045252] to-slate-900 text-white p-5 sm:p-7 shadow-xl border border-emerald-400/25 overflow-hidden min-w-0"
@@ -121,7 +164,7 @@ const Dashboard: React.FC = () => {
             >
               <BookOpen className="w-5 h-5 shrink-0" />
               <span>{t('continueLastLearningBtn' as TranslationKeys)}</span>
-              <ArrowRight className="w-5 h-5 shrink-0" />
+              <ArrowRight className={`w-5 h-5 shrink-0 ${isRTL ? 'rotate-180' : ''}`} />
             </Link>
           </div>
         </div>
@@ -138,7 +181,7 @@ const Dashboard: React.FC = () => {
                 {t('quickAccessSetoran' as TranslationKeys)}
               </span>
             </div>
-            <ArrowRight className="w-4 h-4 text-emerald-light shrink-0" />
+            <ArrowRight className={`w-4 h-4 text-emerald-light shrink-0 ${isRTL ? 'rotate-180' : ''}`} />
           </Link>
           <Link
             to="/rekam"
@@ -151,76 +194,44 @@ const Dashboard: React.FC = () => {
                 {t('quickAccessRecord' as TranslationKeys)}
               </span>
             </div>
-            <ArrowRight className="w-4 h-4 text-emerald-light shrink-0" />
+            <ArrowRight className={`w-4 h-4 text-emerald-light shrink-0 ${isRTL ? 'rotate-180' : ''}`} />
           </Link>
         </div>
       </section>
 
-      {/* 2. Audio, Microphone & AI Quota Status Indicators */}
+      {/* 4. Audio, Microphone & AI Quota Status Indicators */}
       <SystemStatusStrip />
 
-      {/* 3. Refleksi Hari Ini (Top Green Box replacing Ayat Pilihan Hari Ini) */}
-      <ReflectionOfTheDay />
-
-      <SyncStatusWidget />
-
-      <DailyGoalWidget />
-
-      <LearningProgressWidget />
-
-      <ReadingStreakTracker />
-
-      <DailyQuranQuiz />
-
-      <div className="bg-white dark:bg-dark-blue-card p-4 sm:p-6 rounded-2xl shadow-md overflow-hidden min-w-0">
-        <h2 className="text-lg sm:text-xl font-bold mb-4 text-emerald-dark dark:text-white">{t('quranStats' as TranslationKeys)}</h2>
-        {loading ? (
-          <div className="h-56 sm:h-64 flex items-center justify-center"><LoadingSpinner /></div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-center min-w-0">
-            <div className="h-56 sm:h-64 w-full min-w-0">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={stats}
-                    cx="50%"
-                    cy="50%"
-                    labelLine={false}
-                    outerRadius={100}
-                    fill="#8884d8"
-                    dataKey="value"
-                    nameKey="name"
-                    label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
-                  >
-                    {stats.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip wrapperStyle={{ zIndex: 10 }}/>
-                </PieChart>
-              </ResponsiveContainer>
+      {/* 5. Monitor Learning Progress Box Button (replaces Progres Belajar cards on Dashboard) */}
+      <Link
+        to="/progres-belajar"
+        onClick={() => triggerHaptic('tap')}
+        className="group block w-full bg-white dark:bg-dark-blue-card hover:border-emerald-dark dark:hover:border-emerald-light border-2 border-emerald-dark/20 dark:border-slate-700 rounded-2xl p-5 sm:p-6 shadow-md transition-all min-w-0"
+      >
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-4 min-w-0">
+            <div className="w-12 h-12 rounded-2xl bg-emerald-dark/10 dark:bg-emerald-light/15 text-emerald-dark dark:text-emerald-light flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+              <BarChart3 className="w-6 h-6" />
             </div>
-            <div className="text-center md:text-left">
-              <h3 className="text-lg font-semibold">{t('surahType' as TranslationKeys)}</h3>
-              <p className="text-gray-600 dark:text-gray-300">{t('totalSurahs' as TranslationKeys)} 114 {t('surahSuffix' as TranslationKeys)}</p>
-              <div className="mt-4 space-y-2">
-                <div className="flex items-center justify-center md:justify-start space-x-2">
-                  <div className="w-4 h-4 rounded-full bg-[#036666]"></div>
-                  <span>{t('makkiyah' as TranslationKeys)}: {stats.find(s => s.name === t('makkiyah' as TranslationKeys))?.value} {t('surahSuffix' as TranslationKeys)}</span>
-                </div>
-                <div className="flex items-center justify-center md:justify-start space-x-2">
-                  <div className="w-4 h-4 rounded-full bg-[#D4AF37]"></div>
-                  <span>{t('madaniyah' as TranslationKeys)}: {stats.find(s => s.name === t('madaniyah' as TranslationKeys))?.value} {t('surahSuffix' as TranslationKeys)}</span>
-                </div>
-              </div>
+            <div className="min-w-0">
+              <h2 className="text-base sm:text-lg font-extrabold text-emerald-dark dark:text-white group-hover:underline leading-snug">
+                {t('monitorProgressHereBtn' as TranslationKeys)}
+              </h2>
+              <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-300 mt-0.5 leading-relaxed">
+                {t('monitorProgressHereDesc' as TranslationKeys)}
+              </p>
             </div>
           </div>
-        )}
-      </div>
+          <div className="w-10 h-10 rounded-full bg-emerald-dark text-white flex items-center justify-center shrink-0 group-hover:translate-x-1 transition-transform shadow-sm">
+            <ArrowRight className={`w-5 h-5 ${isRTL ? 'rotate-180' : ''}`} />
+          </div>
+        </div>
+      </Link>
 
-      <PopupDisplay />
+      {/* 6. Status Sinkronisasi Offline (directly above Donation Banner) */}
+      <SyncStatusWidget />
 
-      {/* Bottom Donation Banner for IQRO Quran WebApp Development */}
+      {/* 8. Bottom Donation Banner for IQRO Quran WebApp Development */}
       <section
         aria-label={t('dashboardDonationBannerTitle' as TranslationKeys)}
         className="rounded-2xl bg-gradient-to-br from-[#4f1d7a] via-[#6b21a8] to-emerald-dark text-white p-5 sm:p-6 shadow-lg border border-purple-400/20 overflow-hidden min-w-0"
@@ -246,7 +257,7 @@ const Dashboard: React.FC = () => {
             >
               <Coins className="w-4 h-4 shrink-0" />
               <span>{t('dashboardDonationBannerCta' as TranslationKeys)}</span>
-              <ArrowRight className="w-4 h-4 shrink-0" />
+              <ArrowRight className={`w-4 h-4 shrink-0 ${isRTL ? 'rotate-180' : ''}`} />
             </Link>
           </div>
         </div>

@@ -10,7 +10,10 @@ import {
     needsDynamicMeaningTranslation,
     translateQuranMeaning,
 } from '../utils/quranTranslations';
-import { safePlayMedia } from '../utils/mediaPlayback';
+import {
+    buildQuranAyahAudioCandidates,
+    playAudioWithFallback,
+} from '../utils/mediaPlayback';
 
 const Bookmarks: React.FC = () => {
     const { bookmarks } = useBookmarks();
@@ -24,6 +27,7 @@ const Bookmarks: React.FC = () => {
     const [translatedBookmarks, setTranslatedBookmarks] = useState<BookmarkedAyah[]>(bookmarks);
     const [isTranslating, setIsTranslating] = useState(false);
     const audioRef = useRef<HTMLAudioElement | null>(null);
+    const audioSessionRef = useRef(0);
 
     useEffect(() => {
         fetchTranslationEditions().then(setAvailableTranslations);
@@ -118,25 +122,46 @@ const Bookmarks: React.FC = () => {
 
     useEffect(() => {
         return () => {
+            audioSessionRef.current += 1;
             audioRef.current?.pause();
         };
     }, []);
 
     const handlePlay = (ayah: BookmarkedAyah) => {
+        const sessionId = ++audioSessionRef.current;
+
         if (playingId === ayah.number) {
             audioRef.current?.pause();
             setPlayingId(null);
             return;
         }
+        audioRef.current?.pause();
         setPlayingId(ayah.number);
-        const audioUrl = `https://cdn.islamic.network/quran/audio/128/ar.alafasy/${ayah.number}.mp3`;
-        const audio = audioRef.current || new Audio();
-        audio.pause();
-        audio.src = audioUrl;
-        audio.onended = () => setPlayingId(null);
-        audio.onerror = () => setPlayingId(null);
-        audioRef.current = audio;
-        void safePlayMedia(audio, () => setPlayingId(null));
+
+        const candidates = buildQuranAyahAudioCandidates({
+            ayahNumber: ayah.number,
+            surahNumber: ayah.surahNumber,
+            ayahInSurah: ayah.numberInSurah,
+            preferredUrl: ayah.audio,
+        });
+
+        void playAudioWithFallback({
+            urls: candidates,
+            isCancelled: () => audioSessionRef.current !== sessionId,
+            onAudioCreated: (audio) => {
+                audioRef.current = audio;
+            },
+            onEnded: () => {
+                if (audioSessionRef.current === sessionId) {
+                    setPlayingId(null);
+                }
+            },
+            onAllFailed: () => {
+                if (audioSessionRef.current === sessionId) {
+                    setPlayingId(null);
+                }
+            },
+        });
     };
 
     return (
