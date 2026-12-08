@@ -57,22 +57,22 @@ export const HijaiyahCard: React.FC<HijaiyahCardProps> = ({
     // Deterministic adaptive Arabic typography ladder from large single Hijaiyah letters to long Iqro 5-6 sentences
     const arabicFontClass = useMemo(() => {
         if (isLargeDisplay) {
-            if (strippedLength > 75 || wordCount >= 12) return 'text-lg sm:text-xl !leading-[1.95]';
-            if (strippedLength > 50 || wordCount >= 9) return 'text-xl sm:text-2xl !leading-[1.9]';
-            if (strippedLength > 34 || wordCount >= 6) return 'text-2xl sm:text-3xl !leading-[1.9]';
-            if (strippedLength > 24 || wordCount >= 4) return 'text-3xl sm:text-4xl !leading-[1.9]';
-            if (strippedLength > 15 || wordCount >= 3) return 'text-4xl sm:text-5xl !leading-[1.95]';
-            if (strippedLength > 7) return 'text-5xl sm:text-6xl !leading-[1.95]';
-            return 'text-6xl sm:text-7xl !leading-[2.0]';
+            if (strippedLength > 75 || wordCount >= 12) return 'text-lg sm:text-xl !leading-[2.2]';
+            if (strippedLength > 50 || wordCount >= 9) return 'text-xl sm:text-2xl !leading-[2.2]';
+            if (strippedLength > 34 || wordCount >= 6) return 'text-2xl sm:text-3xl !leading-[2.15]';
+            if (strippedLength > 24 || wordCount >= 4) return 'text-3xl sm:text-4xl !leading-[2.15]';
+            if (strippedLength > 15 || wordCount >= 3) return 'text-4xl sm:text-5xl !leading-[2.15]';
+            if (strippedLength > 7) return 'text-5xl sm:text-6xl !leading-[2.1]';
+            return 'text-6xl sm:text-7xl !leading-[2.15]';
         }
-        if (strippedLength > 75 || wordCount >= 12) return 'text-[15px] sm:text-base !leading-[1.95]';
-        if (strippedLength > 50 || wordCount >= 9) return 'text-base sm:text-lg !leading-[1.9]';
-        if (strippedLength > 34 || wordCount >= 6) return 'text-lg sm:text-xl !leading-[1.85]';
-        if (strippedLength > 22 || wordCount >= 4) return 'text-xl sm:text-2xl !leading-[1.85]';
-        if (strippedLength > 12 || wordCount >= 3) return 'text-2xl sm:text-3xl !leading-[1.9]';
-        if (strippedLength > 6 || wordCount >= 2) return 'text-3xl sm:text-4xl !leading-[1.95]';
-        if (strippedLength > 3) return 'text-4xl sm:text-5xl !leading-[2.0]';
-        return 'text-5xl sm:text-6xl !leading-[2.05]';
+        if (strippedLength > 75 || wordCount >= 12) return 'text-[15px] sm:text-base !leading-[2.2]';
+        if (strippedLength > 50 || wordCount >= 9) return 'text-base sm:text-lg !leading-[2.15]';
+        if (strippedLength > 34 || wordCount >= 6) return 'text-lg sm:text-xl !leading-[2.15]';
+        if (strippedLength > 22 || wordCount >= 4) return 'text-xl sm:text-2xl !leading-[2.15]';
+        if (strippedLength > 12 || wordCount >= 3) return 'text-2xl sm:text-3xl !leading-[2.15]';
+        if (strippedLength > 6 || wordCount >= 2) return 'text-3xl sm:text-4xl !leading-[2.15]';
+        if (strippedLength > 3) return 'text-4xl sm:text-5xl !leading-[2.15]';
+        return 'text-5xl sm:text-6xl !leading-[2.2]';
     }, [isLargeDisplay, strippedLength, wordCount]);
 
     // Synchronous deterministic translation across all 25 app languages
