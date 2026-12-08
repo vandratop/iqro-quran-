@@ -18,6 +18,8 @@ import {
     AlertTriangle,
     Lock,
     Volume2,
+    RotateCcw,
+    Check,
 } from 'lucide-react';
 import {
     useTranslation,
@@ -69,6 +71,14 @@ interface AyahForQuiz {
     latin: string;
 }
 
+interface PendingRecitationResult {
+    analysis: RecitationAnalysisResponse;
+    localizedText: string;
+    ayahObj?: AyahForQuiz;
+    computedScore: number;
+    computedBadge: 'gold' | 'silver' | 'bronze' | null;
+}
+
 const SetoranBerhadiah: React.FC = () => {
     const navigate = useNavigate();
     const { t, currentLanguage } = useTranslation();
@@ -112,6 +122,9 @@ const SetoranBerhadiah: React.FC = () => {
     const certificateRef = useRef<HTMLDivElement>(null);
     const [isGeneratingCertificate, setIsGeneratingCertificate] = useState(false);
     const [certBlockedNotice, setCertBlockedNotice] = useState<string | null>(null);
+    const [pendingRecitationResult, setPendingRecitationResult] =
+        useState<PendingRecitationResult | null>(null);
+    const [showScoreConfirmModal, setShowScoreConfirmModal] = useState(false);
 
     const activeLanguageName = useMemo(() => {
         const matched = languages.find((l) => l.code === currentLanguage);
@@ -155,6 +168,8 @@ const SetoranBerhadiah: React.FC = () => {
         setAnalysisResult(null);
         setScore(null);
         setBadge(null);
+        setPendingRecitationResult(null);
+        setShowScoreConfirmModal(false);
         for (const source of sourcesRef.current.values()) {
             source.stop();
         }
@@ -401,11 +416,9 @@ const SetoranBerhadiah: React.FC = () => {
                         responseLanguage: activeLanguageName,
                         recognizedTranscript: finalTranscript,
                     });
-                    setAnalysisResult(analysis);
                     const localizedText = analysis.feedbackKey
                         ? t(analysis.feedbackKey as TranslationKeys, analysis.feedbackParams)
                         : analysis.feedback;
-                    setFeedback(localizedText);
 
                     const ayahObj = ayahsForQuiz[selectedAyahIndex];
                     const computedScore = typeof analysis.score === 'number' ? analysis.score : 0;
@@ -418,34 +431,16 @@ const SetoranBerhadiah: React.FC = () => {
                                 ? 'bronze'
                                 : null;
 
-                    if (analysis.score !== undefined) {
-                        setScore(analysis.score);
-                        setBadge(computedBadge);
-                    }
-                    if (ayahObj) {
-                        const updatedSurahScores = recordSetoranAyahScore({
-                            surahNumber: ayahObj.surahNumber,
-                            ayahNumber: ayahObj.numberInSurah,
-                            score: computedScore,
-                            makhraj: analysis.makhrajScore,
-                            intonation: analysis.intonationScore,
-                            fluency: analysis.fluencyScore,
-                            feedback: localizedText.slice(0, 180),
-                        });
-                        setSurahScoresMap(updatedSurahScores);
-                        setSelectedScoredAyahNum(ayahObj.numberInSurah);
-
-                        addSetoranHistoryEntry({
-                            title: `${ayahObj.surahName} · ${t('ayah' as TranslationKeys)} ${ayahObj.numberInSurah}`,
-                            surahNumber: ayahObj.surahNumber,
-                            ayahNumber: ayahObj.numberInSurah,
-                            score: computedScore,
-                            badge: computedBadge,
-                            mode: analysis.isFallback ? 'local' : 'ai',
-                            feedbackPreview: localizedText.slice(0, 140),
-                        });
-                    }
-                    startHapticFeedback([50, 50, 50]);
+                    setPendingRecitationResult({
+                        analysis,
+                        localizedText,
+                        ayahObj,
+                        computedScore,
+                        computedBadge,
+                    });
+                    setFeedback('');
+                    setShowScoreConfirmModal(true);
+                    startHapticFeedback([50, 50]);
                 } catch (error) {
                     console.warn('Error analyzing recording:', error);
                     setFeedback(t('failedToAnalyzeRecording' as TranslationKeys));
@@ -463,6 +458,57 @@ const SetoranBerhadiah: React.FC = () => {
             startHapticFeedback([100, 30, 100]);
         }
     };
+
+    const handleConfirmPendingScore = useCallback(() => {
+        if (!pendingRecitationResult) {
+            setShowScoreConfirmModal(false);
+            return;
+        }
+        const { analysis, localizedText, ayahObj, computedScore, computedBadge } =
+            pendingRecitationResult;
+
+        setAnalysisResult(analysis);
+        setFeedback(localizedText);
+
+        if (analysis.score !== undefined) {
+            setScore(analysis.score);
+            setBadge(computedBadge);
+        }
+        if (ayahObj) {
+            const updatedSurahScores = recordSetoranAyahScore({
+                surahNumber: ayahObj.surahNumber,
+                ayahNumber: ayahObj.numberInSurah,
+                score: computedScore,
+                makhraj: analysis.makhrajScore,
+                intonation: analysis.intonationScore,
+                fluency: analysis.fluencyScore,
+                feedback: localizedText.slice(0, 180),
+            });
+            setSurahScoresMap(updatedSurahScores);
+            setSelectedScoredAyahNum(ayahObj.numberInSurah);
+
+            addSetoranHistoryEntry({
+                title: `${ayahObj.surahName} · ${t('ayah' as TranslationKeys)} ${ayahObj.numberInSurah}`,
+                surahNumber: ayahObj.surahNumber,
+                ayahNumber: ayahObj.numberInSurah,
+                score: computedScore,
+                badge: computedBadge,
+                mode: analysis.isFallback ? 'local' : 'ai',
+                feedbackPreview: localizedText.slice(0, 140),
+            });
+        }
+
+        setPendingRecitationResult(null);
+        setShowScoreConfirmModal(false);
+        startHapticFeedback([50, 50, 50]);
+    }, [pendingRecitationResult, t]);
+
+    const handleReRecordPendingScore = useCallback(() => {
+        setPendingRecitationResult(null);
+        setShowScoreConfirmModal(false);
+        resetRecordingState();
+        startHapticFeedback([40]);
+    }, [resetRecordingState]);
 
     const stopRecording = () => {
         if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
@@ -1256,6 +1302,53 @@ const SetoranBerhadiah: React.FC = () => {
                     userNameInput={userName}
                 />
             </div>
+
+            {/* Post-Analysis Confirmation Pop-up (OK vs Rekam Ulang) */}
+            {showScoreConfirmModal && (
+                <div
+                    className="fixed inset-0 z-[75] flex items-center justify-center bg-slate-950/65 backdrop-blur-sm p-4"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="setoran-confirm-score-title"
+                >
+                    <div className="w-full max-w-md bg-white dark:bg-dark-blue-card rounded-3xl shadow-2xl border border-emerald-200 dark:border-emerald-800/70 p-6 sm:p-7 space-y-5 animate-fade-in">
+                        <div className="flex items-center gap-3">
+                            <div className="w-11 h-11 rounded-2xl bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                                <Mic size={22} />
+                            </div>
+                            <h3
+                                id="setoran-confirm-score-title"
+                                className="text-lg font-extrabold text-slate-900 dark:text-white leading-snug"
+                            >
+                                {t('setoranConfirmScoreTitle' as TranslationKeys)}
+                            </h3>
+                        </div>
+
+                        <p className="text-sm sm:text-base text-slate-700 dark:text-slate-200 leading-relaxed font-medium">
+                            {t('setoranConfirmScoreQuestion' as TranslationKeys)}
+                        </p>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                            <button
+                                type="button"
+                                onClick={handleReRecordPendingScore}
+                                className="w-full min-h-[46px] px-4 py-3 rounded-2xl font-bold text-sm bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 flex items-center justify-center gap-2 transition"
+                            >
+                                <RotateCcw size={17} />
+                                <span>{t('setoranReRecordBtn' as TranslationKeys)}</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleConfirmPendingScore}
+                                className="w-full min-h-[46px] px-4 py-3 rounded-2xl font-black text-sm bg-emerald-600 hover:bg-emerald-700 text-white shadow-md shadow-emerald-600/20 flex items-center justify-center gap-2 transition"
+                            >
+                                <Check size={18} />
+                                <span>{t('setoranConfirmOkBtn' as TranslationKeys)}</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 };

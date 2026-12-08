@@ -6,7 +6,6 @@ import { LoadingSpinner } from '../components/ui/Feedback';
 import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
 import { HeartHandshake, Coins, ArrowRight, BookOpen, Mic, Award, BarChart3 } from 'lucide-react';
 import { useLastLearning } from '../hooks/useLastLearning';
-import SystemStatusStrip from '../components/ui/SystemStatusStrip';
 import { triggerHaptic } from '../utils/haptics';
 import ReflectionOfTheDay from '../components/dashboard/ReflectionOfTheDay';
 import DailyDuaToast from '../components/dashboard/DailyDuaToast';
@@ -199,10 +198,7 @@ const Dashboard: React.FC = () => {
         </div>
       </section>
 
-      {/* 4. Audio, Microphone & AI Quota Status Indicators */}
-      <SystemStatusStrip />
-
-      {/* 5. Monitor Learning Progress Box Button (replaces Progres Belajar cards on Dashboard) */}
+      {/* 4. Monitor Learning Progress Box Button (replaces Progres Belajar cards on Dashboard) */}
       <Link
         to="/progres-belajar"
         onClick={() => triggerHaptic('tap')}
