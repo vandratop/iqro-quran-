@@ -351,7 +351,7 @@ async function startServer() {
       "Content-Security-Policy",
       [
         "frame-ancestors 'self' https://*.pinet.com https://*.minepi.com https://aistudio.google.com https://*.google.com https://*.googleusercontent.com",
-        "connect-src 'self' ws: wss: https://socialchain.app https://sdk.minepi.com https://*.minepi.com https://*.pinet.com https://api.alquran.cloud https://cdn.islamic.network https://www.mp3quran.net https://mp3quran.net https://*.mp3quran.net https://win.holol.com https://esm.sh https://raw.githubusercontent.com https://github.com https://cdn.tailwindcss.com https://fonts.googleapis.com https://fonts.gstatic.com",
+        "connect-src 'self' ws: wss: https://socialchain.app https://sdk.minepi.com https://*.minepi.com https://*.pinet.com https://api.alquran.cloud https://cdn.islamic.network https://everyayah.com https://www.mp3quran.net https://mp3quran.net https://*.mp3quran.net https://win.holol.com https://esm.sh https://raw.githubusercontent.com https://github.com https://cdn.tailwindcss.com https://fonts.googleapis.com https://fonts.gstatic.com",
       ].join("; ")
     );
     if (req.path === "/sw.js" || req.path === "/" || req.path === "/index.html") {
@@ -1047,8 +1047,8 @@ async function startServer() {
       const cleanMimeType = mimeType.split(";")[0].trim() || "audio/webm";
 
       const prompt = textToAnalyze
-        ? `Listen carefully to the user's ${languageHint} recitation audio and compare it to the target text: "${textToAnalyze}". Evaluate pronunciation (makhraj), tajwid, harakat accuracy, and fluency. Provide constructive, encouraging feedback in ${safeLang}, and give a fair accuracy score from 0 to 100.`
-        : `Listen carefully to the user's ${languageHint} Quran recitation audio. Evaluate pronunciation (makhraj), tajwid, and fluency. Provide constructive, encouraging feedback in ${safeLang}, and give an overall score from 0 to 100.`;
+        ? `Listen carefully to the user's ${languageHint} recitation audio and compare it to the target text: "${textToAnalyze}". Evaluate pronunciation (makhraj), intonation (tartil tone, pitch & harakat/madd balance), tajwid accuracy, and fluency (pacing & smoothness). Provide constructive, encouraging feedback in ${safeLang}, and give fair integer scores (0 to 100) for overall accuracy, makhraj, intonation, and fluency, plus concise per-aspect notes in ${safeLang}.`
+        : `Listen carefully to the user's ${languageHint} Quran recitation audio. Evaluate pronunciation (makhraj), intonation (tartil tone & madd balance), tajwid, and fluency (pacing & smoothness). Provide constructive, encouraging feedback in ${safeLang}, and give fair integer scores (0 to 100) for overall accuracy, makhraj, intonation, and fluency, plus concise per-aspect notes in ${safeLang}.`;
 
       const analysisResponse = await generateWithFallback(ai, (model, useLowThinking) => ({
         model,
@@ -1075,10 +1075,34 @@ async function startServer() {
               },
               score: {
                 type: Type.INTEGER,
-                description: "Recitation accuracy score from 0 to 100.",
+                description: "Overall recitation accuracy score from 0 to 100.",
+              },
+              makhrajScore: {
+                type: Type.INTEGER,
+                description: "Makhraj (letter articulation point) accuracy score from 0 to 100.",
+              },
+              intonationScore: {
+                type: Type.INTEGER,
+                description: "Intonation (tartil tone, pitch stability & madd balance) score from 0 to 100.",
+              },
+              fluencyScore: {
+                type: Type.INTEGER,
+                description: "Fluency (smoothness, rhythm & pacing) score from 0 to 100.",
+              },
+              makhrajFeedback: {
+                type: Type.STRING,
+                description: `Brief evaluation of makhraj articulation in ${safeLang}.`,
+              },
+              intonationFeedback: {
+                type: Type.STRING,
+                description: `Brief evaluation of intonation and madd in ${safeLang}.`,
+              },
+              fluencyFeedback: {
+                type: Type.STRING,
+                description: `Brief evaluation of fluency and rhythm in ${safeLang}.`,
               },
             },
-            required: ["feedback", "score"],
+            required: ["feedback", "score", "makhrajScore", "intonationScore", "fluencyScore"],
           },
         },
       }));
@@ -1086,7 +1110,15 @@ async function startServer() {
       const rawJson = (analysisResponse.text ?? "{}").replace(/^```json\s*|```\s*$/g, "").trim();
       const parsed = JSON.parse(rawJson);
       const feedback = typeof parsed.feedback === "string" ? parsed.feedback : "Recitation analysis completed.";
-      const score = typeof parsed.score === "number" ? Math.max(0, Math.min(100, Math.round(parsed.score))) : undefined;
+      const clampPct = (val: unknown): number | undefined =>
+        typeof val === "number" && Number.isFinite(val) ? Math.max(0, Math.min(100, Math.round(val))) : undefined;
+      const score = clampPct(parsed.score);
+      const makhrajScore = clampPct(parsed.makhrajScore) ?? score;
+      const intonationScore = clampPct(parsed.intonationScore) ?? score;
+      const fluencyScore = clampPct(parsed.fluencyScore) ?? score;
+      const makhrajFeedback = typeof parsed.makhrajFeedback === "string" ? parsed.makhrajFeedback : undefined;
+      const intonationFeedback = typeof parsed.intonationFeedback === "string" ? parsed.intonationFeedback : undefined;
+      const fluencyFeedback = typeof parsed.fluencyFeedback === "string" ? parsed.fluencyFeedback : undefined;
 
       // Optionally generate reference pronunciation audio when target text is provided
       let modelAudio: string | undefined;
@@ -1121,6 +1153,12 @@ async function startServer() {
       res.json({
         feedback,
         score,
+        makhrajScore,
+        intonationScore,
+        fluencyScore,
+        makhrajFeedback,
+        intonationFeedback,
+        fluencyFeedback,
         modelAudio,
       });
     } catch (error: any) {
@@ -1202,6 +1240,82 @@ async function startServer() {
       console.error("Server Gemini transcription error:", error);
       res.status(parsed.status).json({ error: parsed.message, code: parsed.code });
     }
+  });
+
+  // Same-origin Quran ayah audio proxy with multi-CDN fallback and Range support
+  app.get("/api/quran-audio/:ayahNum", async (req, res) => {
+    const ayahNum = Number(req.params.ayahNum);
+    if (!Number.isInteger(ayahNum) || ayahNum < 1 || ayahNum > 6236) {
+      res.status(400).json({ error: "Invalid ayah number." });
+      return;
+    }
+
+    const surahNum = Number(req.query.surah);
+    const ayahInSurah = Number(req.query.ayah);
+    const hasValidSurahAyah =
+      Number.isInteger(surahNum) &&
+      surahNum >= 1 &&
+      surahNum <= 114 &&
+      Number.isInteger(ayahInSurah) &&
+      ayahInSurah >= 1 &&
+      ayahInSurah <= 286;
+
+    const candidates: string[] = [
+      `https://cdn.islamic.network/quran/audio/128/ar.alafasy/${ayahNum}.mp3`,
+    ];
+    if (hasValidSurahAyah) {
+      const sPad = String(surahNum).padStart(3, "0");
+      const aPad = String(ayahInSurah).padStart(3, "0");
+      candidates.push(`https://everyayah.com/data/Alafasy_128kbps/${sPad}${aPad}.mp3`);
+    }
+    candidates.push(`https://cdn.islamic.network/quran/audio/64/ar.alafasy/${ayahNum}.mp3`);
+
+    for (const upstreamUrl of candidates) {
+      try {
+        const upstreamRes = await fetch(upstreamUrl, {
+          signal: AbortSignal.timeout(8000),
+        });
+        if (!upstreamRes.ok) continue;
+        const contentType = upstreamRes.headers.get("content-type") || "audio/mpeg";
+        if (!contentType.includes("audio") && !contentType.includes("octet-stream")) continue;
+
+        const arrayBuf = await upstreamRes.arrayBuffer();
+        if (arrayBuf.byteLength < 128) continue;
+
+        const buf = Buffer.from(arrayBuf);
+        const total = buf.length;
+        const rangeHeader = req.headers.range;
+
+        res.setHeader("Content-Type", "audio/mpeg");
+        res.setHeader("Accept-Ranges", "bytes");
+        res.setHeader("Cache-Control", "public, max-age=86400");
+
+        if (typeof rangeHeader === "string" && rangeHeader.startsWith("bytes=")) {
+          const match = /^bytes=(\d+)-(\d*)/.exec(rangeHeader.trim());
+          if (match) {
+            const start = Number(match[1]);
+            const end = match[2] ? Math.min(Number(match[2]), total - 1) : total - 1;
+            if (!Number.isNaN(start) && start < total && end >= start) {
+              const sliced = buf.subarray(start, end + 1);
+              res.status(206);
+              res.setHeader("Content-Range", `bytes ${start}-${end}/${total}`);
+              res.setHeader("Content-Length", String(sliced.length));
+              res.send(sliced);
+              return;
+            }
+          }
+        }
+
+        res.status(200);
+        res.setHeader("Content-Length", String(total));
+        res.send(buf);
+        return;
+      } catch {
+        // Try next upstream mirror
+      }
+    }
+
+    res.status(502).json({ error: "Unable to load Quran audio from upstream mirrors." });
   });
 
   // Ensure unmatched /api/* routes and API middleware errors always return JSON (never HTML)

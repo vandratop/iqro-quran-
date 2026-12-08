@@ -2,7 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { HashRouter, Routes, Route, useLocation, Link, Navigate, Outlet } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { HomeIcon, BookOpen, Mic, BrainCircuit, Headphones, BookHeart, Menu, X, Cog, Sun, Moon, Bookmark, Mail, Heart, ShieldCheck, FileText, HelpCircle, Users, Accessibility, Award, Server, Download, Coins, BarChart3, GraduationCap } from 'lucide-react'; // Import Award, Server, Download, Coins, BarChart3, and GraduationCap icons
+import { HomeIcon, BookOpen, Mic, BrainCircuit, Headphones, BookHeart, Menu, X, Cog, Sun, Moon, Bookmark, Mail, Heart, ShieldCheck, FileText, HelpCircle, Users, Accessibility, Award, Server, Download, Coins, BarChart3, GraduationCap, ChevronDown, Music, Tv } from 'lucide-react'; // Import icons
 
 import { ThemeProvider, useTheme } from './contexts/ThemeContext';
 import { BookmarkProvider } from './contexts/BookmarkContext';
@@ -42,6 +42,7 @@ import ProgresBelajar from './pages/ProgresBelajar';
 import GuruNgaji from './pages/GuruNgaji';
 import { triggerHaptic } from './utils/haptics';
 import OfflineIndicator from './components/ui/OfflineIndicator';
+import MenuGuideModal, { MenuGuideTab } from './components/ui/MenuGuideModal';
 
 // Custom Emoji Icon component for 🗣️
 const SpeakingHeadIcon: React.FC<{ className?: string }> = ({ className }) => (
@@ -184,7 +185,14 @@ const MainLayout: React.FC<MainLayoutProps> = ({ isLoggedIn, handleLogout }) => 
   const [isSidebarOpen, setSidebarOpen] = useState(false);
   const [isSettingsOpen, setSettingsOpen] = useState(false);
   const [showFamilyPrayerPopup, setShowFamilyPrayerPopup] = useState(false);
+  const [isMenuGuideOpen, setMenuGuideOpen] = useState(false);
+  const [menuGuideTab, setMenuGuideTab] = useState<MenuGuideTab>('sidebar');
   const location = useLocation();
+
+  const openMenuGuide = (tab: MenuGuideTab = 'sidebar') => {
+    setMenuGuideTab(tab);
+    setMenuGuideOpen(true);
+  };
 
   const [installPrompt, setInstallPrompt] = useState<any>(null); // NEW: State for PWA install prompt
 
@@ -217,10 +225,16 @@ const MainLayout: React.FC<MainLayoutProps> = ({ isLoggedIn, handleLogout }) => 
   }, []);
   
   return (
-    <div className={`${theme} font-sans w-full max-w-full overflow-x-clip`} style={zoom !== 1 ? { zoom } : undefined}>
+    <div className={`${theme} font-sans w-full max-w-full overflow-x-clip`}>
       <div className="bg-soft-white dark:bg-dark-blue text-gray-800 dark:text-gray-200 min-h-screen w-full max-w-full overflow-x-clip">
         <div className="flex w-full min-w-0">
-          {!isReadingMode && <Sidebar isSidebarOpen={isSidebarOpen} setSidebarOpen={setSidebarOpen} />}
+          {!isReadingMode && (
+            <Sidebar
+              isSidebarOpen={isSidebarOpen}
+              setSidebarOpen={setSidebarOpen}
+              onOpenGuide={() => openMenuGuide('sidebar')}
+            />
+          )}
           <div
             className={`flex-1 min-w-0 w-full flex flex-col transition-all duration-300 ${
               isReadingMode
@@ -233,6 +247,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({ isLoggedIn, handleLogout }) => 
              {!isReadingMode && <Header 
                 onMenuClick={() => setSidebarOpen(!isSidebarOpen)} 
                 onSettingsClick={() => setSettingsOpen(!isSettingsOpen)}
+                onOpenGuide={openMenuGuide}
                 isSettingsOpen={isSettingsOpen}
                 setSettingsOpen={setSettingsOpen}
                 isLoggedIn={isLoggedIn}
@@ -241,7 +256,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({ isLoggedIn, handleLogout }) => 
                 setInstallPrompt={setInstallPrompt} // NEW: Pass setInstallPrompt
              />}
             <main className="flex-1 min-w-0 w-full max-w-full p-3 sm:p-4 md:p-6 pb-24 md:pb-8 overflow-y-auto overflow-x-clip">
-              <div className="h-full min-w-0 w-full">
+              <div className="h-full min-w-0 w-full" style={zoom !== 1 ? { zoom } : undefined}>
                 <Outlet />
               </div>
             </main>
@@ -252,6 +267,11 @@ const MainLayout: React.FC<MainLayoutProps> = ({ isLoggedIn, handleLogout }) => 
         <OfflineIndicator />
         {isReadingMode && <ReadingModeExitButton />}
         {showFamilyPrayerPopup && <FamilyPrayerPopup onClose={() => setShowFamilyPrayerPopup(false)} />}
+        <MenuGuideModal
+          isOpen={isMenuGuideOpen}
+          onClose={() => setMenuGuideOpen(false)}
+          initialTab={menuGuideTab}
+        />
       </div>
     </div>
   );
@@ -261,6 +281,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({ isLoggedIn, handleLogout }) => 
 interface HeaderProps {
   onMenuClick: () => void;
   onSettingsClick: () => void;
+  onOpenGuide: (tab?: MenuGuideTab) => void;
   isSettingsOpen: boolean;
   setSettingsOpen: (isOpen: boolean) => void;
   isLoggedIn: boolean;
@@ -269,7 +290,7 @@ interface HeaderProps {
   setInstallPrompt: (prompt: any) => void; // NEW: Setter for PWA install prompt
 }
 
-const Header: React.FC<HeaderProps> = ({ onMenuClick, onSettingsClick, isSettingsOpen, setSettingsOpen, isLoggedIn, handleLogout, installPrompt, setInstallPrompt }) => {
+const Header: React.FC<HeaderProps> = ({ onMenuClick, onSettingsClick, onOpenGuide, isSettingsOpen, setSettingsOpen, isLoggedIn, handleLogout, installPrompt, setInstallPrompt }) => {
     const { t } = useTranslation(); // Use translation hook
 
     const handleInstallClick = async () => { // NEW: PWA install logic
@@ -325,7 +346,22 @@ const Header: React.FC<HeaderProps> = ({ onMenuClick, onSettingsClick, isSetting
                         <Download className="h-5 w-5 sm:h-6 sm:w-6 text-emerald-dark dark:text-emerald-light" />
                     </button>
                 )}
-                <button className="p-1.5 sm:p-2 rounded-full hover:bg-gray-200 dark:hover:bg-dark-blue-card min-h-[36px] min-w-[36px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center" aria-label={t('accessibilitySettings' as TranslationKeys)} onClick={() => alert(t('accessibilityComingSoon' as TranslationKeys))}>
+                <button
+                    type="button"
+                    onClick={() => onOpenGuide('sidebar')}
+                    className="p-1.5 sm:p-2 rounded-full hover:bg-gray-200 dark:hover:bg-dark-blue-card min-h-[36px] min-w-[36px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center"
+                    aria-label={t('menuGuideBtnLabel' as TranslationKeys)}
+                    title={t('menuGuideBtnLabel' as TranslationKeys)}
+                >
+                    <HelpCircle className="h-5 w-5 sm:h-6 sm:w-6 text-emerald-dark dark:text-emerald-light" />
+                </button>
+                <button
+                    type="button"
+                    className="p-1.5 sm:p-2 rounded-full hover:bg-gray-200 dark:hover:bg-dark-blue-card min-h-[36px] min-w-[36px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center"
+                    aria-label={t('accessibilitySettings' as TranslationKeys)}
+                    title={t('guideHeaderAccessTitle' as TranslationKeys)}
+                    onClick={() => onOpenGuide('settings')}
+                >
                     <Accessibility className="h-5 w-5 sm:h-6 sm:w-6 text-emerald-dark dark:text-emerald-light" />
                 </button>
                 <Link to="/" className="p-1.5 sm:p-2 rounded-full hover:bg-gray-200 dark:hover:bg-dark-blue-card min-h-[36px] min-w-[36px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center" aria-label={t('goToHomePage' as TranslationKeys)}>
@@ -342,16 +378,28 @@ const Header: React.FC<HeaderProps> = ({ onMenuClick, onSettingsClick, isSetting
     );
 };
 
-const Sidebar: React.FC<{ isSidebarOpen: boolean; setSidebarOpen: (isOpen: boolean) => void }> = ({ isSidebarOpen, setSidebarOpen }) => {
+const Sidebar: React.FC<{ isSidebarOpen: boolean; setSidebarOpen: (isOpen: boolean) => void; onOpenGuide: () => void }> = ({ isSidebarOpen, setSidebarOpen, onOpenGuide }) => {
     const location = useLocation();
     const { t, isRTL } = useTranslation();
+    const [isMurotalMenuOpen, setIsMurotalMenuOpen] = useState<boolean>(() =>
+      location.pathname.startsWith('/murotal')
+    );
+
+    useEffect(() => {
+      if (location.pathname.startsWith('/murotal')) {
+        setIsMurotalMenuOpen(true);
+      }
+    }, [location.pathname]);
+
+    const currentMurotalTab = new URLSearchParams(location.search).get('tab') === 'video' ? 'video' : 'audio';
+
     const navItems = [
         { path: '/', icon: HomeIcon, label: t('dashboard' as TranslationKeys) },
         { path: '/mushaf', icon: BookOpen, label: t('mushaf' as TranslationKeys) },
         { path: '/iqro', icon: SpeakingHeadIcon, label: t('learnIqro' as TranslationKeys) },
         { path: '/progres-belajar', icon: BarChart3, label: t('learningProgress' as TranslationKeys) },
         { path: '/guru-ngaji', icon: GraduationCap, label: t('guruNgajiNav' as TranslationKeys) },
-        { path: '/murotal', icon: Headphones, label: t('murotal' as TranslationKeys) },
+        { path: '/murotal', icon: Headphones, label: t('murotal' as TranslationKeys), isMurotalDropdown: true },
         { path: '/tafsir', icon: BookOpen, label: t('tafsir' as TranslationKeys) },
         { path: '/doa', icon: BookHeart, label: t('prayers' as TranslationKeys) },
         { path: '/rekam', icon: Mic, label: t('record' as TranslationKeys) },
@@ -406,20 +454,86 @@ const Sidebar: React.FC<{ isSidebarOpen: boolean; setSidebarOpen: (isOpen: boole
               </div>
               <nav className="p-3 sm:p-4 flex-grow overflow-y-auto">
                 <ul className="space-y-1">
-                    {navItems.map(item => (
-                        <li key={item.path}>
-                            <Link to={item.path} onClick={() => setSidebarOpen(false)} className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors min-h-[44px] text-start ${location.pathname === item.path ? 'bg-emerald-light/30 text-emerald-dark dark:bg-emerald-dark/50 dark:text-white' : 'hover:bg-gray-100 dark:hover:bg-gray-700'}`}>
-                                { item.label === t('learnIqro' as TranslationKeys)
-                                  ? <item.icon className="w-5 text-center text-xl shrink-0" />
-                                  : <item.icon className="h-5 w-5 shrink-0" />
-                                }
-                                <span className="font-medium leading-snug break-words min-w-0">{item.label}</span>
-                            </Link>
-                        </li>
-                    ))}
+                    {navItems.map(item => {
+                        if (item.isMurotalDropdown) {
+                          const isMurotalActive = location.pathname.startsWith('/murotal');
+                          return (
+                            <li key={item.path}>
+                              <button
+                                type="button"
+                                onClick={() => setIsMurotalMenuOpen(prev => !prev)}
+                                aria-expanded={isMurotalMenuOpen}
+                                className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg transition-colors min-h-[44px] text-start ${isMurotalActive ? 'bg-emerald-light/30 text-emerald-dark dark:bg-emerald-dark/50 dark:text-white' : 'hover:bg-gray-100 dark:hover:bg-gray-700'}`}
+                              >
+                                <span className="flex items-center gap-3 min-w-0">
+                                  <item.icon className="h-5 w-5 shrink-0" />
+                                  <span className="font-medium leading-snug break-words min-w-0">{item.label}</span>
+                                </span>
+                                <ChevronDown className={`h-4 w-4 shrink-0 transition-transform duration-200 ${isMurotalMenuOpen ? 'rotate-180' : ''}`} />
+                              </button>
+                              {isMurotalMenuOpen && (
+                                <ul className={`mt-1 space-y-1 ${isRTL ? 'pr-7' : 'pl-7'}`}>
+                                  <li>
+                                    <Link
+                                      to="/murotal?tab=audio"
+                                      onClick={() => setSidebarOpen(false)}
+                                      className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors min-h-[40px] ${
+                                        isMurotalActive && currentMurotalTab === 'audio'
+                                          ? 'bg-emerald-dark text-white font-bold shadow-sm'
+                                          : 'text-slate-700 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-gray-700 font-medium'
+                                      }`}
+                                    >
+                                      <Music className="h-4 w-4 shrink-0" />
+                                      <span className="truncate">{t('murotalSubAudio' as TranslationKeys)}</span>
+                                    </Link>
+                                  </li>
+                                  <li>
+                                    <Link
+                                      to="/murotal?tab=video"
+                                      onClick={() => setSidebarOpen(false)}
+                                      className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors min-h-[40px] ${
+                                        isMurotalActive && currentMurotalTab === 'video'
+                                          ? 'bg-emerald-dark text-white font-bold shadow-sm'
+                                          : 'text-slate-700 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-gray-700 font-medium'
+                                      }`}
+                                    >
+                                      <Tv className="h-4 w-4 shrink-0" />
+                                      <span className="truncate">{t('murotalSubVideo' as TranslationKeys)}</span>
+                                    </Link>
+                                  </li>
+                                </ul>
+                              )}
+                            </li>
+                          );
+                        }
+                        return (
+                          <li key={item.path}>
+                              <Link to={item.path} onClick={() => setSidebarOpen(false)} className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors min-h-[44px] text-start ${location.pathname === item.path ? 'bg-emerald-light/30 text-emerald-dark dark:bg-emerald-dark/50 dark:text-white' : 'hover:bg-gray-100 dark:hover:bg-gray-700'}`}>
+                                  { item.label === t('learnIqro' as TranslationKeys)
+                                    ? <item.icon className="w-5 text-center text-xl shrink-0" />
+                                    : <item.icon className="h-5 w-5 shrink-0" />
+                                  }
+                                  <span className="font-medium leading-snug break-words min-w-0">{item.label}</span>
+                              </Link>
+                          </li>
+                        );
+                    })}
                 </ul>
                 <hr className="my-4 border-gray-200 dark:border-gray-700" />
                  <ul className="space-y-1">
+                    <li>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSidebarOpen(false);
+                          onOpenGuide();
+                        }}
+                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg bg-emerald-dark/10 dark:bg-emerald-light/15 text-emerald-dark dark:text-emerald-light hover:bg-emerald-dark/20 transition-colors min-h-[44px] text-start font-bold"
+                      >
+                        <HelpCircle className="h-5 w-5 shrink-0" />
+                        <span className="leading-snug break-words min-w-0">{t('menuGuideBtnLabel' as TranslationKeys)}</span>
+                      </button>
+                    </li>
                     {staticItems.map(item => (
                         <li key={item.label}>
                           {item.type === 'link' ? (
