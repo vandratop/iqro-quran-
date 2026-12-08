@@ -19,6 +19,12 @@ export interface RecitationAnalysisResponse {
         | 'vocalLocalFeedbackGood';
     feedbackParams?: Record<string, string | number>;
     score?: number;
+    makhrajScore?: number;
+    intonationScore?: number;
+    fluencyScore?: number;
+    makhrajFeedback?: string;
+    intonationFeedback?: string;
+    fluencyFeedback?: string;
     durationSec?: number;
     transcriptMatchPct?: number | null;
     recognizedTranscript?: string;
@@ -65,6 +71,9 @@ async function buildLocalRecitationFallback(
         feedbackKey: localEval.feedbackKey,
         feedbackParams: localEval.feedbackParams,
         score: localEval.score,
+        makhrajScore: localEval.makhrajScore,
+        intonationScore: localEval.intonationScore,
+        fluencyScore: localEval.fluencyScore,
         durationSec: localEval.durationSec,
         transcriptMatchPct: localEval.transcriptMatchPct,
         recognizedTranscript: localEval.recognizedTranscript,
