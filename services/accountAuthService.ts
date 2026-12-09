@@ -1,0 +1,245 @@
+export type IqroUserRole = 'siswa' | 'guru_admin' | 'kepala_sekolah';
+
+export interface AccountUser {
+  id: string;
+  username: string;
+  email: string;
+  displayName?: string;
+  authProvider: 'local' | 'google';
+  role: IqroUserRole;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminUserSummary {
+  total: number;
+  kepala_sekolah: number;
+  guru_admin: number;
+  siswa: number;
+}
+
+export class AccountApiError extends Error {
+  readonly code: string;
+  readonly status: number;
+
+  constructor(code: string, message: string, status: number) {
+    super(message);
+    this.name = 'AccountApiError';
+    this.code = code;
+    this.status = status;
+  }
+}
+
+// Strictly in-memory session Bearer tokens (never written to localStorage/sessionStorage)
+let inMemoryUserToken: string | null = null;
+let inMemoryAdminDevToken: string | null = null;
+
+export function getInMemoryUserToken(): string | null {
+  return inMemoryUserToken;
+}
+
+export function clearInMemoryUserToken(): void {
+  inMemoryUserToken = null;
+}
+
+export function getInMemoryAdminDevToken(): string | null {
+  return inMemoryAdminDevToken;
+}
+
+export function clearInMemoryAdminDevToken(): void {
+  inMemoryAdminDevToken = null;
+}
+
+async function parseJsonOrThrow<T>(res: Response): Promise<T> {
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new AccountApiError(
+      typeof data?.code === 'string' ? data.code : 'REQUEST_FAILED',
+      typeof data?.error === 'string' ? data.error : `Request failed (${res.status})`,
+      res.status
+    );
+  }
+  return data as T;
+}
+
+export interface RegisterPayload {
+  username: string;
+  email: string;
+  password1: string;
+  password2: string;
+}
+
+export async function registerUserAccount(
+  payload: RegisterPayload
+): Promise<AccountUser> {
+  const res = await fetch('/api/auth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await parseJsonOrThrow<{ token: string; user: AccountUser }>(res);
+  inMemoryUserToken = data.token;
+  return data.user;
+}
+
+export async function loginUserWithUsername(
+  username: string,
+  password: string
+): Promise<AccountUser> {
+  const res = await fetch('/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  });
+  const data = await parseJsonOrThrow<{ token: string; user: AccountUser }>(res);
+  inMemoryUserToken = data.token;
+  return data.user;
+}
+
+export async function syncGoogleIdTokenAccount(
+  idToken: string
+): Promise<AccountUser> {
+  const res = await fetch('/api/auth/google-login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ idToken }),
+  });
+  const data = await parseJsonOrThrow<{ token: string; user: AccountUser }>(res);
+  inMemoryUserToken = data.token;
+  return data.user;
+}
+
+export interface ResetPasswordPayload {
+  username: string;
+  email: string;
+  password1: string;
+  password2: string;
+}
+
+export async function resetUserPassword(
+  payload: ResetPasswordPayload
+): Promise<void> {
+  const res = await fetch('/api/auth/reset-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  await parseJsonOrThrow<{ success: boolean }>(res);
+}
+
+export async function fetchCurrentUserAccount(): Promise<AccountUser | null> {
+  if (!inMemoryUserToken) return null;
+  const res = await fetch('/api/auth/me', {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${inMemoryUserToken}`,
+    },
+  });
+  if (res.status === 401) {
+    inMemoryUserToken = null;
+    return null;
+  }
+  const data = await parseJsonOrThrow<{ authenticated: boolean; user?: AccountUser }>(res);
+  return data.authenticated && data.user ? data.user : null;
+}
+
+// --- Private Admin Developer ("iqro sign-in") APIs ---
+
+export interface AdminDevStatus {
+  configuredByEnv: boolean;
+  setupRequired: boolean;
+}
+
+export async function getAdminDevStatus(): Promise<AdminDevStatus> {
+  const res = await fetch('/api/admin-dev/status', { method: 'GET' });
+  return parseJsonOrThrow<AdminDevStatus>(res);
+}
+
+export async function setupAdminDev(payload: {
+  username: string;
+  password: string;
+  passwordConfirm: string;
+}): Promise<{ username: string }> {
+  const res = await fetch('/api/admin-dev/setup', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await parseJsonOrThrow<{ token: string; admin: { username: string } }>(res);
+  inMemoryAdminDevToken = data.token;
+  return data.admin;
+}
+
+export async function loginAdminDev(
+  username: string,
+  password: string
+): Promise<{ username: string }> {
+  const res = await fetch('/api/admin-dev/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  });
+  const data = await parseJsonOrThrow<{ token: string; admin: { username: string } }>(res);
+  inMemoryAdminDevToken = data.token;
+  return data.admin;
+}
+
+export async function fetchAdminDevMe(): Promise<{ username: string } | null> {
+  if (!inMemoryAdminDevToken) return null;
+  const res = await fetch('/api/admin-dev/me', {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${inMemoryAdminDevToken}`,
+    },
+  });
+  if (res.status === 401) {
+    inMemoryAdminDevToken = null;
+    return null;
+  }
+  const data = await parseJsonOrThrow<{
+    authenticated: boolean;
+    admin?: { username: string };
+  }>(res);
+  return data.authenticated && data.admin ? data.admin : null;
+}
+
+export async function fetchAdminDevUsers(): Promise<{
+  users: AccountUser[];
+  summary: AdminUserSummary;
+}> {
+  if (!inMemoryAdminDevToken) {
+    throw new AccountApiError('ADMIN_UNAUTHORIZED', 'Admin session required.', 401);
+  }
+  const res = await fetch('/api/admin-dev/users', {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${inMemoryAdminDevToken}`,
+    },
+  });
+  if (res.status === 401) {
+    inMemoryAdminDevToken = null;
+  }
+  return parseJsonOrThrow<{ users: AccountUser[]; summary: AdminUserSummary }>(res);
+}
+
+export async function updateAdminDevUserRole(
+  userId: string,
+  role: IqroUserRole
+): Promise<AccountUser> {
+  if (!inMemoryAdminDevToken) {
+    throw new AccountApiError('ADMIN_UNAUTHORIZED', 'Admin session required.', 401);
+  }
+  const res = await fetch(`/api/admin-dev/users/${encodeURIComponent(userId)}/role`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${inMemoryAdminDevToken}`,
+    },
+    body: JSON.stringify({ role }),
+  });
+  if (res.status === 401) {
+    inMemoryAdminDevToken = null;
+  }
+  const data = await parseJsonOrThrow<{ user: AccountUser }>(res);
+  return data.user;
+}
