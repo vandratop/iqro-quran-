@@ -1,82 +1,2407 @@
-import React from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { GraduationCap, Sparkles, Video, MessageSquare, CalendarClock, ArrowLeft } from 'lucide-react';
+import { User } from 'firebase/auth';
+import {
+  ArrowLeft,
+  BookOpen,
+  Calendar,
+  CheckCircle2,
+  ClipboardList,
+  Copy,
+  Crown,
+  ExternalLink,
+  FileText,
+  GraduationCap,
+  LogOut,
+  MessageSquare,
+  Plus,
+  Presentation,
+  RefreshCw,
+  Search,
+  Send,
+  ShieldAlert,
+  ShieldCheck,
+  Trash2,
+  Users,
+  Video,
+  X,
+} from 'lucide-react';
 import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
+import { useUserAccount } from '../contexts/UserAccountContext';
+import {
+  getWorkspaceAccessToken,
+  googleWorkspaceLogout,
+  googleWorkspaceSignIn,
+  initGoogleWorkspaceAuth,
+  invalidateWorkspaceAccessToken,
+} from '../services/googleWorkspaceAuth';
+import {
+  addGoogleFormQuestion,
+  addSlideWithText,
+  CalendarEvent,
+  CalendarSummary,
+  ClassroomAnnouncement,
+  ClassroomCourse,
+  ClassroomCourseWork,
+  ClassroomStudent,
+  ClassroomStudentSubmission,
+  createCalendarEvent,
+  createClassroomCourse,
+  createCourseAnnouncement,
+  createCourseWork,
+  createGoogleForm,
+  createMeetSpace,
+  createPresentation,
+  deleteCalendarEvent,
+  deleteClassroomCourse,
+  DriveFormFile,
+  DrivePresentationFile,
+  getGoogleForm,
+  getMeetSpace,
+  getPresentation,
+  GoogleFormDetail,
+  GoogleFormResponseItem,
+  GooglePresentation,
+  GoogleWorkspaceApiError,
+  listCalendarEvents,
+  listCalendars,
+  listClassroomCourses,
+  listCourseAnnouncements,
+  listCourseStudents,
+  listCourseWork,
+  listDriveForms,
+  listDrivePresentations,
+  listFormResponses,
+  listStudentSubmissions,
+  MeetAccessType,
+  MeetSpace,
+  updateMeetSpaceConfig,
+} from '../services/googleWorkspaceApi';
+
+type WorkspaceTab = 'classroom' | 'meet' | 'forms' | 'calendar' | 'slides';
+
+interface PendingConfirm {
+  title: string;
+  description: string;
+  confirmLabel: string;
+  isDestructive?: boolean;
+  onConfirm: () => Promise<void>;
+}
+
+const GoogleSignInButton: React.FC<{
+  label: string;
+  disabled?: boolean;
+  onClick: () => void;
+}> = ({ label, disabled, onClick }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    disabled={disabled}
+    className="gsi-material-button inline-flex items-center justify-center gap-3 px-5 py-3 min-h-[46px] rounded-xl bg-white text-slate-800 border border-slate-300 hover:bg-slate-50 active:bg-slate-100 shadow-sm font-semibold text-sm transition disabled:opacity-60 disabled:cursor-not-allowed"
+  >
+    <span className="gsi-material-button-icon w-5 h-5 shrink-0 block" aria-hidden="true">
+      <svg
+        version="1.1"
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 48 48"
+        style={{ display: 'block', width: '20px', height: '20px' }}
+      >
+        <path
+          fill="#EA4335"
+          d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+        />
+        <path
+          fill="#4285F4"
+          d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+        />
+        <path
+          fill="#FBBC05"
+          d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+        />
+        <path
+          fill="#34A853"
+          d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+        />
+        <path fill="none" d="M0 0h48v48H0z" />
+      </svg>
+    </span>
+    <span className="gsi-material-button-contents">{label}</span>
+  </button>
+);
 
 const GuruNgaji: React.FC = () => {
   const { t, isRTL } = useTranslation();
+  const { currentAccount, refreshAccount } = useUserAccount();
 
-  const features = [
-    {
-      icon: Video,
-      text: t('guruNgajiFeature1' as TranslationKeys),
+  // Google Auth State (in-memory access token only)
+  const [workspaceUser, setWorkspaceUser] = useState<User | null>(null);
+  const [accessToken, setAccessToken] = useState<string | null>(() =>
+    getWorkspaceAccessToken()
+  );
+  const [needsAuth, setNeedsAuth] = useState<boolean>(() => !getWorkspaceAccessToken());
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
+
+  // Navigation & Feedback State
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>('classroom');
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [statusSuccess, setStatusSuccess] = useState<string | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
+  const [isConfirmExecuting, setIsConfirmExecuting] = useState(false);
+
+  // Classroom State
+  const [courses, setCourses] = useState<ClassroomCourse[]>([]);
+  const [coursesLoading, setCoursesLoading] = useState(false);
+  const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null);
+  const [courseDetailLoading, setCourseDetailLoading] = useState(false);
+  const [announcements, setAnnouncements] = useState<ClassroomAnnouncement[]>([]);
+  const [courseWorkList, setCourseWorkList] = useState<ClassroomCourseWork[]>([]);
+  const [students, setStudents] = useState<ClassroomStudent[]>([]);
+  const [submissionsByWork, setSubmissionsByWork] = useState<
+    Record<string, ClassroomStudentSubmission[]>
+  >({});
+
+  // Classroom Forms
+  const [newCourseName, setNewCourseName] = useState('');
+  const [newCourseSection, setNewCourseSection] = useState('');
+  const [newAnnouncementText, setNewAnnouncementText] = useState('');
+  const [newAssignmentTitle, setNewAssignmentTitle] = useState('');
+  const [newAssignmentDesc, setNewAssignmentDesc] = useState('');
+
+  // Meet State
+  const [meetAccessType, setMeetAccessType] = useState<MeetAccessType>('OPEN');
+  const [activeMeetSpace, setActiveMeetSpace] = useState<MeetSpace | null>(null);
+  const [meetLookupInput, setMeetLookupInput] = useState('');
+  const [meetEditAccess, setMeetEditAccess] = useState<MeetAccessType>('OPEN');
+  const [meetLoading, setMeetLoading] = useState(false);
+  const [copiedMeetUrl, setCopiedMeetUrl] = useState(false);
+
+  // Forms State
+  const [driveForms, setDriveForms] = useState<DriveFormFile[]>([]);
+  const [formsLoading, setFormsLoading] = useState(false);
+  const [formIdInput, setFormIdInput] = useState('');
+  const [selectedForm, setSelectedForm] = useState<GoogleFormDetail | null>(null);
+  const [formResponses, setFormResponses] = useState<GoogleFormResponseItem[]>([]);
+  const [formDetailLoading, setFormDetailLoading] = useState(false);
+  const [newFormTitle, setNewFormTitle] = useState('');
+  const [newQuestionTitle, setNewQuestionTitle] = useState('');
+  const [newQuestionType, setNewQuestionType] = useState<
+    'TEXT' | 'PARAGRAPH' | 'MULTIPLE_CHOICE'
+  >('MULTIPLE_CHOICE');
+  const [newQuestionOptions, setNewQuestionOptions] = useState('Ba, Mim, Nun');
+
+  // Calendar State
+  const [calendars, setCalendars] = useState<CalendarSummary[]>([]);
+  const [selectedCalendarId, setSelectedCalendarId] = useState<string>('primary');
+  const [calendarEvents, setCalendarEvents] = useState<CalendarEvent[]>([]);
+  const [calendarLoading, setCalendarLoading] = useState(false);
+  const [newEventSummary, setNewEventSummary] = useState('');
+  const [newEventDescription, setNewEventDescription] = useState('');
+  const [newEventLocation, setNewEventLocation] = useState('');
+  const [newEventStart, setNewEventStart] = useState(() => {
+    const d = new Date(Date.now() + 60 * 60 * 1000);
+    d.setMinutes(0, 0, 0);
+    return new Date(d.getTime() - d.getTimezoneOffset() * 60000)
+      .toISOString()
+      .slice(0, 16);
+  });
+  const [newEventEnd, setNewEventEnd] = useState(() => {
+    const d = new Date(Date.now() + 2 * 60 * 60 * 1000);
+    d.setMinutes(0, 0, 0);
+    return new Date(d.getTime() - d.getTimezoneOffset() * 60000)
+      .toISOString()
+      .slice(0, 16);
+  });
+
+  // Slides State
+  const [drivePresentations, setDrivePresentations] = useState<DrivePresentationFile[]>([]);
+  const [slidesLoading, setSlidesLoading] = useState(false);
+  const [presentationIdInput, setPresentationIdInput] = useState('');
+  const [selectedPresentation, setSelectedPresentation] =
+    useState<GooglePresentation | null>(null);
+  const [presentationDetailLoading, setPresentationDetailLoading] = useState(false);
+  const [newPresentationTitle, setNewPresentationTitle] = useState('');
+  const [newSlideHeading, setNewSlideHeading] = useState('');
+  const [newSlideBody, setNewSlideBody] = useState('');
+
+  const tr = useCallback(
+    (key: string, vars?: Record<string, string>) => {
+      let text = t(key as TranslationKeys);
+      if (vars) {
+        Object.entries(vars).forEach(([k, v]) => {
+          text = text.replace(new RegExp(`\\{\\{${k}\\}\\}`, 'g'), v);
+        });
+      }
+      return text;
     },
-    {
-      icon: MessageSquare,
-      text: t('guruNgajiFeature2' as TranslationKeys),
+    [t]
+  );
+
+  const handleApiError = useCallback(
+    (err: unknown) => {
+      if (err instanceof GoogleWorkspaceApiError && (err.status === 401 || err.status === 403)) {
+        invalidateWorkspaceAccessToken();
+        setAccessToken(null);
+        setNeedsAuth(true);
+        setStatusError(tr('wsReconnectPrompt'));
+        return;
+      }
+      const msg = err instanceof Error ? err.message : String(err);
+      setStatusError(msg);
     },
-    {
-      icon: CalendarClock,
-      text: t('guruNgajiFeature3' as TranslationKeys),
+    [tr]
+  );
+
+  // Auth listener
+  useEffect(() => {
+    void refreshAccount();
+  }, [refreshAccount]);
+
+  useEffect(() => {
+    const unsubscribe = initGoogleWorkspaceAuth(
+      (user, token) => {
+        setWorkspaceUser(user);
+        setAccessToken(token);
+        setNeedsAuth(false);
+      },
+      (user) => {
+        setWorkspaceUser(user);
+        setAccessToken(null);
+        setNeedsAuth(true);
+      }
+    );
+    return unsubscribe;
+  }, []);
+
+  const loadCourses = useCallback(
+    async (tokenOverride?: string) => {
+      const token = tokenOverride || accessToken || getWorkspaceAccessToken();
+      if (!token) {
+        setNeedsAuth(true);
+        return;
+      }
+      setCoursesLoading(true);
+      setStatusError(null);
+      try {
+        const list = await listClassroomCourses(token);
+        setCourses(list);
+        setSelectedCourseId((prev) => {
+          if (prev && list.some((c) => c.id === prev)) return prev;
+          return list[0]?.id || null;
+        });
+      } catch (err) {
+        handleApiError(err);
+      } finally {
+        setCoursesLoading(false);
+      }
     },
-  ];
+    [accessToken, handleApiError]
+  );
+
+  const loadCourseDetails = useCallback(
+    async (courseId: string) => {
+      const token = accessToken || getWorkspaceAccessToken();
+      if (!token) {
+        setNeedsAuth(true);
+        return;
+      }
+      setCourseDetailLoading(true);
+      setStatusError(null);
+      try {
+        const [ann, work, stu] = await Promise.all([
+          listCourseAnnouncements(token, courseId).catch(() => []),
+          listCourseWork(token, courseId).catch(() => []),
+          listCourseStudents(token, courseId).catch(() => []),
+        ]);
+        setAnnouncements(ann);
+        setCourseWorkList(work);
+        setStudents(stu);
+        setSubmissionsByWork({});
+      } catch (err) {
+        handleApiError(err);
+      } finally {
+        setCourseDetailLoading(false);
+      }
+    },
+    [accessToken, handleApiError]
+  );
+
+  const loadDriveForms = useCallback(
+    async (tokenOverride?: string) => {
+      const token = tokenOverride || accessToken || getWorkspaceAccessToken();
+      if (!token) {
+        setNeedsAuth(true);
+        return;
+      }
+      setFormsLoading(true);
+      setStatusError(null);
+      try {
+        const files = await listDriveForms(token);
+        setDriveForms(files);
+      } catch (err) {
+        handleApiError(err);
+      } finally {
+        setFormsLoading(false);
+      }
+    },
+    [accessToken, handleApiError]
+  );
+
+  const loadFormDetail = useCallback(
+    async (formId: string) => {
+      const token = accessToken || getWorkspaceAccessToken();
+      if (!token || !formId.trim()) return;
+      setFormDetailLoading(true);
+      setStatusError(null);
+      try {
+        const [detail, responses] = await Promise.all([
+          getGoogleForm(token, formId),
+          listFormResponses(token, formId).catch(() => []),
+        ]);
+        setSelectedForm(detail);
+        setFormResponses(responses);
+      } catch (err) {
+        handleApiError(err);
+      } finally {
+        setFormDetailLoading(false);
+      }
+    },
+    [accessToken, handleApiError]
+  );
+
+  const loadCalendarWorkspace = useCallback(
+    async (tokenOverride?: string, calendarIdOverride?: string) => {
+      const token = tokenOverride || accessToken || getWorkspaceAccessToken();
+      if (!token) {
+        setNeedsAuth(true);
+        return;
+      }
+      setCalendarLoading(true);
+      setStatusError(null);
+      try {
+        const calList = await listCalendars(token);
+        setCalendars(calList);
+        const targetCal =
+          calendarIdOverride ||
+          selectedCalendarId ||
+          calList.find((c) => c.primary)?.id ||
+          'primary';
+        if (targetCal !== selectedCalendarId) {
+          setSelectedCalendarId(targetCal);
+        }
+        const events = await listCalendarEvents(token, targetCal);
+        setCalendarEvents(events);
+      } catch (err) {
+        handleApiError(err);
+      } finally {
+        setCalendarLoading(false);
+      }
+    },
+    [accessToken, selectedCalendarId, handleApiError]
+  );
+
+  const loadDrivePresentations = useCallback(
+    async (tokenOverride?: string) => {
+      const token = tokenOverride || accessToken || getWorkspaceAccessToken();
+      if (!token) {
+        setNeedsAuth(true);
+        return;
+      }
+      setSlidesLoading(true);
+      setStatusError(null);
+      try {
+        const files = await listDrivePresentations(token);
+        setDrivePresentations(files);
+      } catch (err) {
+        handleApiError(err);
+      } finally {
+        setSlidesLoading(false);
+      }
+    },
+    [accessToken, handleApiError]
+  );
+
+  const loadPresentationDetail = useCallback(
+    async (presentationId: string) => {
+      const token = accessToken || getWorkspaceAccessToken();
+      if (!token || !presentationId.trim()) return;
+      setPresentationDetailLoading(true);
+      setStatusError(null);
+      try {
+        const deck = await getPresentation(token, presentationId);
+        setSelectedPresentation(deck);
+      } catch (err) {
+        handleApiError(err);
+      } finally {
+        setPresentationDetailLoading(false);
+      }
+    },
+    [accessToken, handleApiError]
+  );
+
+  // Automatically fetch initial data once authenticated
+  useEffect(() => {
+    if (!accessToken || needsAuth) return;
+    if (activeTab === 'classroom' && courses.length === 0 && !coursesLoading) {
+      loadCourses(accessToken);
+    } else if (activeTab === 'forms' && driveForms.length === 0 && !formsLoading) {
+      loadDriveForms(accessToken);
+    } else if (activeTab === 'calendar' && calendars.length === 0 && !calendarLoading) {
+      loadCalendarWorkspace(accessToken);
+    } else if (activeTab === 'slides' && drivePresentations.length === 0 && !slidesLoading) {
+      loadDrivePresentations(accessToken);
+    }
+  }, [
+    accessToken,
+    needsAuth,
+    activeTab,
+    courses.length,
+    coursesLoading,
+    driveForms.length,
+    formsLoading,
+    calendars.length,
+    calendarLoading,
+    drivePresentations.length,
+    slidesLoading,
+    loadCourses,
+    loadDriveForms,
+    loadCalendarWorkspace,
+    loadDrivePresentations,
+  ]);
+
+  useEffect(() => {
+    if (selectedCourseId && accessToken && !needsAuth) {
+      loadCourseDetails(selectedCourseId);
+    }
+  }, [selectedCourseId, accessToken, needsAuth, loadCourseDetails]);
+
+  const handleGoogleLogin = async () => {
+    setIsLoggingIn(true);
+    setStatusError(null);
+    setStatusSuccess(null);
+    try {
+      const { user, accessToken: freshToken } = await googleWorkspaceSignIn();
+      setWorkspaceUser(user);
+      setAccessToken(freshToken);
+      setNeedsAuth(false);
+      await loadCourses(freshToken);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : tr('wsAuthFailed');
+      setStatusError(msg || tr('wsAuthFailed'));
+    } finally {
+      setIsLoggingIn(false);
+    }
+  };
+
+  const handleGoogleLogout = async () => {
+    await googleWorkspaceLogout();
+    setWorkspaceUser(null);
+    setAccessToken(null);
+    setNeedsAuth(true);
+    setCourses([]);
+    setSelectedCourseId(null);
+    setAnnouncements([]);
+    setCourseWorkList([]);
+    setStudents([]);
+    setActiveMeetSpace(null);
+    setDriveForms([]);
+    setSelectedForm(null);
+    setFormResponses([]);
+    setCalendars([]);
+    setCalendarEvents([]);
+    setDrivePresentations([]);
+    setSelectedPresentation(null);
+    setStatusSuccess(null);
+    setStatusError(null);
+  };
+
+  const executeConfirmedAction = async () => {
+    if (!pendingConfirm) return;
+    setIsConfirmExecuting(true);
+    setStatusError(null);
+    setStatusSuccess(null);
+    try {
+      await pendingConfirm.onConfirm();
+      setPendingConfirm(null);
+      setStatusSuccess(tr('wsActionSuccess'));
+    } catch (err) {
+      setPendingConfirm(null);
+      handleApiError(err);
+    } finally {
+      setIsConfirmExecuting(false);
+    }
+  };
+
+  // Classroom confirmed mutations
+  const requestCreateCourse = (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = newCourseName.trim();
+    if (!name) return;
+    setPendingConfirm({
+      title: tr('wsConfirmActionTitle'),
+      description: tr('wsConfirmCreateCourse', { name }),
+      confirmLabel: tr('wsCreateCourseBtn'),
+      onConfirm: async () => {
+        const token = accessToken || getWorkspaceAccessToken();
+        if (!token) {
+          setNeedsAuth(true);
+          return;
+        }
+        const created = await createClassroomCourse(token, {
+          name,
+          section: newCourseSection.trim() || undefined,
+          descriptionHeading: 'IQRO QURAN',
+        });
+        setNewCourseName('');
+        setNewCourseSection('');
+        await loadCourses(token);
+        if (created.id) setSelectedCourseId(created.id);
+      },
+    });
+  };
+
+  const requestDeleteCourse = (course: ClassroomCourse) => {
+    setPendingConfirm({
+      title: tr('wsConfirmActionTitle'),
+      description: tr('wsConfirmDeleteCourse', { name: course.name }),
+      confirmLabel: tr('wsDeleteBtn'),
+      isDestructive: true,
+      onConfirm: async () => {
+        const token = accessToken || getWorkspaceAccessToken();
+        if (!token) {
+          setNeedsAuth(true);
+          return;
+        }
+        await deleteClassroomCourse(token, course.id);
+        await loadCourses(token);
+      },
+    });
+  };
+
+  const selectedCourse = courses.find((c) => c.id === selectedCourseId) || null;
+
+  const requestPostAnnouncement = (e: React.FormEvent) => {
+    e.preventDefault();
+    const text = newAnnouncementText.trim();
+    if (!text || !selectedCourse) return;
+    setPendingConfirm({
+      title: tr('wsConfirmActionTitle'),
+      description: tr('wsConfirmPostAnnouncement', { course: selectedCourse.name }),
+      confirmLabel: tr('wsPostAnnouncementBtn'),
+      onConfirm: async () => {
+        const token = accessToken || getWorkspaceAccessToken();
+        if (!token) {
+          setNeedsAuth(true);
+          return;
+        }
+        await createCourseAnnouncement(token, selectedCourse.id, text);
+        setNewAnnouncementText('');
+        await loadCourseDetails(selectedCourse.id);
+      },
+    });
+  };
+
+  const requestCreateAssignment = (e: React.FormEvent) => {
+    e.preventDefault();
+    const title = newAssignmentTitle.trim();
+    if (!title || !selectedCourse) return;
+    setPendingConfirm({
+      title: tr('wsConfirmActionTitle'),
+      description: tr('wsConfirmCreateAssignment', {
+        title,
+        course: selectedCourse.name,
+      }),
+      confirmLabel: tr('wsCreateAssignmentBtn'),
+      onConfirm: async () => {
+        const token = accessToken || getWorkspaceAccessToken();
+        if (!token) {
+          setNeedsAuth(true);
+          return;
+        }
+        await createCourseWork(token, selectedCourse.id, {
+          title,
+          description: newAssignmentDesc.trim() || undefined,
+          maxPoints: 100,
+        });
+        setNewAssignmentTitle('');
+        setNewAssignmentDesc('');
+        await loadCourseDetails(selectedCourse.id);
+      },
+    });
+  };
+
+  const handleLoadSubmissions = async (courseWorkId: string) => {
+    if (!selectedCourseId) return;
+    const token = accessToken || getWorkspaceAccessToken();
+    if (!token) {
+      setNeedsAuth(true);
+      return;
+    }
+    try {
+      const subs = await listStudentSubmissions(token, selectedCourseId, courseWorkId);
+      setSubmissionsByWork((prev) => ({ ...prev, [courseWorkId]: subs }));
+    } catch (err) {
+      handleApiError(err);
+    }
+  };
+
+  // Meet actions
+  const accessLabel = (level: MeetAccessType) => {
+    if (level === 'OPEN') return tr('wsMeetAccessOpen');
+    if (level === 'TRUSTED') return tr('wsMeetAccessTrusted');
+    return tr('wsMeetAccessRestricted');
+  };
+
+  const requestCreateMeetSpace = () => {
+    setPendingConfirm({
+      title: tr('wsConfirmActionTitle'),
+      description: tr('wsConfirmCreateMeet', {
+        access: accessLabel(meetAccessType),
+      }),
+      confirmLabel: tr('wsCreateMeetBtn'),
+      onConfirm: async () => {
+        const token = accessToken || getWorkspaceAccessToken();
+        if (!token) {
+          setNeedsAuth(true);
+          return;
+        }
+        const created = await createMeetSpace(token, meetAccessType);
+        setActiveMeetSpace(created);
+        if (created.config?.accessType) {
+          setMeetEditAccess(created.config.accessType as MeetAccessType);
+        }
+      },
+    });
+  };
+
+  const handleLookupMeetSpace = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const token = accessToken || getWorkspaceAccessToken();
+    if (!token) {
+      setNeedsAuth(true);
+      return;
+    }
+    if (!meetLookupInput.trim()) return;
+    setMeetLoading(true);
+    setStatusError(null);
+    try {
+      const space = await getMeetSpace(token, meetLookupInput);
+      setActiveMeetSpace(space);
+      const currentAccess = space.config?.accessType as MeetAccessType | undefined;
+      if (currentAccess) setMeetEditAccess(currentAccess);
+    } catch (err) {
+      handleApiError(err);
+    } finally {
+      setMeetLoading(false);
+    }
+  };
+
+  const requestUpdateMeetAccess = () => {
+    if (!activeMeetSpace) return;
+    const code = activeMeetSpace.meetingCode || activeMeetSpace.name;
+    setPendingConfirm({
+      title: tr('wsConfirmActionTitle'),
+      description: tr('wsConfirmUpdateMeet', {
+        code,
+        access: accessLabel(meetEditAccess),
+      }),
+      confirmLabel: tr('wsMeetUpdateAccessBtn'),
+      onConfirm: async () => {
+        const token = accessToken || getWorkspaceAccessToken();
+        if (!token) {
+          setNeedsAuth(true);
+          return;
+        }
+        const updated = await updateMeetSpaceConfig(
+          token,
+          activeMeetSpace.name,
+          meetEditAccess
+        );
+        setActiveMeetSpace(updated);
+      },
+    });
+  };
+
+  const handleCopyMeetLink = async (uri: string) => {
+    try {
+      await navigator.clipboard.writeText(uri);
+      setCopiedMeetUrl(true);
+      setTimeout(() => setCopiedMeetUrl(false), 2000);
+    } catch {
+      // Fallback ignored if clipboard blocked
+    }
+  };
+
+  // Forms actions
+  const requestCreateGoogleForm = (e: React.FormEvent) => {
+    e.preventDefault();
+    const title = newFormTitle.trim();
+    if (!title) return;
+    setPendingConfirm({
+      title: tr('wsConfirmActionTitle'),
+      description: tr('wsConfirmCreateForm', { title }),
+      confirmLabel: tr('wsCreateFormBtn'),
+      onConfirm: async () => {
+        const token = accessToken || getWorkspaceAccessToken();
+        if (!token) {
+          setNeedsAuth(true);
+          return;
+        }
+        const created = await createGoogleForm(token, title, title);
+        setNewFormTitle('');
+        setSelectedForm(created);
+        setFormResponses([]);
+        await loadDriveForms(token);
+      },
+    });
+  };
+
+  const requestAddFormQuestion = (e: React.FormEvent) => {
+    e.preventDefault();
+    const qTitle = newQuestionTitle.trim();
+    if (!qTitle || !selectedForm) return;
+    setPendingConfirm({
+      title: tr('wsConfirmActionTitle'),
+      description: tr('wsConfirmAddQuestion', {
+        form: selectedForm.info?.title || selectedForm.formId,
+        question: qTitle,
+      }),
+      confirmLabel: tr('wsAddQuestionBtn'),
+      onConfirm: async () => {
+        const token = accessToken || getWorkspaceAccessToken();
+        if (!token) {
+          setNeedsAuth(true);
+          return;
+        }
+        const options = newQuestionOptions
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+        const res = await addGoogleFormQuestion(token, selectedForm.formId, {
+          title: qTitle,
+          questionType: newQuestionType,
+          options,
+          required: true,
+          insertIndex: selectedForm.items?.length || 0,
+        });
+        setNewQuestionTitle('');
+        if (res.form) {
+          setSelectedForm(res.form);
+        } else {
+          await loadFormDetail(selectedForm.formId);
+        }
+      },
+    });
+  };
+
+  // Calendar actions
+  const requestCreateCalendarEvent = (e: React.FormEvent) => {
+    e.preventDefault();
+    const summary = newEventSummary.trim();
+    if (!summary || !newEventStart || !newEventEnd) return;
+    setPendingConfirm({
+      title: tr('wsConfirmActionTitle'),
+      description: tr('wsConfirmCreateEvent', { summary }),
+      confirmLabel: tr('wsCreateEventBtn'),
+      onConfirm: async () => {
+        const token = accessToken || getWorkspaceAccessToken();
+        if (!token) {
+          setNeedsAuth(true);
+          return;
+        }
+        await createCalendarEvent(token, selectedCalendarId, {
+          summary,
+          description: newEventDescription.trim() || undefined,
+          location: newEventLocation.trim() || undefined,
+          startDateTime: newEventStart,
+          endDateTime: newEventEnd,
+        });
+        setNewEventSummary('');
+        setNewEventDescription('');
+        setNewEventLocation('');
+        await loadCalendarWorkspace(token, selectedCalendarId);
+      },
+    });
+  };
+
+  const requestDeleteCalendarEvent = (ev: CalendarEvent) => {
+    const label = ev.summary || ev.id;
+    setPendingConfirm({
+      title: tr('wsConfirmActionTitle'),
+      description: tr('wsConfirmDeleteEvent', { summary: label }),
+      confirmLabel: tr('wsDeleteBtn'),
+      isDestructive: true,
+      onConfirm: async () => {
+        const token = accessToken || getWorkspaceAccessToken();
+        if (!token) {
+          setNeedsAuth(true);
+          return;
+        }
+        await deleteCalendarEvent(token, selectedCalendarId, ev.id);
+        await loadCalendarWorkspace(token, selectedCalendarId);
+      },
+    });
+  };
+
+  // Slides actions
+  const requestCreatePresentation = (e: React.FormEvent) => {
+    e.preventDefault();
+    const title = newPresentationTitle.trim();
+    if (!title) return;
+    setPendingConfirm({
+      title: tr('wsConfirmActionTitle'),
+      description: tr('wsConfirmCreatePresentation', { title }),
+      confirmLabel: tr('wsCreatePresentationBtn'),
+      onConfirm: async () => {
+        const token = accessToken || getWorkspaceAccessToken();
+        if (!token) {
+          setNeedsAuth(true);
+          return;
+        }
+        const created = await createPresentation(token, title);
+        setNewPresentationTitle('');
+        setSelectedPresentation(created);
+        await loadDrivePresentations(token);
+      },
+    });
+  };
+
+  const requestAddSlide = (e: React.FormEvent) => {
+    e.preventDefault();
+    const heading = newSlideHeading.trim();
+    if (!heading || !selectedPresentation) return;
+    setPendingConfirm({
+      title: tr('wsConfirmActionTitle'),
+      description: tr('wsConfirmAddSlide', {
+        deck: selectedPresentation.title || selectedPresentation.presentationId,
+        heading,
+      }),
+      confirmLabel: tr('wsAddSlideBtn'),
+      onConfirm: async () => {
+        const token = accessToken || getWorkspaceAccessToken();
+        if (!token) {
+          setNeedsAuth(true);
+          return;
+        }
+        await addSlideWithText(
+          token,
+          selectedPresentation.presentationId,
+          heading,
+          newSlideBody.trim() || undefined
+        );
+        setNewSlideHeading('');
+        setNewSlideBody('');
+        await loadPresentationDetail(selectedPresentation.presentationId);
+      },
+    });
+  };
+
+  const formatDate = (iso?: string) => {
+    if (!iso) return '';
+    try {
+      return new Date(iso).toLocaleDateString(undefined, {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      });
+    } catch {
+      return iso;
+    }
+  };
+
+  const formatEventDateTime = (start?: CalendarEvent['start'], end?: CalendarEvent['end']) => {
+    const s = start?.dateTime || start?.date;
+    const e = end?.dateTime || end?.date;
+    if (!s) return '';
+    try {
+      const sDate = new Date(s);
+      const dateStr = sDate.toLocaleDateString(undefined, {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+      });
+      if (!start?.dateTime) return dateStr;
+      const sTime = sDate.toLocaleTimeString(undefined, {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      const eTime = e
+        ? new Date(e).toLocaleTimeString(undefined, {
+            hour: '2-digit',
+            minute: '2-digit',
+          })
+        : '';
+      return eTime ? `${dateStr} · ${sTime} – ${eTime}` : `${dateStr} · ${sTime}`;
+    } catch {
+      return s;
+    }
+  };
 
   return (
-    <div dir={isRTL ? 'rtl' : 'ltr'} className="max-w-3xl mx-auto py-6 sm:py-10 pb-20">
-      <div className="bg-white dark:bg-dark-blue-card rounded-3xl shadow-md border border-emerald-100 dark:border-slate-700 overflow-hidden">
-        <div className="bg-gradient-to-br from-emerald-dark to-emerald-light p-6 sm:p-10 text-white text-center space-y-4">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/15 backdrop-blur-sm text-amber-200 text-xs font-extrabold uppercase tracking-wider">
-            <Sparkles size={14} />
-            <span>{t('guruNgajiComingSoonBadge' as TranslationKeys)}</span>
+    <div dir={isRTL ? 'rtl' : 'ltr'} className="max-w-6xl mx-auto py-4 sm:py-6 pb-24 space-y-5">
+      {/* Header Banner */}
+      <div className="bg-white dark:bg-dark-blue-card rounded-3xl shadow-sm border border-slate-200 dark:border-slate-700 overflow-hidden">
+        <div className="bg-gradient-to-br from-emerald-dark to-emerald-light px-5 py-6 sm:px-8 sm:py-7 text-white flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+          <div className="flex items-start gap-4 min-w-0">
+            <div className="w-12 h-12 rounded-2xl bg-white/15 flex items-center justify-center shrink-0">
+              <GraduationCap size={26} className="text-white" />
+            </div>
+            <div className="min-w-0">
+              <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight">
+                {tr('guruNgajiTitle')}
+              </h1>
+              <p className="text-xs sm:text-sm text-emerald-50/95 mt-1 max-w-2xl leading-relaxed">
+                {tr('guruNgajiSubtitle')}
+              </p>
+            </div>
           </div>
 
-          <div className="mx-auto w-16 h-16 rounded-2xl bg-white/15 flex items-center justify-center shadow-inner">
-            <GraduationCap size={36} className="text-white" />
-          </div>
-
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-            {t('guruNgajiTitle' as TranslationKeys)}
-          </h1>
-
-          <p className="text-sm sm:text-base text-emerald-50/95 max-w-xl mx-auto leading-relaxed">
-            {t('guruNgajiSubtitle' as TranslationKeys)}
-          </p>
-        </div>
-
-        <div className="p-6 sm:p-8 space-y-6">
-          <div className="grid gap-3.5">
-            {features.map((feat, idx) => (
-              <div
-                key={idx}
-                className="flex items-start gap-3.5 p-4 rounded-2xl bg-soft-white dark:bg-slate-800/70 border border-gray-100 dark:border-gray-700"
-              >
-                <div className="w-10 h-10 rounded-xl bg-emerald-dark/10 dark:bg-emerald-light/15 text-emerald-dark dark:text-emerald-light flex items-center justify-center shrink-0">
-                  <feat.icon size={20} />
-                </div>
-                <p className="text-sm font-medium text-gray-700 dark:text-gray-200 leading-relaxed pt-1">
-                  {feat.text}
-                </p>
-              </div>
-            ))}
-          </div>
-
-          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <Link
               to="/"
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-sm font-bold shadow-sm transition min-h-[44px]"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs sm:text-sm font-bold transition min-h-[44px]"
             >
-              <ArrowLeft size={16} className={isRTL ? 'rotate-180' : ''} />
-              <span>{t('backToDashboard' as TranslationKeys)}</span>
+              <ArrowLeft size={15} className={isRTL ? 'rotate-180' : ''} />
+              <span>{tr('backToDashboard')}</span>
             </Link>
             <Link
               to="/iqro"
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-emerald-50 dark:bg-slate-800 text-emerald-dark dark:text-emerald-light border border-emerald-200 dark:border-slate-700 text-sm font-bold hover:bg-emerald-100 dark:hover:bg-slate-700 transition min-h-[44px]"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white text-emerald-dark hover:bg-emerald-50 text-xs sm:text-sm font-bold shadow-sm transition min-h-[44px]"
             >
-              <span>{t('learnIqro' as TranslationKeys)}</span>
+              <BookOpen size={15} />
+              <span>{tr('learnIqro')}</span>
             </Link>
           </div>
         </div>
+
+        {/* Active IQRO QURAN Role Strip (managed by Admin Developer) */}
+        {currentAccount && (
+          <div className="px-5 py-3 sm:px-8 bg-emerald-50/70 dark:bg-emerald-950/30 border-t border-emerald-200/70 dark:border-emerald-800/60 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold border shrink-0 ${
+                  currentAccount.role === 'kepala_sekolah'
+                    ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-600'
+                    : currentAccount.role === 'guru_admin'
+                    ? 'bg-emerald-100 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-600'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-600'
+                }`}
+              >
+                {currentAccount.role === 'kepala_sekolah' ? (
+                  <Crown size={13} className="shrink-0" />
+                ) : currentAccount.role === 'guru_admin' ? (
+                  <ShieldCheck size={13} className="shrink-0" />
+                ) : (
+                  <Users size={13} className="shrink-0" />
+                )}
+                <span>
+                  {currentAccount.role === 'kepala_sekolah'
+                    ? tr('roleKepalaSekolahLabel')
+                    : currentAccount.role === 'guru_admin'
+                    ? tr('roleGuruAdminLabel')
+                    : tr('roleSiswaLabel')}
+                </span>
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
+                  {tr('guruNgajiYourRoleLabel')}: @{currentAccount.username}
+                </p>
+                <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-snug">
+                  {currentAccount.role === 'kepala_sekolah'
+                    ? tr('guruNgajiPrincipalBadgeDesc')
+                    : currentAccount.role === 'guru_admin'
+                    ? tr('guruNgajiTeacherBadgeDesc')
+                    : tr('guruNgajiStudentBadgeDesc')}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void refreshAccount()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-dark-blue-card border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition shrink-0 self-start sm:self-auto"
+            >
+              <RefreshCw size={13} />
+              <span>{tr('wsRefreshBtn')}</span>
+            </button>
+          </div>
+        )}
+
+        {/* Account Status Strip */}
+        <div className="px-5 py-3.5 sm:px-8 bg-slate-50/80 dark:bg-slate-900/40 border-t border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          {workspaceUser && !needsAuth && accessToken ? (
+            <>
+              <div className="flex items-center gap-3 min-w-0">
+                {workspaceUser.photoURL ? (
+                  <img
+                    src={workspaceUser.photoURL}
+                    alt={workspaceUser.displayName || 'Google'}
+                    className="w-9 h-9 rounded-full border border-slate-200 dark:border-slate-700 shrink-0"
+                  />
+                ) : (
+                  <div className="w-9 h-9 rounded-full bg-emerald-dark/15 text-emerald-dark dark:text-emerald-light flex items-center justify-center font-bold text-sm shrink-0">
+                    {(workspaceUser.displayName || workspaceUser.email || 'G')[0]}
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {tr('wsConnectedAs')}
+                  </p>
+                  <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                    {workspaceUser.displayName || workspaceUser.email}{' '}
+                    {workspaceUser.email && workspaceUser.displayName && (
+                      <span className="font-normal text-slate-500 dark:text-slate-400">
+                        · {workspaceUser.email}
+                      </span>
+                    )}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleGoogleLogout}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-dark-blue-card text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs sm:text-sm font-semibold transition min-h-[44px]"
+              >
+                <LogOut size={15} />
+                <span>{tr('wsSignOutBtn')}</span>
+              </button>
+            </>
+          ) : (
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 w-full">
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+                {tr('wsScopeNote')}
+              </p>
+              <GoogleSignInButton
+                label={tr('wsSignInGoogleBtn')}
+                disabled={isLoggingIn}
+                onClick={handleGoogleLogin}
+              />
+            </div>
+          )}
+        </div>
       </div>
+
+      {/* Feedback Alerts */}
+      {statusError && (
+        <div
+          role="alert"
+          className="flex items-start justify-between gap-3 p-4 rounded-2xl bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-800 dark:text-red-200 text-sm"
+        >
+          <div className="flex items-start gap-2.5 min-w-0">
+            <ShieldAlert size={18} className="shrink-0 mt-0.5" />
+            <p className="break-words">{statusError}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setStatusError(null)}
+            aria-label={tr('close')}
+            className="p-1.5 rounded-lg hover:bg-red-100 dark:hover:bg-red-900/40 shrink-0"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
+
+      {statusSuccess && (
+        <div
+          role="status"
+          className="flex items-start justify-between gap-3 p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200 text-sm"
+        >
+          <div className="flex items-start gap-2.5 min-w-0">
+            <CheckCircle2 size={18} className="shrink-0 mt-0.5" />
+            <p className="break-words">{statusSuccess}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setStatusSuccess(null)}
+            aria-label={tr('close')}
+            className="p-1.5 rounded-lg hover:bg-emerald-100 dark:hover:bg-emerald-900/40 shrink-0"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
+
+      {/* Auth Gate Card when disconnected or token unavailable */}
+      {needsAuth || !accessToken ? (
+        <div className="bg-white dark:bg-dark-blue-card rounded-3xl border border-slate-200 dark:border-slate-700 p-6 sm:p-10 text-center space-y-5 shadow-sm">
+          <div className="mx-auto w-14 h-14 rounded-2xl bg-emerald-dark/10 dark:bg-emerald-light/15 text-emerald-dark dark:text-emerald-light flex items-center justify-center">
+            <GraduationCap size={28} />
+          </div>
+          <div className="space-y-2 max-w-lg mx-auto">
+            <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white">
+              {tr('wsConnectHeading')}
+            </h2>
+            <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+              {tr('wsConnectDesc')}
+            </p>
+          </div>
+          <div className="flex justify-center pt-1">
+            <GoogleSignInButton
+              label={tr('wsSignInGoogleBtn')}
+              disabled={isLoggingIn}
+              onClick={handleGoogleLogin}
+            />
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* Workspace Segmented Tabs */}
+          <div className="bg-white dark:bg-dark-blue-card rounded-2xl p-1.5 border border-slate-200 dark:border-slate-700 grid grid-cols-2 sm:grid-cols-5 gap-1.5 shadow-sm">
+            {[
+              { id: 'classroom' as WorkspaceTab, icon: GraduationCap, label: tr('wsTabClassroom') },
+              { id: 'meet' as WorkspaceTab, icon: Video, label: tr('wsTabMeet') },
+              { id: 'forms' as WorkspaceTab, icon: ClipboardList, label: tr('wsTabForms') },
+              { id: 'calendar' as WorkspaceTab, icon: Calendar, label: tr('wsTabCalendar') },
+              { id: 'slides' as WorkspaceTab, icon: Presentation, label: tr('wsTabSlides') },
+            ].map((tab) => {
+              const Icon = tab.icon;
+              const selected = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition min-h-[44px] ${
+                    selected
+                      ? 'bg-emerald-dark text-white shadow-sm'
+                      : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <Icon size={16} className="shrink-0" />
+                  <span className="truncate">{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* TAB 1: GOOGLE CLASSROOM */}
+          {activeTab === 'classroom' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              {/* Left Column: Courses List & Create Class */}
+              <div className="lg:col-span-4 space-y-4">
+                <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-4 space-y-3 shadow-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                      <GraduationCap size={16} className="text-emerald-dark dark:text-emerald-light" />
+                      <span>{tr('wsCoursesHeading')}</span>
+                      <span className="text-xs font-semibold text-slate-500 tabular-nums">
+                        · {courses.length}
+                      </span>
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => loadCourses()}
+                      disabled={coursesLoading}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition min-h-[36px]"
+                    >
+                      <RefreshCw size={13} className={coursesLoading ? 'animate-spin' : ''} />
+                      <span>{tr('wsRefreshBtn')}</span>
+                    </button>
+                  </div>
+
+                  {coursesLoading && courses.length === 0 ? (
+                    <div className="py-6 text-center text-xs text-slate-500">
+                      {tr('wsRefreshBtn')}...
+                    </div>
+                  ) : courses.length === 0 ? (
+                    <p className="py-4 text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                      {tr('wsNoCourses')}
+                    </p>
+                  ) : (
+                    <div className="space-y-2 max-h-[360px] overflow-y-auto pr-1">
+                      {courses.map((course) => {
+                        const isSelected = course.id === selectedCourseId;
+                        return (
+                          <div
+                            key={course.id}
+                            className={`rounded-xl border p-3 transition ${
+                              isSelected
+                                ? 'border-emerald-dark bg-emerald-50/70 dark:bg-emerald-900/20 dark:border-emerald-light'
+                                : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => setSelectedCourseId(course.id)}
+                              className="w-full text-left"
+                            >
+                              <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                                {course.name}
+                              </p>
+                              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                                {[course.section, course.courseState].filter(Boolean).join(' · ') ||
+                                  course.id}
+                              </p>
+                            </button>
+                            <div className="mt-2 pt-2 border-t border-slate-200/70 dark:border-slate-700/70 flex items-center justify-between gap-2 text-xs">
+                              {course.alternateLink ? (
+                                <a
+                                  href={course.alternateLink}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-emerald-dark dark:text-emerald-light font-semibold hover:underline"
+                                >
+                                  <ExternalLink size={12} />
+                                  <span>{tr('wsOpenExternal')}</span>
+                                </a>
+                              ) : (
+                                <span />
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => requestDeleteCourse(course)}
+                                className="inline-flex items-center gap-1 text-red-600 dark:text-red-400 hover:underline font-semibold"
+                              >
+                                <Trash2 size={12} />
+                                <span>{tr('wsDeleteBtn')}</span>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Create Course Form */}
+                <form
+                  onSubmit={requestCreateCourse}
+                  className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-4 space-y-3 shadow-sm"
+                >
+                  <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                    <Plus size={16} className="text-emerald-dark dark:text-emerald-light" />
+                    <span>{tr('wsCreateCourseTitle')}</span>
+                  </h3>
+                  <div className="space-y-2.5">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                        {tr('wsCourseNameLabel')}
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={newCourseName}
+                        onChange={(e) => setNewCourseName(e.target.value)}
+                        placeholder={tr('wsCourseNamePlaceholder')}
+                        className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-dark"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                        {tr('wsCourseSectionLabel')}
+                      </label>
+                      <input
+                        type="text"
+                        value={newCourseSection}
+                        onChange={(e) => setNewCourseSection(e.target.value)}
+                        placeholder={tr('wsCourseSectionPlaceholder')}
+                        className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-dark"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-sm font-bold transition min-h-[44px]"
+                    >
+                      <Plus size={16} />
+                      <span>{tr('wsCreateCourseBtn')}</span>
+                    </button>
+                  </div>
+                </form>
+              </div>
+
+              {/* Right Column: Selected Course Stream, Assignments & Roster */}
+              <div className="lg:col-span-8 space-y-4">
+                {!selectedCourse ? (
+                  <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-8 text-center text-sm text-slate-500 dark:text-slate-400">
+                    {tr('wsSelectCoursePrompt')}
+                  </div>
+                ) : (
+                  <>
+                    {/* Announcements */}
+                    <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-5 space-y-4 shadow-sm">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                          <MessageSquare size={17} className="text-emerald-dark dark:text-emerald-light" />
+                          <span>{tr('wsAnnouncementsHeading')}</span>
+                          <span className="text-xs font-semibold text-slate-500 tabular-nums">
+                            · {announcements.length}
+                          </span>
+                        </h3>
+                        {selectedCourse.enrollmentCode && (
+                          <span className="text-xs font-mono text-slate-600 dark:text-slate-300">
+                            {selectedCourse.enrollmentCode}
+                          </span>
+                        )}
+                      </div>
+
+                      <form onSubmit={requestPostAnnouncement} className="flex flex-col sm:flex-row gap-2.5">
+                        <input
+                          type="text"
+                          required
+                          value={newAnnouncementText}
+                          onChange={(e) => setNewAnnouncementText(e.target.value)}
+                          placeholder={tr('wsAnnouncementPlaceholder')}
+                          className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-dark"
+                        />
+                        <button
+                          type="submit"
+                          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-sm font-bold transition min-h-[44px] shrink-0"
+                        >
+                          <Send size={15} />
+                          <span>{tr('wsPostAnnouncementBtn')}</span>
+                        </button>
+                      </form>
+
+                      {courseDetailLoading ? (
+                        <p className="text-xs text-slate-500">{tr('wsRefreshBtn')}...</p>
+                      ) : announcements.length === 0 ? (
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          {tr('wsNoAnnouncements')}
+                        </p>
+                      ) : (
+                        <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
+                          {announcements.map((item) => (
+                            <div
+                              key={item.id}
+                              className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 text-sm text-slate-800 dark:text-slate-200 space-y-1"
+                            >
+                              <p className="whitespace-pre-wrap leading-relaxed">{item.text}</p>
+                              <p className="text-xs text-slate-500">
+                                {formatDate(item.creationTime)}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* CourseWork Assignments */}
+                    <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-5 space-y-4 shadow-sm">
+                      <h3 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                        <FileText size={17} className="text-emerald-dark dark:text-emerald-light" />
+                        <span>{tr('wsCourseWorkHeading')}</span>
+                        <span className="text-xs font-semibold text-slate-500 tabular-nums">
+                          · {courseWorkList.length}
+                        </span>
+                      </h3>
+
+                      <form
+                        onSubmit={requestCreateAssignment}
+                        className="grid grid-cols-1 sm:grid-cols-12 gap-2.5"
+                      >
+                        <input
+                          type="text"
+                          required
+                          value={newAssignmentTitle}
+                          onChange={(e) => setNewAssignmentTitle(e.target.value)}
+                          placeholder={tr('wsCourseWorkTitlePlaceholder')}
+                          className="sm:col-span-5 px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-dark"
+                        />
+                        <input
+                          type="text"
+                          value={newAssignmentDesc}
+                          onChange={(e) => setNewAssignmentDesc(e.target.value)}
+                          placeholder={tr('wsCourseWorkDescPlaceholder')}
+                          className="sm:col-span-5 px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-dark"
+                        />
+                        <button
+                          type="submit"
+                          className="sm:col-span-2 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-xs sm:text-sm font-bold transition min-h-[44px]"
+                        >
+                          <Plus size={15} />
+                          <span className="truncate">{tr('wsCreateAssignmentBtn')}</span>
+                        </button>
+                      </form>
+
+                      {courseWorkList.length === 0 ? (
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          {tr('wsNoCourseWork')}
+                        </p>
+                      ) : (
+                        <div className="space-y-2.5">
+                          {courseWorkList.map((work) => {
+                            const subs = submissionsByWork[work.id];
+                            return (
+                              <div
+                                key={work.id}
+                                className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 space-y-2"
+                              >
+                                <div className="flex flex-wrap items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <p className="text-sm font-bold text-slate-900 dark:text-white">
+                                      {work.title}
+                                    </p>
+                                    {work.description && (
+                                      <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                                        {work.description}
+                                      </p>
+                                    )}
+                                  </div>
+                                  <div className="flex items-center gap-2 shrink-0 text-xs">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleLoadSubmissions(work.id)}
+                                      className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-dark-blue-card font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition min-h-[34px]"
+                                    >
+                                      {tr('wsLoadSubmissionsBtn')}
+                                    </button>
+                                    {work.alternateLink && (
+                                      <a
+                                        href={work.alternateLink}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-emerald-dark dark:text-emerald-light font-semibold hover:underline"
+                                      >
+                                        <ExternalLink size={12} />
+                                        <span>{tr('wsOpenExternal')}</span>
+                                      </a>
+                                    )}
+                                  </div>
+                                </div>
+                                {subs && (
+                                  <p className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
+                                    {tr('wsSubmissionsLabel')}: {subs.length}
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Enrolled Students */}
+                    <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-5 space-y-3 shadow-sm">
+                      <h3 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                        <Users size={17} className="text-emerald-dark dark:text-emerald-light" />
+                        <span>{tr('wsStudentsHeading')}</span>
+                        <span className="text-xs font-semibold text-slate-500 tabular-nums">
+                          · {students.length}
+                        </span>
+                      </h3>
+                      {students.length === 0 ? (
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          {tr('wsNoStudents')}
+                        </p>
+                      ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          {students.map((stu) => (
+                            <div
+                              key={stu.userId}
+                              className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 text-xs space-y-0.5"
+                            >
+                              <p className="font-bold text-slate-900 dark:text-white truncate">
+                                {stu.profile?.name?.fullName || stu.userId}
+                              </p>
+                              {stu.profile?.emailAddress && (
+                                <p className="text-slate-500 dark:text-slate-400 truncate">
+                                  {stu.profile.emailAddress}
+                                </p>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 2: GOOGLE MEET */}
+          {activeTab === 'meet' && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+              {/* Create Meet Room */}
+              <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-5 sm:p-6 space-y-4 shadow-sm">
+                <h2 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Video size={18} className="text-emerald-dark dark:text-emerald-light" />
+                  <span>{tr('wsMeetCreateTitle')}</span>
+                </h2>
+
+                <div className="space-y-2">
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    {tr('wsMeetAccessLabel')}
+                  </label>
+                  <select
+                    value={meetAccessType}
+                    onChange={(e) => setMeetAccessType(e.target.value as MeetAccessType)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-dark min-h-[44px]"
+                  >
+                    <option value="OPEN">{tr('wsMeetAccessOpen')}</option>
+                    <option value="TRUSTED">{tr('wsMeetAccessTrusted')}</option>
+                    <option value="RESTRICTED">{tr('wsMeetAccessRestricted')}</option>
+                  </select>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={requestCreateMeetSpace}
+                  className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-sm font-bold shadow-sm transition min-h-[46px]"
+                >
+                  <Video size={17} />
+                  <span>{tr('wsCreateMeetBtn')}</span>
+                </button>
+
+                {/* Lookup Existing Meet Space */}
+                <form
+                  onSubmit={handleLookupMeetSpace}
+                  className="pt-4 border-t border-slate-200 dark:border-slate-700 space-y-2.5"
+                >
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-200">
+                    {tr('wsMeetLookupTitle')}
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={meetLookupInput}
+                      onChange={(e) => setMeetLookupInput(e.target.value)}
+                      placeholder={tr('wsMeetLookupPlaceholder')}
+                      className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-dark"
+                    />
+                    <button
+                      type="submit"
+                      disabled={meetLoading}
+                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-800 dark:bg-slate-700 text-white text-xs sm:text-sm font-bold hover:opacity-90 transition min-h-[44px] shrink-0"
+                    >
+                      <Search size={15} />
+                      <span>{tr('wsMeetLookupBtn')}</span>
+                    </button>
+                  </div>
+                </form>
+              </div>
+
+              {/* Active Meet Space Card */}
+              <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-5 sm:p-6 space-y-4 shadow-sm">
+                <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
+                  {tr('wsMeetHeading')}
+                </h2>
+
+                {!activeMeetSpace ? (
+                  <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed py-4">
+                    {tr('wsMeetCreateTitle')} / {tr('wsMeetLookupTitle')}
+                  </p>
+                ) : (
+                  <div className="space-y-4">
+                    <div className="p-4 rounded-xl bg-emerald-50/70 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 space-y-2">
+                      <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                        {tr('wsMeetCodeLabel')}
+                      </p>
+                      <p className="text-lg font-mono font-extrabold text-emerald-dark dark:text-emerald-light">
+                        {activeMeetSpace.meetingCode || activeMeetSpace.name}
+                      </p>
+                      {activeMeetSpace.meetingUri && (
+                        <p className="text-xs text-slate-600 dark:text-slate-300 break-all">
+                          {activeMeetSpace.meetingUri}
+                        </p>
+                      )}
+                    </div>
+
+                    {activeMeetSpace.meetingUri && (
+                      <div className="flex flex-wrap gap-2.5">
+                        <a
+                          href={activeMeetSpace.meetingUri}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-sm font-bold transition min-h-[44px]"
+                        >
+                          <ExternalLink size={16} />
+                          <span>{tr('wsJoinMeetBtn')}</span>
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyMeetLink(activeMeetSpace.meetingUri!)}
+                          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 text-sm font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition min-h-[44px]"
+                        >
+                          <Copy size={15} />
+                          <span>{copiedMeetUrl ? tr('wsCopiedLabel') : tr('wsCopyMeetLinkBtn')}</span>
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Update Space Access Level */}
+                    <div className="pt-3 border-t border-slate-200 dark:border-slate-700 space-y-2.5">
+                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                        {tr('wsMeetAccessLabel')}
+                      </label>
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <select
+                          value={meetEditAccess}
+                          onChange={(e) => setMeetEditAccess(e.target.value as MeetAccessType)}
+                          className="flex-1 px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white min-h-[44px]"
+                        >
+                          <option value="OPEN">{tr('wsMeetAccessOpen')}</option>
+                          <option value="TRUSTED">{tr('wsMeetAccessTrusted')}</option>
+                          <option value="RESTRICTED">{tr('wsMeetAccessRestricted')}</option>
+                        </select>
+                        <button
+                          type="button"
+                          onClick={requestUpdateMeetAccess}
+                          className="px-4 py-2.5 rounded-xl bg-slate-800 dark:bg-slate-700 text-white text-xs sm:text-sm font-bold hover:opacity-90 transition min-h-[44px]"
+                        >
+                          {tr('wsMeetUpdateAccessBtn')}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 3: GOOGLE FORMS */}
+          {activeTab === 'forms' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              {/* Left Column: Browse Forms & Create Form */}
+              <div className="lg:col-span-5 space-y-4">
+                <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-4 space-y-3 shadow-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                      <ClipboardList size={16} className="text-emerald-dark dark:text-emerald-light" />
+                      <span>{tr('wsFormsDriveListTitle')}</span>
+                      <span className="text-xs font-semibold text-slate-500 tabular-nums">
+                        · {driveForms.length}
+                      </span>
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => loadDriveForms()}
+                      disabled={formsLoading}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition min-h-[36px]"
+                    >
+                      <RefreshCw size={13} className={formsLoading ? 'animate-spin' : ''} />
+                      <span>{tr('wsRefreshBtn')}</span>
+                    </button>
+                  </div>
+
+                  {/* Direct Form ID Lookup */}
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      loadFormDetail(formIdInput);
+                    }}
+                    className="flex gap-2"
+                  >
+                    <input
+                      type="text"
+                      value={formIdInput}
+                      onChange={(e) => setFormIdInput(e.target.value)}
+                      placeholder={tr('wsFormIdPlaceholder')}
+                      className="flex-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm text-slate-900 dark:text-white"
+                    />
+                    <button
+                      type="submit"
+                      className="px-3.5 py-2 rounded-xl bg-slate-800 dark:bg-slate-700 text-white text-xs font-bold min-h-[40px]"
+                    >
+                      {tr('wsLoadFormBtn')}
+                    </button>
+                  </form>
+
+                  {driveForms.length === 0 ? (
+                    <p className="text-xs text-slate-500 dark:text-slate-400 py-2">
+                      {tr('wsNoFormsFound')}
+                    </p>
+                  ) : (
+                    <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                      {driveForms.map((file) => {
+                        const isSelected = selectedForm?.formId === file.id;
+                        return (
+                          <button
+                            key={file.id}
+                            type="button"
+                            onClick={() => loadFormDetail(file.id)}
+                            className={`w-full text-left p-3 rounded-xl border transition ${
+                              isSelected
+                                ? 'border-emerald-dark bg-emerald-50/70 dark:bg-emerald-900/20 dark:border-emerald-light'
+                                : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600'
+                            }`}
+                          >
+                            <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                              {file.name}
+                            </p>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                              {formatDate(file.modifiedTime)}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Create New Google Form */}
+                <form
+                  onSubmit={requestCreateGoogleForm}
+                  className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-4 space-y-3 shadow-sm"
+                >
+                  <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                    <Plus size={16} className="text-emerald-dark dark:text-emerald-light" />
+                    <span>{tr('wsCreateFormTitle')}</span>
+                  </h3>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                      {tr('wsFormTitleLabel')}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={newFormTitle}
+                      onChange={(e) => setNewFormTitle(e.target.value)}
+                      placeholder={tr('wsFormTitlePlaceholder')}
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-dark"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-sm font-bold transition min-h-[44px]"
+                  >
+                    <Plus size={16} />
+                    <span>{tr('wsCreateFormBtn')}</span>
+                  </button>
+                </form>
+              </div>
+
+              {/* Right Column: Form Questions, Add Question & Responses */}
+              <div className="lg:col-span-7 space-y-4">
+                {!selectedForm ? (
+                  <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-8 text-center text-sm text-slate-500 dark:text-slate-400">
+                    {tr('wsFormsHeading')}
+                  </div>
+                ) : (
+                  <>
+                    {/* Form Header & Add Question */}
+                    <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-5 space-y-4 shadow-sm">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">
+                            {selectedForm.info?.title || selectedForm.formId}
+                          </h3>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 font-mono mt-0.5">
+                            {selectedForm.formId}
+                          </p>
+                        </div>
+                        {selectedForm.responderUri && (
+                          <a
+                            href={selectedForm.responderUri}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-dark text-white text-xs sm:text-sm font-bold hover:bg-opacity-90 transition min-h-[40px]"
+                          >
+                            <ExternalLink size={14} />
+                            <span>{tr('wsOpenResponderBtn')}</span>
+                          </a>
+                        )}
+                      </div>
+
+                      {/* Add Question Form */}
+                      <form
+                        onSubmit={requestAddFormQuestion}
+                        className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3"
+                      >
+                        <h4 className="text-xs font-extrabold uppercase tracking-wide text-slate-700 dark:text-slate-200">
+                          {tr('wsAddQuestionTitle')}
+                        </h4>
+                        <input
+                          type="text"
+                          required
+                          value={newQuestionTitle}
+                          onChange={(e) => setNewQuestionTitle(e.target.value)}
+                          placeholder={tr('wsQuestionTextPlaceholder')}
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-dark-blue-card text-sm text-slate-900 dark:text-white"
+                        />
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <select
+                            value={newQuestionType}
+                            onChange={(e) =>
+                              setNewQuestionType(
+                                e.target.value as 'TEXT' | 'PARAGRAPH' | 'MULTIPLE_CHOICE'
+                              )
+                            }
+                            className="px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-dark-blue-card text-sm text-slate-900 dark:text-white min-h-[44px]"
+                          >
+                            <option value="MULTIPLE_CHOICE">{tr('wsQuestionTypeChoice')}</option>
+                            <option value="TEXT">{tr('wsQuestionTypeShort')}</option>
+                            <option value="PARAGRAPH">{tr('wsQuestionTypeParagraph')}</option>
+                          </select>
+                          {newQuestionType === 'MULTIPLE_CHOICE' && (
+                            <input
+                              type="text"
+                              value={newQuestionOptions}
+                              onChange={(e) => setNewQuestionOptions(e.target.value)}
+                              placeholder={tr('wsQuestionOptionsPlaceholder')}
+                              className="px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-dark-blue-card text-sm text-slate-900 dark:text-white"
+                            />
+                          )}
+                        </div>
+                        <button
+                          type="submit"
+                          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-xs sm:text-sm font-bold transition min-h-[42px]"
+                        >
+                          <Plus size={15} />
+                          <span>{tr('wsAddQuestionBtn')}</span>
+                        </button>
+                      </form>
+
+                      {/* Existing Questions */}
+                      <div className="space-y-2">
+                        <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                          {tr('wsFormQuestionsHeading')} · {selectedForm.items?.length || 0}
+                        </h4>
+                        {formDetailLoading ? (
+                          <p className="text-xs text-slate-500">{tr('wsRefreshBtn')}...</p>
+                        ) : !selectedForm.items || selectedForm.items.length === 0 ? (
+                          <p className="text-xs text-slate-500 dark:text-slate-400">
+                            {tr('wsNoFormQuestions')}
+                          </p>
+                        ) : (
+                          <div className="space-y-2">
+                            {selectedForm.items.map((item, idx) => (
+                              <div
+                                key={item.itemId || idx}
+                                className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 text-sm"
+                              >
+                                <p className="font-semibold text-slate-900 dark:text-white">
+                                  <span className="tabular-nums text-emerald-dark dark:text-emerald-light mr-1.5">
+                                    {idx + 1}.
+                                  </span>
+                                  {item.title}
+                                </p>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Responses */}
+                    <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-5 space-y-3 shadow-sm">
+                      <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                        {tr('wsFormResponsesHeading')} · {formResponses.length}
+                      </h4>
+                      {formResponses.length === 0 ? (
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          {tr('wsNoFormResponses')}
+                        </p>
+                      ) : (
+                        <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                          {formResponses.map((resp) => (
+                            <div
+                              key={resp.responseId}
+                              className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 text-xs space-y-1"
+                            >
+                              <div className="flex items-center justify-between gap-2 font-bold text-slate-800 dark:text-slate-200">
+                                <span>{resp.respondentEmail || resp.responseId}</span>
+                                <span className="text-slate-500 font-normal">
+                                  {formatDate(resp.lastSubmittedTime || resp.createTime)}
+                                </span>
+                              </div>
+                              {resp.answers && (
+                                <p className="text-slate-600 dark:text-slate-300">
+                                  {(
+                                    Object.values(resp.answers) as Array<{
+                                      textAnswers?: { answers?: Array<{ value?: string }> };
+                                    }>
+                                  )
+                                    .flatMap((a) => a.textAnswers?.answers || [])
+                                    .map((x) => x.value)
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                                </p>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 4: GOOGLE CALENDAR */}
+          {activeTab === 'calendar' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              {/* Left Column: Calendar Selector & Create Event */}
+              <div className="lg:col-span-5 space-y-4">
+                <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-4 space-y-3 shadow-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                      <Calendar size={16} className="text-emerald-dark dark:text-emerald-light" />
+                      <span>{tr('wsCalendarsHeading')}</span>
+                      <span className="text-xs font-semibold text-slate-500 tabular-nums">
+                        · {calendars.length}
+                      </span>
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => loadCalendarWorkspace()}
+                      disabled={calendarLoading}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition min-h-[36px]"
+                    >
+                      <RefreshCw size={13} className={calendarLoading ? 'animate-spin' : ''} />
+                      <span>{tr('wsRefreshBtn')}</span>
+                    </button>
+                  </div>
+
+                  <select
+                    value={selectedCalendarId}
+                    onChange={(e) => {
+                      const calId = e.target.value;
+                      setSelectedCalendarId(calId);
+                      loadCalendarWorkspace(undefined, calId);
+                    }}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white min-h-[44px]"
+                  >
+                    {calendars.length === 0 ? (
+                      <option value="primary">Primary Calendar</option>
+                    ) : (
+                      calendars.map((cal) => (
+                        <option key={cal.id} value={cal.id}>
+                          {cal.summary}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </div>
+
+                {/* Create Event Form */}
+                <form
+                  onSubmit={requestCreateCalendarEvent}
+                  className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-4 space-y-3 shadow-sm"
+                >
+                  <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                    <Plus size={16} className="text-emerald-dark dark:text-emerald-light" />
+                    <span>{tr('wsCreateEventTitle')}</span>
+                  </h3>
+                  <div className="space-y-2.5">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                        {tr('wsEventTitleLabel')}
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={newEventSummary}
+                        onChange={(e) => setNewEventSummary(e.target.value)}
+                        placeholder={tr('wsEventTitlePlaceholder')}
+                        className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                          {tr('wsEventStartLabel')}
+                        </label>
+                        <input
+                          type="datetime-local"
+                          required
+                          value={newEventStart}
+                          onChange={(e) => setNewEventStart(e.target.value)}
+                          className="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm text-slate-900 dark:text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                          {tr('wsEventEndLabel')}
+                        </label>
+                        <input
+                          type="datetime-local"
+                          required
+                          value={newEventEnd}
+                          onChange={(e) => setNewEventEnd(e.target.value)}
+                          className="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm text-slate-900 dark:text-white"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                        {tr('wsEventLocationLabel')}
+                      </label>
+                      <input
+                        type="text"
+                        value={newEventLocation}
+                        onChange={(e) => setNewEventLocation(e.target.value)}
+                        placeholder={tr('wsEventLocationPlaceholder')}
+                        className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                        {tr('wsEventDescLabel')}
+                      </label>
+                      <input
+                        type="text"
+                        value={newEventDescription}
+                        onChange={(e) => setNewEventDescription(e.target.value)}
+                        placeholder={tr('wsEventDescPlaceholder')}
+                        className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-sm font-bold transition min-h-[44px]"
+                    >
+                      <Calendar size={16} />
+                      <span>{tr('wsCreateEventBtn')}</span>
+                    </button>
+                  </div>
+                </form>
+              </div>
+
+              {/* Right Column: Upcoming Study Events */}
+              <div className="lg:col-span-7">
+                <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-5 space-y-4 shadow-sm">
+                  <h3 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                    <Calendar size={17} className="text-emerald-dark dark:text-emerald-light" />
+                    <span>{tr('wsCalendarEventsHeading')}</span>
+                    <span className="text-xs font-semibold text-slate-500 tabular-nums">
+                      · {calendarEvents.length}
+                    </span>
+                  </h3>
+
+                  {calendarLoading && calendarEvents.length === 0 ? (
+                    <p className="text-xs text-slate-500">{tr('wsRefreshBtn')}...</p>
+                  ) : calendarEvents.length === 0 ? (
+                    <p className="text-xs text-slate-500 dark:text-slate-400 py-4">
+                      {tr('wsNoCalendarEvents')}
+                    </p>
+                  ) : (
+                    <div className="space-y-2.5 max-h-[520px] overflow-y-auto pr-1">
+                      {calendarEvents.map((ev) => (
+                        <div
+                          key={ev.id}
+                          className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 space-y-2"
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div className="min-w-0 space-y-0.5">
+                              <p className="text-sm font-bold text-slate-900 dark:text-white">
+                                {ev.summary || '(Untitled Event)'}
+                              </p>
+                              <p className="text-xs text-emerald-dark dark:text-emerald-light font-semibold">
+                                {formatEventDateTime(ev.start, ev.end)}
+                              </p>
+                              {ev.location && (
+                                <p className="text-xs text-slate-500 dark:text-slate-400">
+                                  {ev.location}
+                                </p>
+                              )}
+                              {ev.description && (
+                                <p className="text-xs text-slate-600 dark:text-slate-300 pt-1">
+                                  {ev.description}
+                                </p>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0 text-xs">
+                              {ev.htmlLink && (
+                                <a
+                                  href={ev.htmlLink}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-emerald-dark dark:text-emerald-light font-semibold hover:underline"
+                                >
+                                  <ExternalLink size={12} />
+                                  <span>{tr('wsOpenExternal')}</span>
+                                </a>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => requestDeleteCalendarEvent(ev)}
+                                className="inline-flex items-center gap-1 text-red-600 dark:text-red-400 hover:underline font-semibold px-2 py-1.5"
+                              >
+                                <Trash2 size={12} />
+                                <span>{tr('wsDeleteBtn')}</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 5: GOOGLE SLIDES */}
+          {activeTab === 'slides' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              {/* Left Column: Browse Presentations & Create Deck */}
+              <div className="lg:col-span-5 space-y-4">
+                <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-4 space-y-3 shadow-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                      <Presentation size={16} className="text-emerald-dark dark:text-emerald-light" />
+                      <span>{tr('wsSlidesDriveListTitle')}</span>
+                      <span className="text-xs font-semibold text-slate-500 tabular-nums">
+                        · {drivePresentations.length}
+                      </span>
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => loadDrivePresentations()}
+                      disabled={slidesLoading}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition min-h-[36px]"
+                    >
+                      <RefreshCw size={13} className={slidesLoading ? 'animate-spin' : ''} />
+                      <span>{tr('wsRefreshBtn')}</span>
+                    </button>
+                  </div>
+
+                  {/* Direct Presentation ID Lookup */}
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      loadPresentationDetail(presentationIdInput);
+                    }}
+                    className="flex gap-2"
+                  >
+                    <input
+                      type="text"
+                      value={presentationIdInput}
+                      onChange={(e) => setPresentationIdInput(e.target.value)}
+                      placeholder={tr('wsPresentationIdPlaceholder')}
+                      className="flex-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm text-slate-900 dark:text-white"
+                    />
+                    <button
+                      type="submit"
+                      className="px-3.5 py-2 rounded-xl bg-slate-800 dark:bg-slate-700 text-white text-xs font-bold min-h-[40px]"
+                    >
+                      {tr('wsLoadPresentationBtn')}
+                    </button>
+                  </form>
+
+                  {drivePresentations.length === 0 ? (
+                    <p className="text-xs text-slate-500 dark:text-slate-400 py-2">
+                      {tr('wsNoPresentationsFound')}
+                    </p>
+                  ) : (
+                    <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                      {drivePresentations.map((file) => {
+                        const isSelected = selectedPresentation?.presentationId === file.id;
+                        return (
+                          <button
+                            key={file.id}
+                            type="button"
+                            onClick={() => loadPresentationDetail(file.id)}
+                            className={`w-full text-left p-3 rounded-xl border transition ${
+                              isSelected
+                                ? 'border-emerald-dark bg-emerald-50/70 dark:bg-emerald-900/20 dark:border-emerald-light'
+                                : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600'
+                            }`}
+                          >
+                            <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                              {file.name}
+                            </p>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                              {formatDate(file.modifiedTime)}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Create New Google Slides Presentation */}
+                <form
+                  onSubmit={requestCreatePresentation}
+                  className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-4 space-y-3 shadow-sm"
+                >
+                  <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                    <Plus size={16} className="text-emerald-dark dark:text-emerald-light" />
+                    <span>{tr('wsCreatePresentationTitle')}</span>
+                  </h3>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                      {tr('wsPresentationTitleLabel')}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={newPresentationTitle}
+                      onChange={(e) => setNewPresentationTitle(e.target.value)}
+                      placeholder={tr('wsPresentationTitlePlaceholder')}
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-sm font-bold transition min-h-[44px]"
+                  >
+                    <Plus size={16} />
+                    <span>{tr('wsCreatePresentationBtn')}</span>
+                  </button>
+                </form>
+              </div>
+
+              {/* Right Column: Slides Preview & Add Teaching Slide */}
+              <div className="lg:col-span-7 space-y-4">
+                {!selectedPresentation ? (
+                  <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-8 text-center text-sm text-slate-500 dark:text-slate-400">
+                    {tr('wsSlidesHeading')}
+                  </div>
+                ) : (
+                  <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-5 space-y-4 shadow-sm">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">
+                          {selectedPresentation.title || selectedPresentation.presentationId}
+                        </h3>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 font-mono mt-0.5">
+                          {selectedPresentation.presentationId}
+                        </p>
+                      </div>
+                      <a
+                        href={`https://docs.google.com/presentation/d/${encodeURIComponent(
+                          selectedPresentation.presentationId
+                        )}/edit`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-dark text-white text-xs sm:text-sm font-bold hover:bg-opacity-90 transition min-h-[40px]"
+                      >
+                        <ExternalLink size={14} />
+                        <span>{tr('wsOpenSlidesBtn')}</span>
+                      </a>
+                    </div>
+
+                    {/* Add Slide Form */}
+                    <form
+                      onSubmit={requestAddSlide}
+                      className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3"
+                    >
+                      <h4 className="text-xs font-extrabold uppercase tracking-wide text-slate-700 dark:text-slate-200">
+                        {tr('wsAddSlideTitle')}
+                      </h4>
+                      <input
+                        type="text"
+                        required
+                        value={newSlideHeading}
+                        onChange={(e) => setNewSlideHeading(e.target.value)}
+                        placeholder={tr('wsSlideHeadingPlaceholder')}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-dark-blue-card text-sm text-slate-900 dark:text-white"
+                      />
+                      <textarea
+                        rows={3}
+                        value={newSlideBody}
+                        onChange={(e) => setNewSlideBody(e.target.value)}
+                        placeholder={tr('wsSlideBodyPlaceholder')}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-dark-blue-card text-sm text-slate-900 dark:text-white"
+                      />
+                      <button
+                        type="submit"
+                        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-xs sm:text-sm font-bold transition min-h-[42px]"
+                      >
+                        <Plus size={15} />
+                        <span>{tr('wsAddSlideBtn')}</span>
+                      </button>
+                    </form>
+
+                    {/* Slides List */}
+                    <div className="space-y-2.5">
+                      <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                        {tr('wsSlidesListHeading')} · {selectedPresentation.slides?.length || 0}
+                      </h4>
+                      {presentationDetailLoading ? (
+                        <p className="text-xs text-slate-500">{tr('wsRefreshBtn')}...</p>
+                      ) : !selectedPresentation.slides || selectedPresentation.slides.length === 0 ? (
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          {tr('wsNoSlides')}
+                        </p>
+                      ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {selectedPresentation.slides.map((slide, idx) => {
+                            const extractedText = (slide.pageElements || [])
+                              .flatMap((el) => el.shape?.text?.textElements || [])
+                              .map((te) => te.textRun?.content || '')
+                              .join('')
+                              .trim();
+                            return (
+                              <div
+                                key={slide.objectId || idx}
+                                className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 space-y-1.5"
+                              >
+                                <p className="text-xs font-extrabold text-emerald-dark dark:text-emerald-light tabular-nums">
+                                  Slide {idx + 1}
+                                </p>
+                                <p className="text-xs text-slate-700 dark:text-slate-200 whitespace-pre-wrap line-clamp-4 leading-relaxed">
+                                  {extractedText || '—'}
+                                </p>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* Mandatory User Confirmation Dialog for Mutations/Deletions */}
+      {pendingConfirm && (
+        <div
+          className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="ws-confirm-dialog-title"
+          onClick={() => !isConfirmExecuting && setPendingConfirm(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-white dark:bg-dark-blue-card rounded-3xl border border-slate-200 dark:border-slate-700 shadow-2xl p-6 space-y-4"
+          >
+            <div className="flex items-start gap-3">
+              <div
+                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                  pendingConfirm.isDestructive
+                    ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300'
+                    : 'bg-emerald-dark/10 text-emerald-dark dark:bg-emerald-light/15 dark:text-emerald-light'
+                }`}
+              >
+                <ShieldAlert size={20} />
+              </div>
+              <div className="min-w-0">
+                <h3
+                  id="ws-confirm-dialog-title"
+                  className="text-base font-extrabold text-slate-900 dark:text-white"
+                >
+                  {pendingConfirm.title}
+                </h3>
+                <p className="text-sm text-slate-600 dark:text-slate-300 mt-1.5 leading-relaxed">
+                  {pendingConfirm.description}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                disabled={isConfirmExecuting}
+                onClick={() => setPendingConfirm(null)}
+                className="px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 text-sm font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition min-h-[44px]"
+              >
+                {tr('wsCancelBtn')}
+              </button>
+              <button
+                type="button"
+                disabled={isConfirmExecuting}
+                onClick={executeConfirmedAction}
+                className={`px-5 py-2.5 rounded-xl text-white text-sm font-bold transition min-h-[44px] ${
+                  pendingConfirm.isDestructive
+                    ? 'bg-red-600 hover:bg-red-700'
+                    : 'bg-emerald-dark hover:bg-opacity-90'
+                }`}
+              >
+                {isConfirmExecuting ? '...' : pendingConfirm.confirmLabel}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

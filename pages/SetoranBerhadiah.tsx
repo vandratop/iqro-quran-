@@ -60,6 +60,11 @@ import {
 } from '../utils/offlineRecordingStore';
 import SystemStatusStrip from '../components/ui/SystemStatusStrip';
 import RecordingTipsButton from '../components/ui/RecordingTipsButton';
+import {
+    resolveAccentLocale,
+    startAutoSpeak,
+    stopWebSpeech,
+} from '../utils/webSpeech';
 
 interface AyahForQuiz {
     number: number;
@@ -125,6 +130,12 @@ const SetoranBerhadiah: React.FC = () => {
     const [pendingRecitationResult, setPendingRecitationResult] =
         useState<PendingRecitationResult | null>(null);
     const [showScoreConfirmModal, setShowScoreConfirmModal] = useState(false);
+    const [ayahLoadError, setAyahLoadError] = useState(false);
+    const [ayahLoadAttempt, setAyahLoadAttempt] = useState(0);
+    const [showSurahCompleteModal, setShowSurahCompleteModal] = useState(false);
+    const [completedSurahPopupName, setCompletedSurahPopupName] = useState('');
+    const surahCompleteSpeakStopRef = useRef<(() => void) | null>(null);
+    const micCardRef = useRef<HTMLDivElement | null>(null);
 
     const activeLanguageName = useMemo(() => {
         const matched = languages.find((l) => l.code === currentLanguage);
@@ -182,13 +193,15 @@ const SetoranBerhadiah: React.FC = () => {
     useEffect(() => {
         const loadSurahs = async () => {
             try {
+                setAyahLoadError(false);
                 const allSurahs = await fetchAllSurahs();
                 setSurahs(allSurahs);
                 if (allSurahs.length > 0) {
-                    setSelectedSurahNumber(allSurahs[0].number);
+                    setSelectedSurahNumber((prev) => prev ?? allSurahs[0].number);
                 }
             } catch (err) {
                 console.error('Failed to load surah list:', err);
+                setAyahLoadError(true);
                 setFeedback(t('failedToLoadSurahList' as TranslationKeys));
             }
         };
@@ -220,6 +233,8 @@ const SetoranBerhadiah: React.FC = () => {
                 qoriAudioRef.current.pause();
                 qoriAudioRef.current = null;
             }
+            surahCompleteSpeakStopRef.current?.();
+            stopWebSpeech();
         };
     }, [t]);
 
@@ -229,6 +244,7 @@ const SetoranBerhadiah: React.FC = () => {
             if (selectedSurahNumber) {
                 setAyahsForQuiz([]);
                 setCertBlockedNotice(null);
+                setAyahLoadError(false);
                 setFeedback(t('loadingAyahs' as TranslationKeys));
                 try {
                     const edition = getQuranEditionForLanguage(currentLanguage);
@@ -252,10 +268,12 @@ const SetoranBerhadiah: React.FC = () => {
                     setAyahsForQuiz(formattedAyahs);
                     setSelectedAyahIndex(0);
                     setFeedback('');
+                    setAyahLoadError(false);
                     resetRecordingState();
                 } catch (err) {
                     console.error('Failed to load ayahs for quiz:', err);
                     if (!cancelled) {
+                        setAyahLoadError(true);
                         setFeedback(t('failedToLoadAyahsForQuiz' as TranslationKeys));
                     }
                 }
@@ -265,7 +283,7 @@ const SetoranBerhadiah: React.FC = () => {
         return () => {
             cancelled = true;
         };
-    }, [selectedSurahNumber, currentLanguage, t, resetRecordingState]);
+    }, [selectedSurahNumber, currentLanguage, t, resetRecordingState, ayahLoadAttempt]);
 
     useEffect(() => {
         stopQoriReferenceAudio();
@@ -475,6 +493,12 @@ const SetoranBerhadiah: React.FC = () => {
             setBadge(computedBadge);
         }
         if (ayahObj) {
+            const wasCompletedBefore = computeSurahScoringSummary(
+                ayahObj.surahNumber,
+                ayahsForQuiz.length,
+                surahScoresMap
+            ).allAyahsCompleted;
+
             const updatedSurahScores = recordSetoranAyahScore({
                 surahNumber: ayahObj.surahNumber,
                 ayahNumber: ayahObj.numberInSurah,
@@ -496,18 +520,37 @@ const SetoranBerhadiah: React.FC = () => {
                 mode: analysis.isFallback ? 'local' : 'ai',
                 feedbackPreview: localizedText.slice(0, 140),
             });
+
+            const nextSummary = computeSurahScoringSummary(
+                ayahObj.surahNumber,
+                ayahsForQuiz.length,
+                updatedSurahScores
+            );
+            const isFinalVerseInList =
+                ayahsForQuiz.length > 0 && ayahObj.numberInSurah === ayahsForQuiz.length;
+            if (
+                ayahsForQuiz.length > 0 &&
+                nextSummary.allAyahsCompleted &&
+                (!wasCompletedBefore || isFinalVerseInList)
+            ) {
+                setCompletedSurahPopupName(ayahObj.surahName);
+                setShowSurahCompleteModal(true);
+            }
         }
 
         setPendingRecitationResult(null);
         setShowScoreConfirmModal(false);
         startHapticFeedback([50, 50, 50]);
-    }, [pendingRecitationResult, t]);
+    }, [pendingRecitationResult, ayahsForQuiz.length, surahScoresMap, t]);
 
     const handleReRecordPendingScore = useCallback(() => {
         setPendingRecitationResult(null);
         setShowScoreConfirmModal(false);
         resetRecordingState();
         startHapticFeedback([40]);
+        window.requestAnimationFrame(() => {
+            micCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        });
     }, [resetRecordingState]);
 
     const stopRecording = () => {
@@ -581,6 +624,59 @@ const SetoranBerhadiah: React.FC = () => {
             null,
         [scoredAyahEntries, selectedScoredAyahNum]
     );
+
+    // Auto-speak Surah Completion congratulations popup in the user's selected language
+    useEffect(() => {
+        if (!showSurahCompleteModal) {
+            surahCompleteSpeakStopRef.current?.();
+            surahCompleteSpeakStopRef.current = null;
+            return;
+        }
+
+        let cancelled = false;
+        const surahLabel = completedSurahPopupName || activeSurahName;
+        const titleText = t('setoranSurahCompleteTitle' as TranslationKeys);
+        const bodyText = t('setoranSurahCompleteMessage' as TranslationKeys, {
+            surah: surahLabel,
+        });
+        const fullSpeechText = `${titleText}. ${bodyText}`;
+
+        void (async () => {
+            const locale = await resolveAccentLocale({
+                selectedLangCode: currentLanguage,
+                hasExplicitTarget: true,
+            });
+            if (cancelled) return;
+            surahCompleteSpeakStopRef.current?.();
+            surahCompleteSpeakStopRef.current = startAutoSpeak({
+                text: fullSpeechText,
+                isArabic:
+                    currentLanguage === 'ar' && /[\u0600-\u06FF]/.test(fullSpeechText),
+                lang: locale,
+                rate: 0.94,
+                forceEvenIfDisabled: true,
+            });
+        })();
+
+        return () => {
+            cancelled = true;
+            surahCompleteSpeakStopRef.current?.();
+            surahCompleteSpeakStopRef.current = null;
+        };
+    }, [
+        showSurahCompleteModal,
+        completedSurahPopupName,
+        activeSurahName,
+        currentLanguage,
+        t,
+    ]);
+
+    const handleCloseSurahCompleteModal = useCallback(() => {
+        surahCompleteSpeakStopRef.current?.();
+        surahCompleteSpeakStopRef.current = null;
+        stopWebSpeech();
+        setShowSurahCompleteModal(false);
+    }, []);
 
     const getQualityBadgeLabel = useCallback(
         (val: number) => {
@@ -702,9 +798,38 @@ const SetoranBerhadiah: React.FC = () => {
                 </div>
 
                 {ayahsForQuiz.length === 0 ? (
-                    <div className="text-center py-8 text-gray-500">
-                        <Loader2 className="animate-spin mx-auto mb-4" size={32} />
-                        <p>{feedback}</p>
+                    <div className="text-center py-8 text-gray-500 space-y-3">
+                        {ayahLoadError ? (
+                            <>
+                                <AlertCircle className="mx-auto text-rose-500" size={32} />
+                                <p className="text-rose-600 dark:text-rose-400 font-medium">{feedback}</p>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        if (!selectedSurahNumber) {
+                                            void fetchAllSurahs()
+                                                .then((all) => {
+                                                    setSurahs(all);
+                                                    if (all.length > 0) setSelectedSurahNumber(all[0].number);
+                                                    setAyahLoadError(false);
+                                                })
+                                                .catch(() => setAyahLoadError(true));
+                                        } else {
+                                            setAyahLoadAttempt((n) => n + 1);
+                                        }
+                                    }}
+                                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-dark text-white text-sm font-semibold hover:bg-emerald-800 transition min-h-[44px]"
+                                >
+                                    <RotateCcw size={16} />
+                                    {t('retry' as TranslationKeys)}
+                                </button>
+                            </>
+                        ) : (
+                            <>
+                                <Loader2 className="animate-spin mx-auto mb-4" size={32} />
+                                <p>{feedback}</p>
+                            </>
+                        )}
                     </div>
                 ) : (
                     <div className="space-y-4">
@@ -789,13 +914,13 @@ const SetoranBerhadiah: React.FC = () => {
                         </div>
 
                         {/* Qori Reference Audio Player directly below Previous / Next buttons */}
-                        <div className="bg-slate-50 dark:bg-dark-blue border border-slate-200 dark:border-slate-700 rounded-2xl p-3.5 sm:p-4 space-y-2.5">
-                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                                <div className="flex items-center gap-3 min-w-0">
+                        <div className="bg-slate-50 dark:bg-dark-blue border border-slate-200 dark:border-slate-700 rounded-2xl p-3.5 sm:p-4 space-y-2.5 overflow-hidden">
+                            <div className="flex flex-wrap items-center justify-between gap-2.5">
+                                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 min-w-0 flex-1">
                                     <button
                                         type="button"
                                         onClick={toggleQoriReferenceAudio}
-                                        className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-black transition min-h-[44px] shrink-0 shadow-sm ${
+                                        className={`inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-black transition min-h-[42px] shrink-0 whitespace-nowrap shadow-sm ${
                                             isPlayingQoriRef
                                                 ? 'bg-emerald-700 text-white'
                                                 : 'bg-emerald-600 hover:bg-emerald-700 text-white'
@@ -817,10 +942,10 @@ const SetoranBerhadiah: React.FC = () => {
                                                 : t('setoranPlayQoriRefBtn' as TranslationKeys)}
                                         </span>
                                     </button>
-                                    <div className="min-w-0">
-                                        <p className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-                                            <Volume2 size={14} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
-                                            <span className="break-words">
+                                    <div className="min-w-0 flex-1">
+                                        <p className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-start sm:items-center gap-1.5 leading-snug">
+                                            <Volume2 size={14} className="text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5 sm:mt-0" />
+                                            <span className="break-words min-w-0">
                                                 {t('setoranQoriRefHint' as TranslationKeys)}
                                             </span>
                                         </p>
@@ -853,7 +978,10 @@ const SetoranBerhadiah: React.FC = () => {
             <SystemStatusStrip compact />
 
             {/* 2. Microphone Recorder Card + "tips recording" directly below the microphone image */}
-            <div className="bg-white dark:bg-dark-blue-card p-6 sm:p-8 rounded-3xl shadow-xl border border-slate-100 dark:border-slate-700 text-center space-y-4">
+            <div
+                ref={micCardRef}
+                className="bg-white dark:bg-dark-blue-card p-6 sm:p-8 rounded-3xl shadow-xl border border-slate-100 dark:border-slate-700 text-center space-y-4"
+            >
                 <div className="flex flex-col items-center gap-3">
                     <div
                         className={`w-28 h-28 sm:w-32 sm:h-32 rounded-full flex items-center justify-center transition-colors shadow-sm ${
@@ -1217,6 +1345,25 @@ const SetoranBerhadiah: React.FC = () => {
                 </div>
             )}
 
+            {/* AI Recitation Analysis Disclaimer Notice (Below Rekap Scoring Surah, Above Certificate) */}
+            {ayahsForQuiz.length > 0 && (
+                <div className="bg-amber-50 dark:bg-amber-950/40 border-2 border-amber-300 dark:border-amber-700/80 rounded-3xl p-5 sm:p-6 shadow-sm">
+                    <div className="flex items-start gap-3">
+                        <div className="p-2.5 rounded-2xl bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300 shrink-0 mt-0.5">
+                            <AlertTriangle size={22} />
+                        </div>
+                        <div className="space-y-1.5 min-w-0">
+                            <p className="text-xs sm:text-sm font-black uppercase tracking-wide text-amber-900 dark:text-amber-200">
+                                {t('setoranAiDisclaimerTitle' as TranslationKeys)}
+                            </p>
+                            <p className="text-xs sm:text-sm text-amber-950 dark:text-amber-100 leading-relaxed font-medium break-words">
+                                {t('setoranAiDisclaimerText' as TranslationKeys)}
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            )}
+
             {/* 5. IQRO QURAN Certificate Section (Strictly Gated Until ALL Verses of Selected Surah Are Completed) */}
             {ayahsForQuiz.length > 0 && (
                 <div className="bg-white dark:bg-dark-blue-card p-6 rounded-3xl shadow-md border border-slate-200 dark:border-slate-700 space-y-4">
@@ -1311,7 +1458,7 @@ const SetoranBerhadiah: React.FC = () => {
                     aria-modal="true"
                     aria-labelledby="setoran-confirm-score-title"
                 >
-                    <div className="w-full max-w-md bg-white dark:bg-dark-blue-card rounded-3xl shadow-2xl border border-emerald-200 dark:border-emerald-800/70 p-6 sm:p-7 space-y-5 animate-fade-in">
+                    <div className="w-full max-w-md bg-white dark:bg-dark-blue-card rounded-3xl shadow-2xl border border-emerald-200 dark:border-emerald-800/70 p-6 sm:p-7 space-y-5">
                         <div className="flex items-center gap-3">
                             <div className="w-11 h-11 rounded-2xl bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
                                 <Mic size={22} />
@@ -1324,27 +1471,127 @@ const SetoranBerhadiah: React.FC = () => {
                             </h3>
                         </div>
 
-                        <p className="text-sm sm:text-base text-slate-700 dark:text-slate-200 leading-relaxed font-medium">
+                        <p className="text-sm sm:text-base text-slate-700 dark:text-slate-200 leading-relaxed font-medium text-center sm:text-left">
                             {t('setoranConfirmScoreQuestion' as TranslationKeys)}
                         </p>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                            <button
-                                type="button"
-                                onClick={handleReRecordPendingScore}
-                                className="w-full min-h-[46px] px-4 py-3 rounded-2xl font-bold text-sm bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 flex items-center justify-center gap-2 transition"
-                            >
-                                <RotateCcw size={17} />
-                                <span>{t('setoranReRecordBtn' as TranslationKeys)}</span>
-                            </button>
+                        <div className="grid grid-cols-2 gap-3 pt-1">
                             <button
                                 type="button"
                                 onClick={handleConfirmPendingScore}
                                 className="w-full min-h-[46px] px-4 py-3 rounded-2xl font-black text-sm bg-emerald-600 hover:bg-emerald-700 text-white shadow-md shadow-emerald-600/20 flex items-center justify-center gap-2 transition"
                             >
-                                <Check size={18} />
-                                <span>{t('setoranConfirmOkBtn' as TranslationKeys)}</span>
+                                <Check size={18} className="shrink-0" />
+                                <span className="truncate">{t('setoranConfirmOkBtn' as TranslationKeys)}</span>
                             </button>
+                            <button
+                                type="button"
+                                onClick={handleReRecordPendingScore}
+                                className="w-full min-h-[46px] px-4 py-3 rounded-2xl font-bold text-sm bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 flex items-center justify-center gap-2 transition"
+                            >
+                                <RotateCcw size={17} className="shrink-0" />
+                                <span className="truncate">{t('setoranReRecordBtn' as TranslationKeys)}</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Surah Completion Congratulations Pop-up + Auto Web Speech TTS */}
+            {showSurahCompleteModal && (
+                <div
+                    className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="setoran-surah-complete-title"
+                    onClick={handleCloseSurahCompleteModal}
+                >
+                    <div
+                        className="w-full max-w-lg bg-white dark:bg-dark-blue-card rounded-3xl shadow-2xl border-2 border-emerald-300 dark:border-emerald-700 p-6 sm:p-7 space-y-5"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div className="flex items-start justify-between gap-3">
+                            <div className="flex items-center gap-3 min-w-0">
+                                <div className="w-12 h-12 rounded-2xl bg-amber-100 dark:bg-amber-900/50 text-amber-600 dark:text-amber-300 flex items-center justify-center shrink-0">
+                                    <Trophy size={26} />
+                                </div>
+                                <div className="min-w-0">
+                                    <h3
+                                        id="setoran-surah-complete-title"
+                                        className="text-lg sm:text-xl font-black text-emerald-dark dark:text-white leading-snug"
+                                    >
+                                        {t('setoranSurahCompleteTitle' as TranslationKeys)}
+                                    </h3>
+                                    <span className="inline-flex items-center gap-1.5 mt-1 px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-200 text-xs font-extrabold tabular-nums">
+                                        <Award size={13} />
+                                        <span>
+                                            {t('scoringTotalLabel' as TranslationKeys)}: {surahSummary.totalScoring}%
+                                        </span>
+                                    </span>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={handleCloseSurahCompleteModal}
+                                className="p-2 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 min-h-[40px] min-w-[40px] flex items-center justify-center shrink-0"
+                                aria-label={t('close' as TranslationKeys)}
+                            >
+                                <X size={18} />
+                            </button>
+                        </div>
+
+                        <div className="p-4 rounded-2xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70">
+                            <p className="text-sm sm:text-base text-slate-800 dark:text-slate-100 leading-relaxed font-semibold">
+                                {t('setoranSurahCompleteMessage' as TranslationKeys, {
+                                    surah: completedSurahPopupName || activeSurahName,
+                                })}
+                            </p>
+                        </div>
+
+                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 pt-1">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    handleCloseSurahCompleteModal();
+                                    window.requestAnimationFrame(() => {
+                                        const inputEl = document.getElementById(
+                                            'user-name-input-cert'
+                                        ) as HTMLInputElement | null;
+                                        inputEl?.scrollIntoView({
+                                            behavior: 'smooth',
+                                            block: 'center',
+                                        });
+                                        inputEl?.focus();
+                                    });
+                                }}
+                                className="flex-1 min-h-[46px] px-4 py-3 rounded-2xl font-black text-xs sm:text-sm bg-emerald-600 hover:bg-emerald-700 text-white shadow-md flex items-center justify-center gap-2 transition"
+                            >
+                                <Award size={17} className="shrink-0" />
+                                <span>{t('setoranSurahCompleteCertBtn' as TranslationKeys)}</span>
+                            </button>
+
+                            {selectedSurahNumber && selectedSurahNumber < 114 ? (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        handleCloseSurahCompleteModal();
+                                        setSelectedSurahNumber(selectedSurahNumber + 1);
+                                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                                    }}
+                                    className="flex-1 min-h-[46px] px-4 py-3 rounded-2xl font-bold text-xs sm:text-sm bg-amber-500 hover:bg-amber-600 text-white shadow-sm flex items-center justify-center gap-2 transition"
+                                >
+                                    <BookOpen size={17} className="shrink-0" />
+                                    <span>{t('setoranSurahCompleteNextBtn' as TranslationKeys)}</span>
+                                </button>
+                            ) : (
+                                <button
+                                    type="button"
+                                    onClick={handleCloseSurahCompleteModal}
+                                    className="min-h-[46px] px-5 py-3 rounded-2xl font-bold text-xs sm:text-sm bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 flex items-center justify-center transition"
+                                >
+                                    <span>{t('setoranConfirmOkBtn' as TranslationKeys)}</span>
+                                </button>
+                            )}
                         </div>
                     </div>
                 </div>
