@@ -61,12 +61,27 @@ import {
 
 interface PracticeViewProps {
     levelData: IqroLevelData;
+    requestedPage?: { pageIndex: number; nonce: number } | null;
     onGoToStudyPage?: (pageIndex: number) => void;
     onGoToExamPage?: (pageIndex: number) => void;
 }
 
+const PRACTICED_ITEMS_STORAGE_KEY = 'iqro_practiced_items_v1';
+
+function readPracticedItemsMap(): Record<string, boolean> {
+    try {
+        const raw = localStorage.getItem(PRACTICED_ITEMS_STORAGE_KEY);
+        if (!raw) return {};
+        const parsed = JSON.parse(raw);
+        return parsed && typeof parsed === 'object' ? (parsed as Record<string, boolean>) : {};
+    } catch {
+        return {};
+    }
+}
+
 const PracticeView: React.FC<PracticeViewProps> = ({
     levelData,
+    requestedPage,
     onGoToStudyPage,
     onGoToExamPage,
 }) => {
@@ -80,7 +95,9 @@ const PracticeView: React.FC<PracticeViewProps> = ({
         return Math.min(Math.max(0, last), Math.max(0, totalPages - 1));
     });
     const [itemIdx, setItemIdx] = useState(0);
-    const [practicedMap, setPracticedMap] = useState<Record<string, boolean>>({});
+    const [practicedMap, setPracticedMap] = useState<Record<string, boolean>>(() =>
+        readPracticedItemsMap()
+    );
     const [playingAudio, setPlayingAudio] = useState<string | null>(null);
 
     // Pop-up modal when user attempts "Next Lesson" on an unfinished Study page
@@ -135,6 +152,34 @@ const PracticeView: React.FC<PracticeViewProps> = ({
         setRecordingStatusError(null);
         setShowIncompleteModal(false);
     }, [levelData.level, levelData.sections.length, getLastPageForLevel]);
+
+    useEffect(() => {
+        if (!requestedPage) return;
+        const clamped = Math.min(
+            Math.max(0, requestedPage.pageIndex),
+            Math.max(0, levelData.sections.length - 1)
+        );
+        setSelectedPageIdx(clamped);
+        setItemIdx(0);
+        setLastAnalysis(null);
+        setRecordedAudioURL(null);
+        setRecordedBlob(null);
+        setSavedFeedbackMsg(null);
+        setRecordingStatusError(null);
+        setShowIncompleteModal(false);
+    }, [requestedPage, levelData.sections.length]);
+
+    useEffect(() => {
+        const handleSync = () => {
+            setPracticedMap(readPracticedItemsMap());
+        };
+        window.addEventListener('iqro-sync-updated', handleSync);
+        window.addEventListener('iqro-scores-updated', handleSync);
+        return () => {
+            window.removeEventListener('iqro-sync-updated', handleSync);
+            window.removeEventListener('iqro-scores-updated', handleSync);
+        };
+    }, []);
 
     useEffect(() => {
         audioPlayerRef.current = new Audio();
@@ -256,19 +301,25 @@ const PracticeView: React.FC<PracticeViewProps> = ({
         (idxToMark: number, optionalAiScore?: number) => {
             if (!isPageUnlocked) return;
             const key = `${levelData.level}-${selectedPageIdx}-${idxToMark}`;
-            setPracticedMap((prev) => {
-                const updated = prev[key] ? prev : { ...prev, [key]: true };
-                const count = sectionItems.filter((_, i) =>
-                    Boolean(updated[`${levelData.level}-${selectedPageIdx}-${i}`])
-                ).length;
-                savePracticeScore({
-                    level: levelData.level,
-                    pageIndex: selectedPageIdx,
-                    practicedCount: count,
-                    totalCount: sectionItems.length,
-                    aiScore: optionalAiScore,
-                });
-                return updated;
+            const current = readPracticedItemsMap();
+            const updated = current[key] ? current : { ...current, [key]: true };
+            if (!current[key]) {
+                try {
+                    localStorage.setItem(PRACTICED_ITEMS_STORAGE_KEY, JSON.stringify(updated));
+                } catch {
+                    // Ignore storage errors
+                }
+                setPracticedMap(updated);
+            }
+            const count = sectionItems.filter((_, i) =>
+                Boolean(updated[`${levelData.level}-${selectedPageIdx}-${i}`])
+            ).length;
+            savePracticeScore({
+                level: levelData.level,
+                pageIndex: selectedPageIdx,
+                practicedCount: count,
+                totalCount: sectionItems.length,
+                aiScore: optionalAiScore,
             });
         },
         [isPageUnlocked, levelData.level, selectedPageIdx, sectionItems, savePracticeScore]

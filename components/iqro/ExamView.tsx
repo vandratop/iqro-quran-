@@ -11,6 +11,7 @@ import {
     Clock,
     Lock,
     AlertTriangle,
+    Play,
 } from 'lucide-react';
 import { IqroLevelData } from '../../types';
 import {
@@ -28,6 +29,7 @@ import {
 } from '../../data/iqroExamBank';
 import { EXAM_DURATION_SECONDS } from '../../utils/iqroScores';
 import { useIqroScores } from '../../hooks/useIqroScores';
+import { useIqroProgress } from '../../hooks/useIqroProgress';
 import { translateTexts } from '../../services/geminiService';
 import { speakWithWebSpeech, stopWebSpeech } from '../../utils/webSpeech';
 
@@ -35,6 +37,8 @@ interface ExamViewProps {
     levelData: IqroLevelData;
     initialPageIndex?: number;
     onGoToScoring?: () => void;
+    onGoToStudyPage?: (pageIndex: number) => void;
+    onGoToPracticePage?: (pageIndex: number) => void;
 }
 
 const EXAM_TRANSLATION_CACHE_PREFIX = 'iqro_exam_tr_v2_';
@@ -50,9 +54,12 @@ const ExamView: React.FC<ExamViewProps> = ({
     levelData,
     initialPageIndex = 0,
     onGoToScoring,
+    onGoToStudyPage,
+    onGoToPracticePage,
 }) => {
-    const { t, currentLanguage } = useTranslation();
+    const { t, currentLanguage, isRTL } = useTranslation();
     const { startExamTimer, saveExamScore, getPageScore } = useIqroScores();
+    const { progress } = useIqroProgress();
 
     const totalPages = levelData.sections.length;
     const [selectedPageIdx, setSelectedPageIdx] = useState<number>(() =>
@@ -84,10 +91,29 @@ const ExamView: React.FC<ExamViewProps> = ({
         };
     }, []);
 
+    const activeSection = levelData.sections[selectedPageIdx];
+    const activeItems = activeSection?.items || [];
+    const studyTotalCount = activeItems.length;
+    const studyReadCount = useMemo(
+        () =>
+            activeItems.filter((_, idx) =>
+                Boolean(progress[`${levelData.level}-${selectedPageIdx}-${idx}`])
+            ).length,
+        [activeItems, progress, levelData.level, selectedPageIdx]
+    );
+    const isStudyDone = studyTotalCount > 0 && studyReadCount >= studyTotalCount;
+
     const savedPageScore = getPageScore(levelData.level, selectedPageIdx);
+    const practiceDoneCount = Math.min(
+        studyTotalCount,
+        savedPageScore?.practicePracticedCount ?? 0
+    );
+    const isPracticeDone = studyTotalCount > 0 && practiceDoneCount >= studyTotalCount;
+
     const isLocked = Boolean(
         savedPageScore?.examLocked || typeof savedPageScore?.examScore === 'number'
     );
+    const isExamUnlocked = isLocked || (isStudyDone && isPracticeDone);
 
     // Deterministic 1x attempt selection per IP & page
     const { questions } = useMemo(
@@ -104,9 +130,14 @@ const ExamView: React.FC<ExamViewProps> = ({
         [levelData.level, levelData.sections, selectedPageIdx, ipSeed, currentLanguage, t]
     );
 
-    // Start 5-minute countdown once when viewing an unsubmitted page exam
+    // Start 5-minute countdown ONLY when page prerequisites (Study + Practice) are completed and exam is unsubmitted
     useEffect(() => {
         autoSubmittingRef.current = false;
+        if (!isExamUnlocked) {
+            setSelectedAnswers({});
+            setSecondsLeft(EXAM_DURATION_SECONDS);
+            return;
+        }
         if (isLocked) {
             setSelectedAnswers(savedPageScore?.examAnswers || {});
             setSecondsLeft(0);
@@ -117,6 +148,7 @@ const ExamView: React.FC<ExamViewProps> = ({
     }, [
         levelData.level,
         selectedPageIdx,
+        isExamUnlocked,
         isLocked,
         savedPageScore?.examAnswers,
         startExamTimer,
@@ -241,9 +273,9 @@ const ExamView: React.FC<ExamViewProps> = ({
         [isLocked, localizedQuestions, selectedAnswers, saveExamScore, levelData.level, selectedPageIdx]
     );
 
-    // 5-minute ticking countdown & auto-submit on expiry
+    // 5-minute ticking countdown & auto-submit on expiry (only when unlocked & active)
     useEffect(() => {
-        if (isLocked) return;
+        if (!isExamUnlocked || isLocked) return;
 
         const startedAt = savedPageScore?.examStartedAt || Date.now();
         const computeRemaining = () => {
@@ -270,7 +302,7 @@ const ExamView: React.FC<ExamViewProps> = ({
         }, 1000);
 
         return () => window.clearInterval(timerId);
-    }, [isLocked, savedPageScore?.examStartedAt, submitLockedExam]);
+    }, [isExamUnlocked, isLocked, savedPageScore?.examStartedAt, submitLockedExam]);
 
     const handleSelectOption = (questionId: string, optionIdx: number) => {
         if (isLocked) return;
@@ -303,9 +335,8 @@ const ExamView: React.FC<ExamViewProps> = ({
         [playingStimulusId]
     );
 
-    const activeSection = levelData.sections[selectedPageIdx];
     const optionLetters = ['A', 'B', 'C', 'D'];
-    const isTimerLow = !isLocked && secondsLeft <= 60;
+    const isTimerLow = isExamUnlocked && !isLocked && secondsLeft <= 60;
 
     if (!activeSection) {
         return <div className="p-8 text-center">{t('materialNotFound')}</div>;
@@ -313,23 +344,25 @@ const ExamView: React.FC<ExamViewProps> = ({
 
     return (
         <div className="flex flex-col space-y-5 sm:space-y-6 w-full max-w-3xl mx-auto min-w-0 relative">
-            {/* Floating sticky 5-minute countdown timer that follows page scroll */}
-            {!isLocked && (
-                <div className="sticky top-[68px] sm:top-[76px] z-30 flex justify-end pointer-events-none">
+            {/* Floating viewport-fixed 5-minute countdown timer matching ScrollButtons behavior */}
+            {isExamUnlocked && !isLocked && (
+                <div
+                    className={`fixed top-20 sm:top-24 ${
+                        isRTL ? 'left-4' : 'right-4'
+                    } z-40 pointer-events-none transition-all duration-300`}
+                >
                     <div
                         role="timer"
                         aria-live="polite"
-                        className={`pointer-events-auto inline-flex flex-col items-center px-4 py-2 rounded-2xl border-2 shadow-xl backdrop-blur-md transition-colors ${
+                        className={`pointer-events-auto inline-flex flex-col items-center px-3.5 sm:px-4 py-2 rounded-2xl border-2 shadow-2xl backdrop-blur-md transition-all ${
                             isTimerLow
                                 ? 'bg-red-600/95 border-red-300 text-white animate-pulse'
-                                : 'bg-white/95 dark:bg-slate-900/95 border-emerald-500/70 dark:border-emerald-400/70 text-slate-900 dark:text-white'
+                                : 'bg-emerald-dark/95 dark:bg-slate-900/95 border-emerald-400/80 text-white'
                         }`}
                     >
                         <span
                             className={`text-[10px] sm:text-[11px] font-bold uppercase tracking-wider leading-tight ${
-                                isTimerLow
-                                    ? 'text-red-100'
-                                    : 'text-emerald-700 dark:text-emerald-300'
+                                isTimerLow ? 'text-red-100' : 'text-emerald-200'
                             }`}
                         >
                             {t('examTimerLabel' as TranslationKeys)}
@@ -364,13 +397,29 @@ const ExamView: React.FC<ExamViewProps> = ({
                             >
                                 {levelData.sections.map((sec, idx) => {
                                     const entry = getPageScore(levelData.level, idx);
+                                    const secTotal = sec.items.length;
+                                    const secRead = sec.items.filter((_, i) =>
+                                        Boolean(progress[`${levelData.level}-${idx}-${i}`])
+                                    ).length;
+                                    const secStudyDone = secTotal > 0 && secRead >= secTotal;
+                                    const secPracticeDone =
+                                        secTotal > 0 &&
+                                        (entry?.practicePracticedCount ?? 0) >= secTotal;
                                     const exScore = entry?.examScore;
-                                    const labelScore =
-                                        typeof exScore === 'number' ? ` · ✓ ${exScore}%` : '';
+                                    const secSubmitted = Boolean(
+                                        entry?.examLocked || typeof exScore === 'number'
+                                    );
+                                    const secUnlocked =
+                                        secSubmitted || (secStudyDone && secPracticeDone);
+                                    const statusText = secSubmitted
+                                        ? ` · ✓ ${exScore ?? 0}%`
+                                        : secUnlocked
+                                          ? ' · ✓'
+                                          : ' · 🔒';
                                     return (
                                         <option key={sec.title} value={idx}>
                                             {t('pageLabel')} {idx + 1} · {t(sec.title as TranslationKeys)}
-                                            {labelScore}
+                                            {statusText}
                                         </option>
                                     );
                                 })}
@@ -380,7 +429,7 @@ const ExamView: React.FC<ExamViewProps> = ({
 
                     <div className="flex flex-wrap items-center gap-2.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
                         <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
-                            {isLocked ? <Lock size={13} /> : <Trophy size={13} />}
+                            {isLocked || !isExamUnlocked ? <Lock size={13} /> : <Trophy size={13} />}
                             {t('examBestScoreLabel' as TranslationKeys)}:{' '}
                             {isLocked
                                 ? examPct
@@ -414,13 +463,181 @@ const ExamView: React.FC<ExamViewProps> = ({
                     </div>
                 </details>
 
-                {!isLocked && (
+                {isExamUnlocked && !isLocked && (
                     <div className="flex items-start gap-2 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs font-semibold text-amber-900 dark:text-amber-200">
                         <AlertTriangle size={15} className="shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
                         <span>{t('examOneAttemptWarning' as TranslationKeys)}</span>
                     </div>
                 )}
             </div>
+
+            {/* Gate Card when Study or Practice for selected page is NOT yet completed */}
+            {!isExamUnlocked ? (
+                <div className="rounded-2xl border-2 border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 p-5 sm:p-7 space-y-5 shadow-sm">
+                    <div className="text-center space-y-2.5 max-w-lg mx-auto">
+                        <div className="mx-auto w-14 h-14 rounded-2xl bg-amber-100 dark:bg-amber-900/70 text-amber-700 dark:text-amber-300 flex items-center justify-center">
+                            <Lock size={28} />
+                        </div>
+                        <h4 className="font-bold text-base sm:text-lg text-slate-900 dark:text-white">
+                            {t('examGateBlockedTitle' as TranslationKeys, {
+                                page: selectedPageIdx + 1,
+                            })}
+                        </h4>
+                        <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                            {t('examGateBlockedDesc' as TranslationKeys, {
+                                page: selectedPageIdx + 1,
+                            })}
+                        </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        {/* Study Prerequisite Status Card */}
+                        <div
+                            className={`rounded-2xl border p-4 space-y-3 bg-white dark:bg-slate-900/70 ${
+                                isStudyDone
+                                    ? 'border-emerald-300 dark:border-emerald-700'
+                                    : 'border-amber-300 dark:border-amber-700'
+                            }`}
+                        >
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                                    <BookText size={15} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                    <span>{t('examGateStudyStatus' as TranslationKeys)}</span>
+                                </span>
+                                <span
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                                        isStudyDone
+                                            ? 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300'
+                                            : 'bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-300'
+                                    }`}
+                                >
+                                    {isStudyDone ? <CheckCircle2 size={12} /> : <Lock size={12} />}
+                                    <span>
+                                        {isStudyDone
+                                            ? t('examGateDone' as TranslationKeys)
+                                            : t('examGateIncomplete' as TranslationKeys)}
+                                    </span>
+                                </span>
+                            </div>
+
+                            <div className="space-y-1">
+                                <div className="flex justify-between text-xs font-bold text-slate-600 dark:text-slate-300 tabular-nums">
+                                    <span>{t('iqroReadProgressLabel' as TranslationKeys)}</span>
+                                    <span>
+                                        {studyReadCount} / {studyTotalCount}
+                                    </span>
+                                </div>
+                                <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                                    <div
+                                        className={`h-full rounded-full transition-all duration-300 ${
+                                            isStudyDone ? 'bg-emerald-500' : 'bg-amber-500'
+                                        }`}
+                                        style={{
+                                            width: `${
+                                                studyTotalCount > 0
+                                                    ? Math.round((studyReadCount / studyTotalCount) * 100)
+                                                    : 0
+                                            }%`,
+                                        }}
+                                    />
+                                </div>
+                            </div>
+
+                            {onGoToStudyPage && (
+                                <button
+                                    type="button"
+                                    onClick={() => onGoToStudyPage(selectedPageIdx)}
+                                    className={`w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold transition min-h-[42px] ${
+                                        isStudyDone
+                                            ? 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200'
+                                            : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm'
+                                    }`}
+                                >
+                                    <BookText size={14} />
+                                    <span>
+                                        {t('examGateGoStudyBtn' as TranslationKeys, {
+                                            page: selectedPageIdx + 1,
+                                        })}
+                                    </span>
+                                </button>
+                            )}
+                        </div>
+
+                        {/* Practice Prerequisite Status Card */}
+                        <div
+                            className={`rounded-2xl border p-4 space-y-3 bg-white dark:bg-slate-900/70 ${
+                                isPracticeDone
+                                    ? 'border-emerald-300 dark:border-emerald-700'
+                                    : 'border-amber-300 dark:border-amber-700'
+                            }`}
+                        >
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                                    <Play size={15} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                    <span>{t('examGatePracticeStatus' as TranslationKeys)}</span>
+                                </span>
+                                <span
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                                        isPracticeDone
+                                            ? 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300'
+                                            : 'bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-300'
+                                    }`}
+                                >
+                                    {isPracticeDone ? <CheckCircle2 size={12} /> : <Lock size={12} />}
+                                    <span>
+                                        {isPracticeDone
+                                            ? t('examGateDone' as TranslationKeys)
+                                            : t('examGateIncomplete' as TranslationKeys)}
+                                    </span>
+                                </span>
+                            </div>
+
+                            <div className="space-y-1">
+                                <div className="flex justify-between text-xs font-bold text-slate-600 dark:text-slate-300 tabular-nums">
+                                    <span>{t('practicePracticedCountLabel' as TranslationKeys)}</span>
+                                    <span>
+                                        {practiceDoneCount} / {studyTotalCount}
+                                    </span>
+                                </div>
+                                <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                                    <div
+                                        className={`h-full rounded-full transition-all duration-300 ${
+                                            isPracticeDone ? 'bg-emerald-500' : 'bg-amber-500'
+                                        }`}
+                                        style={{
+                                            width: `${
+                                                studyTotalCount > 0
+                                                    ? Math.round((practiceDoneCount / studyTotalCount) * 100)
+                                                    : 0
+                                            }%`,
+                                        }}
+                                    />
+                                </div>
+                            </div>
+
+                            {onGoToPracticePage && (
+                                <button
+                                    type="button"
+                                    onClick={() => onGoToPracticePage(selectedPageIdx)}
+                                    className={`w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold transition min-h-[42px] ${
+                                        isPracticeDone
+                                            ? 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200'
+                                            : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm'
+                                    }`}
+                                >
+                                    <Play size={14} />
+                                    <span>
+                                        {t('examGateGoPracticeBtn' as TranslationKeys, {
+                                            page: selectedPageIdx + 1,
+                                        })}
+                                    </span>
+                                </button>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            ) : (
+                <>
 
             {/* 2. Locked Score Result Banner after 1x Submit or 5m Timer Expiry */}
             {isLocked && (
@@ -655,6 +872,8 @@ const ExamView: React.FC<ExamViewProps> = ({
                     )}
                 </div>
             </div>
+                </>
+            )}
         </div>
     );
 };
