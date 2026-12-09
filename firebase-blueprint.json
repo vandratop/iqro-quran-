@@ -1,0 +1,219 @@
+{
+  "entities": {
+    "UserPrivateProfile": {
+      "title": "User Private Profile",
+      "description": "Isolated private profile and PII for an authenticated IQRO QURAN user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth user ID matching the document owner path.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name.",
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified user email address.",
+          "maxLength": 160
+        },
+        "photoURL": {
+          "type": "string",
+          "format": "uri",
+          "description": "Optional profile avatar URL.",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile record was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile record was last updated."
+        }
+      },
+      "required": ["uid", "displayName", "email", "photoURL", "createdAt", "updatedAt"]
+    },
+    "LearningProgressSummary": {
+      "title": "Learning Progress Summary",
+      "description": "Cloud-synced Quran reading, Iqro completion, scores, daily goal, and streak state for a user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth user ID matching the document owner path.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentName": {
+          "type": "string",
+          "description": "Student name displayed on certificates and PDF progress reports.",
+          "maxLength": 120
+        },
+        "readSurahs": {
+          "type": "array",
+          "description": "Bounded list of completed Quran Surah numbers (max 114)."
+        },
+        "iqroCompletedItems": {
+          "type": "array",
+          "description": "Bounded list of completed Iqro lesson item keys (max 2000)."
+        },
+        "iqroCompletedPages": {
+          "type": "array",
+          "description": "Bounded list of completed Iqro page keys (max 300)."
+        },
+        "iqroLastPages": {
+          "type": "object",
+          "description": "Map of Iqro volume number to last visited page index (max 10 keys)."
+        },
+        "iqroPageScores": {
+          "type": "object",
+          "description": "Compact map of Iqro page scores keyed by volume-page (max 250 keys)."
+        },
+        "dailyGoalUnit": {
+          "type": "string",
+          "enum": ["pages", "surahs"],
+          "description": "Daily reading goal unit.",
+          "maxLength": 16
+        },
+        "dailyGoalTarget": {
+          "type": "integer",
+          "description": "Daily reading target count (1 to 200)."
+        },
+        "quizXp": {
+          "type": "integer",
+          "description": "Accumulated Quran quiz XP (0 to 1000000)."
+        },
+        "currentStreak": {
+          "type": "integer",
+          "description": "Current consecutive active days count (0 to 10000)."
+        },
+        "lastSyncedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO timestamp of the latest sync snapshot.",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the summary document was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the summary document was last updated."
+        }
+      },
+      "required": [
+        "uid",
+        "studentName",
+        "readSurahs",
+        "iqroCompletedItems",
+        "iqroCompletedPages",
+        "iqroLastPages",
+        "iqroPageScores",
+        "dailyGoalUnit",
+        "dailyGoalTarget",
+        "quizXp",
+        "currentStreak",
+        "lastSyncedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserBookmark": {
+      "title": "User Ayah Bookmark",
+      "description": "A bookmarked Quran ayah belonging to a specific authenticated user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth user ID matching the bookmark owner path.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ayahNumber": {
+          "type": "integer",
+          "description": "Global Quran ayah number (1 to 6236)."
+        },
+        "numberInSurah": {
+          "type": "integer",
+          "description": "Ayah number within the Surah (1 to 286)."
+        },
+        "surahNumber": {
+          "type": "integer",
+          "description": "Surah number (1 to 114)."
+        },
+        "surahName": {
+          "type": "string",
+          "description": "Surah transliterated name.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "text": {
+          "type": "string",
+          "description": "Arabic ayah text.",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "translation": {
+          "type": "string",
+          "description": "Ayah translation snippet.",
+          "maxLength": 4000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the bookmark was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the bookmark was last updated."
+        }
+      },
+      "required": [
+        "uid",
+        "ayahNumber",
+        "numberInSurah",
+        "surahNumber",
+        "surahName",
+        "text",
+        "translation",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/private/profile": {
+      "schema": {
+        "$ref": "#/entities/UserPrivateProfile"
+      },
+      "description": "Private user PII profile document isolated strictly to its verified owner."
+    },
+    "/users/{userId}/learningProgress/summary": {
+      "schema": {
+        "$ref": "#/entities/LearningProgressSummary"
+      },
+      "description": "Synced Iqro and Quran learning progress summary for a verified user."
+    },
+    "/users/{userId}/bookmarks/{bookmarkId}": {
+      "schema": {
+        "$ref": "#/entities/UserBookmark"
+      },
+      "description": "Per-user Quran ayah bookmarks collection."
+    }
+  }
+}

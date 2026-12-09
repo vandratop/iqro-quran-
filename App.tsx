@@ -11,6 +11,8 @@ import { LanguageProvider, useTranslation, TranslationKeys } from './contexts/La
 import { PopupProvider, usePopup } from './contexts/PopupContext';
 import { ApiHealthProvider } from './contexts/ApiHealthContext'; // NEW IMPORT
 import { PiAuthProvider, usePiAuth } from './contexts/PiAuthContext';
+import { FirebaseProvider, useFirebase } from './contexts/FirebaseContext';
+import { UserAccountProvider, useUserAccount } from './contexts/UserAccountContext';
 
 import Dashboard from './pages/Dashboard';
 import Mushaf from './pages/Mushaf';
@@ -40,6 +42,8 @@ import AdminLogin from './pages/AdminLogin';
 import Donation from './pages/Donation';
 import ProgresBelajar from './pages/ProgresBelajar';
 import GuruNgaji from './pages/GuruNgaji';
+import IqroSignIn from './pages/IqroSignIn';
+import IqroAdminUsers from './pages/IqroAdminUsers';
 import { triggerHaptic } from './utils/haptics';
 import OfflineIndicator from './components/ui/OfflineIndicator';
 import MenuGuideModal, { MenuGuideTab } from './components/ui/MenuGuideModal';
@@ -102,37 +106,95 @@ const IqroBottomNavSvgIcon: React.FC<{ className?: string }> = ({ className }) =
 );
 
 
+interface ErrorBoundaryProps {
+  children: React.ReactNode;
+}
+
+interface ErrorBoundaryState {
+  hasError: boolean;
+  message: string;
+}
+
+class AppErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
+  declare props: Readonly<ErrorBoundaryProps>;
+  state: ErrorBoundaryState = { hasError: false, message: '' };
+
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    return { hasError: true, message: error?.message || 'Unexpected error' };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen flex items-center justify-center p-6 bg-soft-white dark:bg-dark-blue text-slate-900 dark:text-white">
+          <div className="max-w-md w-full bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-6 shadow-md text-center space-y-4">
+            <h2 className="text-lg font-bold text-emerald-dark dark:text-emerald-light">
+              IQRO QURAN
+            </h2>
+            <p className="text-sm text-slate-600 dark:text-slate-300 break-words">
+              {this.state.message}
+            </p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-4 py-2.5 rounded-xl bg-emerald-dark text-white text-sm font-bold hover:opacity-90 transition min-h-[44px]"
+            >
+              Reload
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 const App: React.FC = () => {
   return (
-    <ThemeProvider>
-      <LanguageProvider>
-        <UIProvider>
-          <BookmarkProvider>
-            <PopupProvider>
-              <ApiHealthProvider> {/* NEW: ApiHealthProvider */}
-                <PiAuthProvider>
-                  <HashRouter>
-                    <AppRoutes />
-                  </HashRouter>
-                </PiAuthProvider>
-              </ApiHealthProvider>
-            </PopupProvider>
-          </BookmarkProvider>
-        </UIProvider>
-      </LanguageProvider>
-    </ThemeProvider>
+    <AppErrorBoundary>
+      <ThemeProvider>
+        <LanguageProvider>
+          <UIProvider>
+            <FirebaseProvider>
+              <UserAccountProvider>
+                <BookmarkProvider>
+                  <PopupProvider>
+                    <ApiHealthProvider> {/* NEW: ApiHealthProvider */}
+                      <PiAuthProvider>
+                        <HashRouter>
+                          <AppRoutes />
+                        </HashRouter>
+                      </PiAuthProvider>
+                    </ApiHealthProvider>
+                  </PopupProvider>
+                </BookmarkProvider>
+              </UserAccountProvider>
+            </FirebaseProvider>
+          </UIProvider>
+        </LanguageProvider>
+      </ThemeProvider>
+    </AppErrorBoundary>
   );
 };
 
 const AppRoutes: React.FC = () => {
+  const location = useLocation();
   const [isLoggedIn, setIsLoggedIn] = useState<boolean | null>(null);
   const [hasSeenWelcome, setHasSeenWelcome] = useState(sessionStorage.getItem('hasSeenWelcome') === 'true');
   const { piUser, signOut } = usePiAuth();
+  const { signOutFirebase } = useFirebase();
+  const { currentAccount, logoutAccount } = useUserAccount();
+
+  const isPrivateAdminRoute =
+    location.pathname === '/iqro-sign-in' || location.pathname === '/iqro-admin-users';
 
   useEffect(() => {
-    const loggedIn = localStorage.getItem('isLoggedIn') === 'true' || Boolean(piUser);
+    const loggedIn =
+      localStorage.getItem('isLoggedIn') === 'true' ||
+      Boolean(piUser) ||
+      Boolean(currentAccount);
     setIsLoggedIn(loggedIn);
-  }, [piUser]);
+  }, [piUser, currentAccount]);
 
   const handleLogin = () => {
     localStorage.setItem('isLoggedIn', 'true');
@@ -141,12 +203,27 @@ const AppRoutes: React.FC = () => {
 
   const handleLogout = async () => {
     await signOut();
+    logoutAccount();
+    try {
+      await signOutFirebase();
+    } catch {
+      // Ignore if firebase was not active
+    }
     localStorage.removeItem('isLoggedIn');
     sessionStorage.removeItem('hasSeenFamilyPrayerPopup');
     sessionStorage.removeItem('hasSeenMenuGuidePopup');
     sessionStorage.removeItem('hasSeenWelcome');
     setIsLoggedIn(false);
   };
+
+  if (isPrivateAdminRoute) {
+    return (
+      <Routes>
+        <Route path="/iqro-sign-in" element={<IqroSignIn />} />
+        <Route path="/iqro-admin-users" element={<IqroAdminUsers />} />
+      </Routes>
+    );
+  }
 
   return (
     <AnimatePresence mode="wait">

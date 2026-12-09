@@ -1,0 +1,256 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default-deny all unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable Global Helpers (Zero DB reads)
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // Entity Validation Blueprints (Anti-Update-Gap: shared by create and update)
+    function isValidUserPrivateProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() <= 120
+        && data.email is string
+        && data.email.size() <= 160
+        && data.photoURL is string
+        && data.photoURL.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLearningProgressSummary(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'studentName',
+          'readSurahs',
+          'iqroCompletedItems',
+          'iqroCompletedPages',
+          'iqroLastPages',
+          'iqroPageScores',
+          'dailyGoalUnit',
+          'dailyGoalTarget',
+          'quizXp',
+          'currentStreak',
+          'lastSyncedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'studentName',
+          'readSurahs',
+          'iqroCompletedItems',
+          'iqroCompletedPages',
+          'iqroLastPages',
+          'iqroPageScores',
+          'dailyGoalUnit',
+          'dailyGoalTarget',
+          'quizXp',
+          'currentStreak',
+          'lastSyncedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.studentName is string
+        && data.studentName.size() <= 120
+        && data.readSurahs is list
+        && data.readSurahs.size() <= 114
+        && (data.readSurahs.size() == 0 || data.readSurahs[0] is int)
+        && data.iqroCompletedItems is list
+        && data.iqroCompletedItems.size() <= 2000
+        && (data.iqroCompletedItems.size() == 0 || (data.iqroCompletedItems[0] is string && data.iqroCompletedItems[0].size() <= 32))
+        && data.iqroCompletedPages is list
+        && data.iqroCompletedPages.size() <= 300
+        && (data.iqroCompletedPages.size() == 0 || (data.iqroCompletedPages[0] is string && data.iqroCompletedPages[0].size() <= 16))
+        && data.iqroLastPages is map
+        && data.iqroLastPages.size() <= 10
+        && data.iqroPageScores is map
+        && data.iqroPageScores.size() <= 250
+        && data.dailyGoalUnit is string
+        && data.dailyGoalUnit.size() <= 16
+        && (data.dailyGoalUnit == 'pages' || data.dailyGoalUnit == 'surahs')
+        && data.dailyGoalTarget is int
+        && data.dailyGoalTarget >= 1
+        && data.dailyGoalTarget <= 200
+        && data.quizXp is int
+        && data.quizXp >= 0
+        && data.quizXp <= 1000000
+        && data.currentStreak is int
+        && data.currentStreak >= 0
+        && data.currentStreak <= 10000
+        && data.lastSyncedAt is string
+        && data.lastSyncedAt.size() <= 40
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserBookmark(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'ayahNumber',
+          'numberInSurah',
+          'surahNumber',
+          'surahName',
+          'text',
+          'translation',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'ayahNumber',
+          'numberInSurah',
+          'surahNumber',
+          'surahName',
+          'text',
+          'translation',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.ayahNumber is int
+        && data.ayahNumber >= 1
+        && data.ayahNumber <= 6236
+        && data.numberInSurah is int
+        && data.numberInSurah >= 1
+        && data.numberInSurah <= 286
+        && data.surahNumber is int
+        && data.surahNumber >= 1
+        && data.surahNumber <= 114
+        && data.surahName is string
+        && data.surahName.size() >= 1
+        && data.surahName.size() <= 100
+        && data.text is string
+        && data.text.size() >= 1
+        && data.text.size() <= 4000
+        && data.translation is string
+        && data.translation.size() <= 4000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // PII Isolation: Private Profile Document
+    match /users/{userId}/private/profile {
+      allow get: if isOwner(userId) && existing().uid == request.auth.uid;
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidUserPrivateProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidUserPrivateProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'updatedAt']);
+      allow delete: if isOwner(userId) && existing().uid == request.auth.uid;
+    }
+
+    // Cloud-Synced Learning Progress Summary
+    match /users/{userId}/learningProgress/summary {
+      allow get: if isOwner(userId) && existing().uid == request.auth.uid;
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidLearningProgressSummary(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidLearningProgressSummary(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'studentName',
+          'readSurahs',
+          'iqroCompletedItems',
+          'iqroCompletedPages',
+          'iqroLastPages',
+          'iqroPageScores',
+          'dailyGoalUnit',
+          'dailyGoalTarget',
+          'quizXp',
+          'currentStreak',
+          'lastSyncedAt',
+          'updatedAt'
+        ]);
+      allow delete: if isOwner(userId) && existing().uid == request.auth.uid;
+    }
+
+    // Per-User Quran Ayah Bookmarks
+    match /users/{userId}/bookmarks/{bookmarkId} {
+      allow get: if isOwner(userId)
+        && isValidId(bookmarkId)
+        && existing().uid == request.auth.uid;
+      allow list: if isOwner(userId)
+        && existing().uid == request.auth.uid;
+      allow create: if isOwner(userId)
+        && isValidId(bookmarkId)
+        && isValidUserBookmark(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(bookmarkId)
+        && isValidUserBookmark(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().ayahNumber == existing().ayahNumber
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'numberInSurah',
+          'surahNumber',
+          'surahName',
+          'text',
+          'translation',
+          'updatedAt'
+        ]);
+      allow delete: if isOwner(userId)
+        && isValidId(bookmarkId)
+        && existing().uid == request.auth.uid;
+    }
+  }
+}

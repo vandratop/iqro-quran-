@@ -6,6 +6,7 @@ import dotenv from "dotenv";
 import { WebSocketServer, WebSocket } from "ws";
 import { GoogleGenAI, Modality, ThinkingLevel, Type } from "@google/genai";
 import type { LiveServerMessage } from "@google/genai";
+import { registerAccountAndAdminRoutes } from "./server/accountAuth.ts";
 
 dotenv.config();
 
@@ -344,14 +345,34 @@ async function startServer() {
 
   app.set("trust proxy", 1);
 
-  // Pi Network Sandbox / PiNet & AI Studio iframe + CSP rules
+  const ALLOWED_APP_ORIGINS = [
+    "https://ais-dev-ta2o5ktyg7fohr4re762dm-121152400361.asia-east1.run.app",
+    "https://ais-pre-ta2o5ktyg7fohr4re762dm-121152400361.asia-east1.run.app",
+  ];
+  const ALLOWED_APP_ORIGINS_STR = ALLOWED_APP_ORIGINS.join(" ");
+
+  // Pi Network Sandbox / PiNet & AI Studio iframe + CSP + Google Workspace rules
   app.use((req, res, next) => {
+    const requestOrigin = req.headers.origin;
+    if (requestOrigin && ALLOWED_APP_ORIGINS.includes(requestOrigin)) {
+      res.setHeader("Access-Control-Allow-Origin", requestOrigin);
+      res.setHeader("Access-Control-Allow-Credentials", "true");
+      res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+      res.setHeader("Vary", "Origin");
+      if (req.method === "OPTIONS") {
+        res.status(204).end();
+        return;
+      }
+    }
+
     res.removeHeader("X-Frame-Options");
+    res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
     res.setHeader(
       "Content-Security-Policy",
       [
-        "frame-ancestors 'self' https://*.pinet.com https://*.minepi.com https://aistudio.google.com https://*.google.com https://*.googleusercontent.com",
-        "connect-src 'self' ws: wss: https://socialchain.app https://sdk.minepi.com https://*.minepi.com https://*.pinet.com https://api.alquran.cloud https://cdn.islamic.network https://everyayah.com https://www.mp3quran.net https://mp3quran.net https://*.mp3quran.net https://win.holol.com https://esm.sh https://raw.githubusercontent.com https://github.com https://cdn.tailwindcss.com https://fonts.googleapis.com https://fonts.gstatic.com",
+        `frame-ancestors 'self' https://*.pinet.com https://*.minepi.com https://aistudio.google.com https://*.google.com https://*.googleusercontent.com ${ALLOWED_APP_ORIGINS_STR}`,
+        `connect-src 'self' ws: wss: https://socialchain.app https://sdk.minepi.com https://*.minepi.com https://*.pinet.com https://*.googleapis.com https://googleapis.com https://apis.google.com https://accounts.google.com https://*.firebaseapp.com ${ALLOWED_APP_ORIGINS_STR} https://api.alquran.cloud https://cdn.islamic.network https://everyayah.com https://www.mp3quran.net https://mp3quran.net https://*.mp3quran.net https://win.holol.com https://esm.sh https://raw.githubusercontent.com https://github.com https://cdn.tailwindcss.com https://fonts.googleapis.com https://fonts.gstatic.com`,
       ].join("; ")
     );
     if (req.path === "/sw.js" || req.path === "/" || req.path === "/index.html") {
@@ -501,6 +522,9 @@ async function startServer() {
       res.status(401).json({ success: false, message: "Invalid credentials" });
     }
   });
+
+  // User accounts, Google sign-in directory sync, password reset, and private "iqro sign-in" admin routes
+  registerAccountAndAdminRoutes(app, SESSION_SECRET);
 
   // --- Pi Network Authentication & Payments ---
   app.get("/api/pi/status", (req, res) => {
@@ -1316,6 +1340,76 @@ async function startServer() {
     }
 
     res.status(502).json({ error: "Unable to load Quran audio from upstream mirrors." });
+  });
+
+  // Same-origin AlQuran Cloud proxy with in-memory caching and retry
+  const alquranCache = new Map<string, { payload: unknown; expiresAt: number }>();
+  const ALQURAN_CACHE_TTL_MS = 1000 * 60 * 60 * 12; // 12 hours
+  const ALQURAN_CACHE_MAX_ENTRIES = 500;
+  const ALQURAN_ALLOWED_PATH =
+    /^\/(surah(\/\d{1,3}(\/(editions\/[a-zA-Z0-9.,_-]+|[a-zA-Z0-9._-]+))?)?|juz\/\d{1,2}\/[a-zA-Z0-9._-]+|ayah\/\d{1,4}\/editions\/[a-zA-Z0-9.,_-]+|edition\/type\/[a-zA-Z0-9._-]+|search\/[^/]+\/(all|\d{1,3})\/[a-zA-Z0-9._-]+)$/;
+
+  app.use("/api/alquran", async (req, res) => {
+    if (req.method !== "GET") {
+      res.status(405).json({ error: "Method not allowed." });
+      return;
+    }
+
+    const rawPath = req.path || "/";
+    if (!ALQURAN_ALLOWED_PATH.test(rawPath)) {
+      res.status(400).json({ error: "Invalid AlQuran API path." });
+      return;
+    }
+
+    const now = Date.now();
+    const cached = alquranCache.get(rawPath);
+    if (cached && cached.expiresAt > now) {
+      res.setHeader("Cache-Control", "public, max-age=3600");
+      res.json(cached.payload);
+      return;
+    }
+
+    const upstreamUrl = `https://api.alquran.cloud/v1${rawPath}`;
+    let lastStatus = 502;
+    let lastError = "Failed to fetch AlQuran data from upstream.";
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const upstreamRes = await fetch(upstreamUrl, {
+          headers: { Accept: "application/json" },
+          signal: AbortSignal.timeout(12000),
+        });
+        lastStatus = upstreamRes.status;
+
+        if (!upstreamRes.ok) {
+          lastError = `Upstream AlQuran API returned status ${upstreamRes.status}`;
+          if (upstreamRes.status === 404 || upstreamRes.status === 400) {
+            break;
+          }
+          await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+          continue;
+        }
+
+        const payload = await upstreamRes.json();
+        if (alquranCache.size >= ALQURAN_CACHE_MAX_ENTRIES) {
+          const oldestKey = alquranCache.keys().next().value;
+          if (oldestKey) alquranCache.delete(oldestKey);
+        }
+        alquranCache.set(rawPath, {
+          payload,
+          expiresAt: Date.now() + ALQURAN_CACHE_TTL_MS,
+        });
+
+        res.setHeader("Cache-Control", "public, max-age=3600");
+        res.json(payload);
+        return;
+      } catch (err: any) {
+        lastError = err?.message || lastError;
+        await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+      }
+    }
+
+    res.status(lastStatus >= 400 ? lastStatus : 502).json({ error: lastError });
   });
 
   // Ensure unmatched /api/* routes and API middleware errors always return JSON (never HTML)
