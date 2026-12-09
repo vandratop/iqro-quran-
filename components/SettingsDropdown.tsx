@@ -20,6 +20,8 @@ import {
 } from 'lucide-react';
 import { triggerHaptic } from '../utils/haptics';
 import { usePiAuth } from '../contexts/PiAuthContext';
+import { useFirebase } from '../contexts/FirebaseContext';
+import { useUserAccount } from '../contexts/UserAccountContext';
 import type { TranslationKeys } from '../contexts/LanguageContext';
 
 interface SettingsDropdownProps {
@@ -48,6 +50,8 @@ const SettingsDropdown: React.FC<SettingsDropdownProps> = ({
   } = useUI();
   const { changeLanguage, currentLanguage, isRTL, isLoading, translationError, t } = useTranslation();
   const { piUser } = usePiAuth();
+  const { firebaseUser } = useFirebase();
+  const { currentAccount } = useUserAccount();
   const dropdownRef = useRef<HTMLDivElement>(null);
   const [installPrompt, setInstallPrompt] = useState<any>(null);
   const [langFilter, setLangFilter] = useState('');
@@ -130,12 +134,39 @@ const SettingsDropdown: React.FC<SettingsDropdownProps> = ({
                   @{piUser.username}
                 </span>
               </div>
+            ) : currentAccount ? (
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-dark text-white font-bold text-[10px] shrink-0 uppercase">
+                  {currentAccount.username[0]}
+                </span>
+                <div className="min-w-0">
+                  <div className="font-semibold text-gray-800 dark:text-white truncate">
+                    @{currentAccount.username}
+                  </div>
+                  <div className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 truncate">
+                    {currentAccount.role === 'kepala_sekolah'
+                      ? t('roleKepalaSekolahLabel' as TranslationKeys)
+                      : currentAccount.role === 'guru_admin'
+                      ? t('roleGuruAdminLabel' as TranslationKeys)
+                      : t('roleSiswaLabel' as TranslationKeys)}
+                  </div>
+                </div>
+              </div>
+            ) : firebaseUser ? (
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-dark text-white font-bold text-[10px] shrink-0">
+                  {(firebaseUser.displayName || firebaseUser.email || 'G')[0]}
+                </span>
+                <span className="font-semibold text-gray-800 dark:text-white truncate">
+                  {firebaseUser.displayName || firebaseUser.email}
+                </span>
+              </div>
             ) : (
               <span className="font-medium text-gray-600 dark:text-gray-300">
                 {t('guestModeLabel' as TranslationKeys)}
               </span>
             )}
-            {piUser && (
+            {(piUser || currentAccount || firebaseUser) && (
               <ShieldCheck size={14} className="text-emerald-dark dark:text-emerald-light shrink-0" />
             )}
           </div>

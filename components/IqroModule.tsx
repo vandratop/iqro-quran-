@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
     BookOpen,
     Play,
     Award,
     ClipboardCheck,
     BarChart3,
+    Lock,
 } from 'lucide-react';
 import StudyView from './iqro/StudyView';
 import PracticeView from './iqro/PracticeView';
@@ -12,6 +13,8 @@ import ExamView from './iqro/ExamView';
 import ScoringView from './iqro/ScoringView';
 import TajwidView from './iqro/TajwidView';
 import { IqroLevelData } from '../types';
+import { useIqroProgress } from '../hooks/useIqroProgress';
+import { useIqroScores } from '../hooks/useIqroScores';
 
 type ViewMode = 'study' | 'practice' | 'exam' | 'scoring' | 'tajwid';
 
@@ -26,7 +29,32 @@ const IqroModule: React.FC<IqroModuleProps> = ({ t, levelData }) => {
         pageIndex: number;
         nonce: number;
     } | null>(null);
+    const [requestedPracticePage, setRequestedPracticePage] = useState<{
+        pageIndex: number;
+        nonce: number;
+    } | null>(null);
     const [requestedExamPage, setRequestedExamPage] = useState(0);
+
+    const { progress } = useIqroProgress();
+    const { getPageScore } = useIqroScores();
+
+    const hasAnyUnlockedExam = useMemo(() => {
+        if (!levelData?.sections) return false;
+        return levelData.sections.some((sec, pIdx) => {
+            const total = sec.items.length;
+            if (total === 0) return false;
+            const pScore = getPageScore(levelData.level, pIdx);
+            if (pScore?.examLocked || typeof pScore?.examScore === 'number') {
+                return true;
+            }
+            const readCount = sec.items.filter((_, iIdx) =>
+                Boolean(progress[`${levelData.level}-${pIdx}-${iIdx}`])
+            ).length;
+            const studyDone = readCount >= total;
+            const practiceDone = (pScore?.practicePracticedCount ?? 0) >= total;
+            return studyDone && practiceDone;
+        });
+    }, [levelData, progress, getPageScore]);
 
     if (!levelData) {
         return <div>{t('loading')}</div>;
@@ -35,6 +63,11 @@ const IqroModule: React.FC<IqroModuleProps> = ({ t, levelData }) => {
     const handleGoToStudyPage = (pageIndex: number) => {
         setRequestedStudyPage({ pageIndex, nonce: Date.now() });
         setViewMode('study');
+    };
+
+    const handleGoToPracticePage = (pageIndex: number) => {
+        setRequestedPracticePage({ pageIndex, nonce: Date.now() });
+        setViewMode('practice');
     };
 
     const handleGoToExamPage = (pageIndex: number) => {
@@ -81,7 +114,11 @@ const IqroModule: React.FC<IqroModuleProps> = ({ t, levelData }) => {
                             : 'bg-gray-100 dark:bg-dark-blue text-slate-700 dark:text-slate-200 hover:bg-gray-200 dark:hover:bg-slate-800'
                     }`}
                 >
-                    <ClipboardCheck size={16} className="shrink-0" />
+                    {!hasAnyUnlockedExam ? (
+                        <Lock size={15} className="shrink-0 text-amber-500" />
+                    ) : (
+                        <ClipboardCheck size={16} className="shrink-0" />
+                    )}
                     <span className="truncate">{t('examTabLabel')}</span>
                 </button>
 
@@ -118,6 +155,7 @@ const IqroModule: React.FC<IqroModuleProps> = ({ t, levelData }) => {
             {viewMode === 'practice' && (
                 <PracticeView
                     levelData={levelData}
+                    requestedPage={requestedPracticePage}
                     onGoToStudyPage={handleGoToStudyPage}
                     onGoToExamPage={handleGoToExamPage}
                 />
@@ -127,13 +165,15 @@ const IqroModule: React.FC<IqroModuleProps> = ({ t, levelData }) => {
                     levelData={levelData}
                     initialPageIndex={requestedExamPage}
                     onGoToScoring={() => setViewMode('scoring')}
+                    onGoToStudyPage={handleGoToStudyPage}
+                    onGoToPracticePage={handleGoToPracticePage}
                 />
             )}
             {viewMode === 'scoring' && (
                 <ScoringView
                     levelData={levelData}
                     onGoToStudyPage={handleGoToStudyPage}
-                    onGoToPracticePage={() => setViewMode('practice')}
+                    onGoToPracticePage={handleGoToPracticePage}
                     onGoToExamPage={handleGoToExamPage}
                 />
             )}
