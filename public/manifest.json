@@ -2,7 +2,7 @@
   "id": "/",
   "name": "IQRO Quran Digital",
   "short_name": "IQRO Quran",
-  "description": "Light of life in this world and the hereafter for all humanity. Learn Iqro Vol. 1–6, read Al-Qur'an Mushaf, listen to Murotal, Tajwid, and Tafsir offline.",
+  "description": "Light of life for humanity. Learn Iqro Vol. 1–6, read Al-Qur'an Mushaf, listen to Murotal, Tajwid, and Tafsir offline.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

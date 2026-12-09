@@ -1,4 +1,4 @@
-const CACHE_NAME = 'iqro-quran-v7';
+const CACHE_NAME = 'iqro-quran-v10';
 const MUROTAL_AUDIO_CACHE = 'iqro-murotal-audio-v1';
 const ASSETS_TO_CACHE = [
   '/',
@@ -117,21 +117,37 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
 
-  // Never intercept non-GET requests or local backend API calls
+  // Never intercept non-GET requests or local backend API / Firebase Auth handler calls
   if (
     request.method !== 'GET' ||
-    (url.origin === self.location.origin && url.pathname.startsWith('/api/'))
+    (url.origin === self.location.origin &&
+      (url.pathname.startsWith('/api/') ||
+        url.pathname.startsWith('/__/auth/') ||
+        url.pathname.startsWith('/__/firebase/')))
   ) {
     return;
   }
 
-  // Never cache Vite dev module files or HMR resources
+  // Never intercept Google OAuth, Firebase Auth, or Google Workspace APIs
+  if (
+    url.hostname === 'accounts.google.com' ||
+    url.hostname === 'apis.google.com' ||
+    url.hostname.endsWith('.firebaseapp.com') ||
+    (url.hostname.endsWith('.googleapis.com') && url.hostname !== 'fonts.googleapis.com')
+  ) {
+    return;
+  }
+
+  // Never cache Vite dev module files, timestamped chunks, or HMR resources
   if (
     url.origin === self.location.origin &&
     (url.pathname.startsWith('/@') ||
       url.pathname.startsWith('/node_modules/') ||
       url.pathname.endsWith('.tsx') ||
       url.pathname.endsWith('.ts') ||
+      url.pathname === '/_aistudio-iframe.js' ||
+      url.searchParams.has('t') ||
+      url.searchParams.has('v') ||
       url.pathname === '/sw.js')
   ) {
     return;
@@ -175,7 +191,7 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {
         try {
-          const networkResponse = await fetchWithTimeout(request, 3500);
+          const networkResponse = await fetchWithTimeout(request, 10000);
           if (networkResponse && networkResponse.ok) {
             cache.put(request, networkResponse.clone());
           }
