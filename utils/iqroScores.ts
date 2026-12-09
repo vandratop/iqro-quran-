@@ -162,9 +162,12 @@ export function recordExamPageScore(params: {
     return updated;
 }
 
+export const IQRO_PRACTICED_ITEMS_KEY = 'iqro_practiced_items_v1';
+
 export function clearAllIqroScores(): void {
     try {
         localStorage.removeItem(IQRO_SCORES_KEY);
+        localStorage.removeItem(IQRO_PRACTICED_ITEMS_KEY);
         if (typeof window !== 'undefined') {
             window.dispatchEvent(new Event(IQRO_SCORES_EVENT));
         }
