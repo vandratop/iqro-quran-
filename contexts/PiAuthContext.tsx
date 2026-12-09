@@ -1,4 +1,5 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { getSingletonContext } from '../utils/singletonContext';
 import {
   authenticateWithPiSdk,
   fetchPiPaymentReadiness,
@@ -73,7 +74,7 @@ function writePiSessionStorage(token: string | null, user: VerifiedPiUser | null
   }
 }
 
-const PiAuthContext = createContext<PiAuthContextValue | undefined>(undefined);
+const PiAuthContext = getSingletonContext<PiAuthContextValue | undefined>('pi_auth', undefined);
 
 export const PiAuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const initialToken = readSessionToken();

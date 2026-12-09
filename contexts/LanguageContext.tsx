@@ -4,6 +4,7 @@ import { enStrings } from '../locales/en';
 import { loadLocaleStrings } from '../locales';
 import { translateTexts } from '../services/geminiService';
 import { isRtlLanguage } from '../utils/quranTranslations';
+import { getSingletonContext } from '../utils/singletonContext';
 
 export const languages = [
   { code: 'en', name: 'English' },
@@ -47,7 +48,10 @@ interface LanguageContextType {
   t: (key: TranslationKeys, options?: Record<string, string | number>) => string;
 }
 
-const LanguageContext = createContext<LanguageContextType | undefined>(undefined);
+const LanguageContext = getSingletonContext<LanguageContextType | undefined>(
+  'language',
+  undefined
+);
 const PER_LANG_CACHE_PREFIX = 'iqro_lang_cache_v3_';
 const EXPLICIT_LANG_FLAG = 'iqro_lang_explicit_v2';
 

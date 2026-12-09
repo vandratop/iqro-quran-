@@ -1,11 +1,12 @@
 
-import React, { createContext, useState, useContext, useEffect, ReactNode } from 'react';
+import React, { useState, useContext, useEffect, ReactNode } from 'react';
 import {
   isHapticsEnabled,
   isHapticsSupported,
   setHapticsEnabledStorage,
   triggerHaptic,
 } from '../utils/haptics';
+import { getSingletonContext } from '../utils/singletonContext';
 
 interface UIContextType {
   zoom: number;
@@ -20,7 +21,7 @@ interface UIContextType {
   setHapticsEnabled: (enabled: boolean) => void;
 }
 
-const UIContext = createContext<UIContextType | undefined>(undefined);
+const UIContext = getSingletonContext<UIContextType | undefined>('ui', undefined);
 
 export const UIProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [zoom, setZoom] = useState<number>(() => {

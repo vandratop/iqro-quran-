@@ -1,7 +1,10 @@
 
-import React, { createContext, useState, useContext, useEffect, ReactNode } from 'react';
+import React, { useState, useContext, useEffect, ReactNode } from 'react';
 import { Ayah, Surah } from '../types';
 import { triggerHaptic } from '../utils/haptics';
+import { auth } from '../services/firebase';
+import { pushBookmarkToCloud, removeBookmarkFromCloud } from '../services/firebaseSyncService';
+import { getSingletonContext } from '../utils/singletonContext';
 
 export interface BookmarkedAyah extends Ayah {
   surahNumber: number;
@@ -15,21 +18,26 @@ interface BookmarkContextType {
   isBookmarked: (ayahNumberInQuran: number) => boolean;
 }
 
-const BookmarkContext = createContext<BookmarkContextType | undefined>(undefined);
+const BookmarkContext = getSingletonContext<BookmarkContextType | undefined>('bookmark', undefined);
 
 export const BookmarkProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [bookmarks, setBookmarks] = useState<BookmarkedAyah[]>([]);
 
   useEffect(() => {
-    try {
-      const storedBookmarks = localStorage.getItem('quran_bookmarks');
-      if (storedBookmarks) {
-        setBookmarks(JSON.parse(storedBookmarks));
+    const loadFromStorage = () => {
+      try {
+        const storedBookmarks = localStorage.getItem('quran_bookmarks');
+        if (storedBookmarks) {
+          setBookmarks(JSON.parse(storedBookmarks));
+        }
+      } catch (error) {
+        console.error("Failed to parse bookmarks from localStorage", error);
+        setBookmarks([]);
       }
-    } catch (error) {
-      console.error("Failed to parse bookmarks from localStorage", error);
-      setBookmarks([]);
-    }
+    };
+    loadFromStorage();
+    window.addEventListener('iqro-sync-updated', loadFromStorage);
+    return () => window.removeEventListener('iqro-sync-updated', loadFromStorage);
   }, []);
 
   const saveBookmarks = (updatedBookmarks: BookmarkedAyah[]) => {
@@ -52,12 +60,18 @@ export const BookmarkProvider: React.FC<{ children: ReactNode }> = ({ children }
     };
     const updatedBookmarks = [...bookmarks, newBookmark].sort((a,b) => a.number - b.number);
     saveBookmarks(updatedBookmarks);
+    if (auth.currentUser && auth.currentUser.emailVerified) {
+      void pushBookmarkToCloud(auth.currentUser, newBookmark).catch(() => undefined);
+    }
     triggerHaptic('success');
   };
 
   const removeBookmark = (ayahNumberInQuran: number) => {
     const updatedBookmarks = bookmarks.filter(bm => bm.number !== ayahNumberInQuran);
     saveBookmarks(updatedBookmarks);
+    if (auth.currentUser && auth.currentUser.emailVerified) {
+      void removeBookmarkFromCloud(auth.currentUser, ayahNumberInQuran).catch(() => undefined);
+    }
   };
 
   const isBookmarked = (ayahNumberInQuran: number): boolean => {

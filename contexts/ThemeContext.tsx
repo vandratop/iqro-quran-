@@ -1,5 +1,6 @@
 
-import React, { createContext, useState, useContext, useEffect, ReactNode } from 'react';
+import React, { useState, useContext, useEffect, ReactNode } from 'react';
+import { getSingletonContext } from '../utils/singletonContext';
 
 type Theme = 'light' | 'dark';
 
@@ -8,7 +9,7 @@ interface ThemeContextType {
   toggleTheme: () => void;
 }
 
-const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
+const ThemeContext = getSingletonContext<ThemeContextType | undefined>('theme', undefined);
 
 export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [theme, setTheme] = useState<Theme>('light');

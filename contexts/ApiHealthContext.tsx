@@ -1,4 +1,5 @@
-import React, { createContext, useState, useContext, useEffect, ReactNode, useCallback, useRef } from 'react';
+import React, { useState, useContext, useEffect, ReactNode, useCallback, useRef } from 'react';
+import { getSingletonContext } from '../utils/singletonContext';
 
 interface ApiHealthContextType {
   isVocalStudioApiHealthy: boolean;
@@ -6,7 +7,7 @@ interface ApiHealthContextType {
   triggerApiHealthCheck: () => void;
 }
 
-const ApiHealthContext = createContext<ApiHealthContextType | undefined>(undefined);
+const ApiHealthContext = getSingletonContext<ApiHealthContextType | undefined>('api_health', undefined);
 
 const API_HEALTH_CHECK_INTERVAL = 5 * 60 * 1000; // 5 minutes
 const TRANSIENT_RETRY_DELAY = 1500;

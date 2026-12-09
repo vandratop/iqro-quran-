@@ -1,12 +1,13 @@
 
-import React, { createContext, useState, useContext, useEffect, ReactNode } from 'react';
+import React, { useState, useContext, useEffect, ReactNode } from 'react';
+import { getSingletonContext } from '../utils/singletonContext';
 
 interface PopupContextType {
   names: string[];
   saveNames: (nameString: string) => void;
 }
 
-const PopupContext = createContext<PopupContextType | undefined>(undefined);
+const PopupContext = getSingletonContext<PopupContextType | undefined>('popup', undefined);
 
 const POPUP_NAMES_KEY = 'popup_names';
 
