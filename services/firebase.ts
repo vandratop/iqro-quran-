@@ -1,15 +1,46 @@
 import { FirebaseApp, getApp, getApps, initializeApp } from 'firebase/app';
 import { getAuth, Auth } from 'firebase/auth';
-import { doc, Firestore, getDocFromServer, getFirestore } from 'firebase/firestore';
+import {
+  doc,
+  Firestore,
+  FirestoreSettings,
+  getDocFromServer,
+  getFirestore,
+  initializeFirestore,
+} from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
+
+const GLOBAL_FIRESTORE_KEY = '__IQRO_FIRESTORE_DB__';
+const GLOBAL_FIRESTORE_TEST_KEY = '__IQRO_FIRESTORE_CONNECTION_TESTED__';
 
 export const app: FirebaseApp =
   getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
 export const auth: Auth = getAuth(app);
 
+function getOrInitFirestore(): Firestore {
+  const g = globalThis as Record<string, unknown>;
+  const cached = g[GLOBAL_FIRESTORE_KEY] as Firestore | undefined;
+  if (cached) {
+    return cached;
+  }
+
+  let instance: Firestore;
+  try {
+    const settings: FirestoreSettings = {
+      experimentalAutoDetectLongPolling: true,
+    };
+    instance = initializeFirestore(app, settings, firebaseConfig.firestoreDatabaseId);
+  } catch {
+    instance = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+
+  g[GLOBAL_FIRESTORE_KEY] = instance;
+  return instance;
+}
+
 // CRITICAL: Explicitly pass firebaseConfig.firestoreDatabaseId for Enterprise Firestore
-export const db: Firestore = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db: Firestore = getOrInitFirestore();
 
 export enum OperationType {
   CREATE = 'create',
@@ -63,9 +94,43 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+async function isFirestoreEndpointReachable(): Promise<boolean> {
+  if (typeof fetch !== 'function') return true;
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 4500);
+  try {
+    const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      firebaseConfig.projectId
+    )}/databases/${encodeURIComponent(firebaseConfig.firestoreDatabaseId)}/documents/test/connection`;
+    const response = await fetch(endpoint, {
+      method: 'GET',
+      headers: {
+        'X-Goog-Api-Key': firebaseConfig.apiKey,
+      },
+      signal: controller.signal,
+    });
+    // Any HTTP response (including 403 PERMISSION_DENIED) confirms Firestore backend reachability
+    return response.status > 0;
+  } catch {
+    return false;
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+}
+
 async function testConnection(): Promise<void> {
   if (typeof window === 'undefined') return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  const g = globalThis as Record<string, unknown>;
+  if (g[GLOBAL_FIRESTORE_TEST_KEY]) return;
+  g[GLOBAL_FIRESTORE_TEST_KEY] = true;
+
   try {
+    const reachable = await isFirestoreEndpointReachable();
+    if (!reachable) {
+      console.warn('Firestore backend unreachable on this network; continuing in local offline mode.');
+      return;
+    }
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
@@ -74,4 +139,18 @@ async function testConnection(): Promise<void> {
   }
 }
 
-void testConnection();
+function scheduleConnectionTest(): void {
+  if (typeof window === 'undefined') return;
+  const run = () => {
+    window.setTimeout(() => {
+      void testConnection();
+    }, 300);
+  };
+  if (document.readyState === 'complete') {
+    run();
+  } else {
+    window.addEventListener('load', run, { once: true });
+  }
+}
+
+scheduleConnectionTest();

@@ -531,8 +531,20 @@ export async function listFormResponses(
 }
 
 // ==========================================
-// GOOGLE CALENDAR API (v3)
+// GOOGLE CALENDAR API (v3) & MEET SCHEDULING
 // ==========================================
+
+export function safeHttpsUrl(rawUrl?: string | null): string | null {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
 
 export interface CalendarSummary {
   id: string;
@@ -543,6 +555,12 @@ export interface CalendarSummary {
   accessRole?: string;
 }
 
+export interface CalendarConferenceEntryPoint {
+  entryPointType?: string;
+  uri?: string;
+  label?: string;
+}
+
 export interface CalendarEvent {
   id: string;
   summary?: string;
@@ -551,6 +569,19 @@ export interface CalendarEvent {
   htmlLink?: string;
   hangoutLink?: string;
   status?: string;
+  conferenceData?: {
+    conferenceId?: string;
+    conferenceSolution?: {
+      name?: string;
+      iconUri?: string;
+    };
+    entryPoints?: CalendarConferenceEntryPoint[];
+  };
+  attendees?: Array<{
+    email: string;
+    displayName?: string;
+    responseStatus?: string;
+  }>;
   start?: {
     dateTime?: string;
     date?: string;
@@ -561,6 +592,15 @@ export interface CalendarEvent {
     date?: string;
     timeZone?: string;
   };
+}
+
+export function extractMeetUriFromEvent(ev: CalendarEvent): string | null {
+  const direct = safeHttpsUrl(ev.hangoutLink);
+  if (direct) return direct;
+  const videoEntry = ev.conferenceData?.entryPoints?.find(
+    (ep) => ep.entryPointType === 'video' && ep.uri
+  );
+  return safeHttpsUrl(videoEntry?.uri);
 }
 
 export async function listCalendars(
@@ -583,7 +623,7 @@ export async function listCalendarEvents(
     timeMin: lookback,
     singleEvents: 'true',
     orderBy: 'startTime',
-    maxResults: '25',
+    maxResults: '40',
   });
   const data = await requestGoogleApi<{ items?: CalendarEvent[] }>(
     `https://www.googleapis.com/calendar/v3/calendars/${safeCalendarId}/events?${params.toString()}`,
@@ -601,29 +641,58 @@ export async function createCalendarEvent(
     location?: string;
     startDateTime: string;
     endDateTime: string;
+    attachGoogleMeet?: boolean;
+    attendees?: string[];
   }
 ): Promise<CalendarEvent> {
   const safeCalendarId = encodeId(calendarId || 'primary');
   const timeZone =
     Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+
+  const body: Record<string, unknown> = {
+    summary: payload.summary.trim(),
+    description: payload.description?.trim() || undefined,
+    location: payload.location?.trim() || undefined,
+    start: {
+      dateTime: new Date(payload.startDateTime).toISOString(),
+      timeZone,
+    },
+    end: {
+      dateTime: new Date(payload.endDateTime).toISOString(),
+      timeZone,
+    },
+  };
+
+  if (payload.attendees && payload.attendees.length > 0) {
+    const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const validAttendees = payload.attendees
+      .map((email) => email.trim().toLowerCase())
+      .filter((email) => emailPattern.test(email))
+      .slice(0, 30)
+      .map((email) => ({ email }));
+    if (validAttendees.length > 0) {
+      body.attendees = validAttendees;
+    }
+  }
+
+  if (payload.attachGoogleMeet) {
+    body.conferenceData = {
+      createRequest: {
+        requestId: `iqro-meet-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+        conferenceSolutionKey: {
+          type: 'hangoutsMeet',
+        },
+      },
+    };
+  }
+
+  const queryStr = payload.attachGoogleMeet ? '?conferenceDataVersion=1' : '';
   return requestGoogleApi<CalendarEvent>(
-    `https://www.googleapis.com/calendar/v3/calendars/${safeCalendarId}/events`,
+    `https://www.googleapis.com/calendar/v3/calendars/${safeCalendarId}/events${queryStr}`,
     accessToken,
     {
       method: 'POST',
-      body: JSON.stringify({
-        summary: payload.summary.trim(),
-        description: payload.description?.trim() || undefined,
-        location: payload.location?.trim() || undefined,
-        start: {
-          dateTime: new Date(payload.startDateTime).toISOString(),
-          timeZone,
-        },
-        end: {
-          dateTime: new Date(payload.endDateTime).toISOString(),
-          timeZone,
-        },
-      }),
+      body: JSON.stringify(body),
     }
   );
 }
@@ -637,6 +706,231 @@ export async function deleteCalendarEvent(
   const safeEventId = encodeId(eventId);
   await requestGoogleApi<Record<string, unknown>>(
     `https://www.googleapis.com/calendar/v3/calendars/${safeCalendarId}/events/${safeEventId}`,
+    accessToken,
+    { method: 'DELETE' }
+  );
+}
+
+// ==========================================
+// GOOGLE DRIVE SYNC API (v3)
+// ==========================================
+
+export interface DriveSyncFile {
+  id: string;
+  name: string;
+  mimeType: string;
+  size?: string;
+  modifiedTime?: string;
+  webViewLink?: string;
+  appProperties?: Record<string, string>;
+}
+
+function escapeDriveQueryString(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+}
+
+export async function findOrCreateDriveFolder(
+  accessToken: string,
+  folderName: string,
+  parentId?: string
+): Promise<DriveSyncFile> {
+  const safeName = escapeDriveQueryString(folderName.trim());
+  const parentClause = parentId
+    ? ` and '${escapeDriveQueryString(parentId)}' in parents`
+    : " and 'root' in parents";
+  const q = encodeURIComponent(
+    `name='${safeName}' and mimeType='application/vnd.google-apps.folder' and trashed=false${parentClause}`
+  );
+  const fields = encodeURIComponent('files(id,name,mimeType,modifiedTime,webViewLink)');
+  const existing = await requestGoogleApi<{ files?: DriveSyncFile[] }>(
+    `https://www.googleapis.com/drive/v3/files?q=${q}&fields=${fields}&pageSize=5`,
+    accessToken
+  );
+
+  if (existing.files && existing.files.length > 0) {
+    return existing.files[0];
+  }
+
+  const metadata: Record<string, unknown> = {
+    name: folderName.trim(),
+    mimeType: 'application/vnd.google-apps.folder',
+  };
+  if (parentId) {
+    metadata.parents = [parentId];
+  }
+
+  return requestGoogleApi<DriveSyncFile>(
+    'https://www.googleapis.com/drive/v3/files?fields=id,name,mimeType,modifiedTime,webViewLink',
+    accessToken,
+    {
+      method: 'POST',
+      body: JSON.stringify(metadata),
+    }
+  );
+}
+
+export async function listDriveFilesInFolder(
+  accessToken: string,
+  folderId: string,
+  pageSize = 50
+): Promise<DriveSyncFile[]> {
+  const safeFolder = escapeDriveQueryString(folderId.trim());
+  const q = encodeURIComponent(`'${safeFolder}' in parents and trashed=false`);
+  const fields = encodeURIComponent(
+    'files(id,name,mimeType,size,modifiedTime,webViewLink,appProperties)'
+  );
+  const orderBy = encodeURIComponent('modifiedTime desc');
+  const data = await requestGoogleApi<{ files?: DriveSyncFile[] }>(
+    `https://www.googleapis.com/drive/v3/files?q=${q}&fields=${fields}&orderBy=${orderBy}&pageSize=${Math.min(Math.max(1, pageSize), 100)}`,
+    accessToken
+  );
+  return data.files || [];
+}
+
+export async function findDriveFileByNameInFolder(
+  accessToken: string,
+  folderId: string,
+  fileName: string
+): Promise<DriveSyncFile | null> {
+  const safeFolder = escapeDriveQueryString(folderId.trim());
+  const safeName = escapeDriveQueryString(fileName.trim());
+  const q = encodeURIComponent(
+    `name='${safeName}' and '${safeFolder}' in parents and trashed=false`
+  );
+  const fields = encodeURIComponent(
+    'files(id,name,mimeType,size,modifiedTime,webViewLink,appProperties)'
+  );
+  const data = await requestGoogleApi<{ files?: DriveSyncFile[] }>(
+    `https://www.googleapis.com/drive/v3/files?q=${q}&fields=${fields}&pageSize=5`,
+    accessToken
+  );
+  return data.files && data.files.length > 0 ? data.files[0] : null;
+}
+
+export async function uploadDriveMultipartFile(
+  accessToken: string,
+  params: {
+    name: string;
+    mimeType: string;
+    data: Blob | string;
+    folderId?: string;
+    existingFileId?: string;
+    description?: string;
+    appProperties?: Record<string, string>;
+  }
+): Promise<DriveSyncFile> {
+  const boundary = `iqro_drive_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+  const metadata: Record<string, unknown> = {
+    name: params.name.trim(),
+    mimeType: params.mimeType,
+  };
+  if (!params.existingFileId && params.folderId) {
+    metadata.parents = [params.folderId];
+  }
+  if (params.description) {
+    metadata.description = params.description;
+  }
+  if (params.appProperties) {
+    metadata.appProperties = params.appProperties;
+  }
+
+  const contentBlob =
+    typeof params.data === 'string'
+      ? new Blob([params.data], { type: params.mimeType })
+      : params.data;
+
+  const preamble =
+    `--${boundary}\r\n` +
+    'Content-Type: application/json; charset=UTF-8\r\n\r\n' +
+    `${JSON.stringify(metadata)}\r\n` +
+    `--${boundary}\r\n` +
+    `Content-Type: ${params.mimeType}\r\n\r\n`;
+  const closing = `\r\n--${boundary}--`;
+
+  const multipartBody = new Blob([preamble, contentBlob, closing], {
+    type: `multipart/related; boundary=${boundary}`,
+  });
+
+  const fields = encodeURIComponent('id,name,mimeType,size,modifiedTime,webViewLink,appProperties');
+  const url = params.existingFileId
+    ? `https://www.googleapis.com/upload/drive/v3/files/${encodeId(params.existingFileId)}?uploadType=multipart&fields=${fields}`
+    : `https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=${fields}`;
+
+  const response = await fetch(url, {
+    method: params.existingFileId ? 'PATCH' : 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': `multipart/related; boundary=${boundary}`,
+    },
+    body: multipartBody,
+  });
+
+  const rawText = await response.text();
+  let parsed: Record<string, unknown> = {};
+  if (rawText) {
+    try {
+      parsed = JSON.parse(rawText) as Record<string, unknown>;
+    } catch {
+      parsed = { rawText };
+    }
+  }
+
+  if (!response.ok) {
+    const errObj = parsed.error as { message?: string; status?: string } | undefined;
+    throw new GoogleWorkspaceApiError(
+      errObj?.message || `Google Drive upload failed with status ${response.status}`,
+      response.status,
+      errObj?.status
+    );
+  }
+
+  return parsed as unknown as DriveSyncFile;
+}
+
+export async function downloadDriveFileBlob(
+  accessToken: string,
+  fileId: string
+): Promise<Blob> {
+  const response = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeId(fileId)}?alt=media`,
+    {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+    }
+  );
+
+  if (!response.ok) {
+    let message = `Google Drive download failed with status ${response.status}`;
+    let apiStatus: string | undefined;
+    try {
+      const errJson = (await response.json()) as { error?: { message?: string; status?: string } };
+      if (errJson?.error?.message) message = errJson.error.message;
+      apiStatus = errJson?.error?.status;
+    } catch {
+      // Ignore parse error
+    }
+    throw new GoogleWorkspaceApiError(message, response.status, apiStatus);
+  }
+
+  return response.blob();
+}
+
+export async function downloadDriveFileJson<T>(
+  accessToken: string,
+  fileId: string
+): Promise<T> {
+  const blob = await downloadDriveFileBlob(accessToken, fileId);
+  const text = await blob.text();
+  return JSON.parse(text) as T;
+}
+
+export async function deleteDriveFile(
+  accessToken: string,
+  fileId: string
+): Promise<void> {
+  await requestGoogleApi<Record<string, unknown>>(
+    `https://www.googleapis.com/drive/v3/files/${encodeId(fileId)}`,
     accessToken,
     { method: 'DELETE' }
   );

@@ -6,7 +6,10 @@ export interface PdfExportOptions {
   filename?: string;
 }
 
-export async function exportElementToPdf({ element, filename }: PdfExportOptions): Promise<void> {
+export async function renderElementToPdf({
+  element,
+  filename,
+}: PdfExportOptions): Promise<{ pdf: jsPDF; blob: Blob; filename: string }> {
   if (typeof document !== 'undefined' && 'fonts' in document) {
     try {
       await (document as Document & { fonts: FontFaceSet }).fonts.ready;
@@ -82,5 +85,11 @@ export async function exportElementToPdf({ element, filename }: PdfExportOptions
 
   const dateSlug = new Date().toISOString().slice(0, 10);
   const safeFilename = filename || `IQRO-Learning-Progress-${dateSlug}.pdf`;
-  pdf.save(safeFilename);
+  const blob = pdf.output('blob');
+  return { pdf, blob, filename: safeFilename };
+}
+
+export async function exportElementToPdf(options: PdfExportOptions): Promise<void> {
+  const { pdf, filename } = await renderElementToPdf(options);
+  pdf.save(filename);
 }
