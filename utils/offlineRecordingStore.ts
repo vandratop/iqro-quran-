@@ -1,3 +1,5 @@
+export type RecordingSource = 'iqro' | 'setoran' | 'rekam';
+
 export interface OfflineRecordingMeta {
     id: string;
     folder: 'IqroQuran';
@@ -12,6 +14,14 @@ export interface OfflineRecordingMeta {
     score?: number;
     durationSec?: number;
     createdAt: string;
+    source?: RecordingSource;
+    title?: string;
+    surahNumber?: number;
+    surahName?: string;
+    ayahNumber?: number;
+    driveFileId?: string;
+    driveWebViewLink?: string;
+    driveSyncedAt?: string;
 }
 
 const DB_NAME = 'iqro_offline_recordings_db';
@@ -80,6 +90,10 @@ export function buildIqroQuranFileName(params: {
     pageNumber: number;
     latinText?: string;
     mimeType?: string;
+    source?: RecordingSource;
+    surahNumber?: number;
+    ayahNumber?: number;
+    title?: string;
 }): string {
     const ext = params.mimeType?.includes('mp4')
         ? 'm4a'
@@ -89,6 +103,15 @@ export function buildIqroQuranFileName(params: {
             ? 'wav'
             : 'webm';
     const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    if (params.source === 'setoran' && params.surahNumber) {
+        const surahSlug = sanitizeFileSegment(params.title || params.latinText || `surah_${params.surahNumber}`);
+        const ayahPart = params.ayahNumber ? `_Ayah${params.ayahNumber}` : '';
+        return `IqroQuran_Setoran_S${params.surahNumber}${ayahPart}_${surahSlug}_${stamp}.${ext}`;
+    }
+    if (params.source === 'rekam') {
+        const recSlug = sanitizeFileSegment(params.title || params.latinText || 'studio_recitation');
+        return `IqroQuran_Studio_${recSlug}_${stamp}.${ext}`;
+    }
     const slug = sanitizeFileSegment(params.latinText || 'arabic');
     return `IqroQuran_Vol${params.level}_Page${params.pageNumber}_${slug}_${stamp}.${ext}`;
 }
@@ -102,14 +125,26 @@ export async function saveRecordingOffline(params: {
     latinText: string;
     score?: number;
     durationSec?: number;
+    source?: RecordingSource;
+    title?: string;
+    surahNumber?: number;
+    surahName?: string;
+    ayahNumber?: number;
+    fileNameOverride?: string;
 }): Promise<OfflineRecordingMeta> {
     const id = `rec_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-    const fileName = buildIqroQuranFileName({
-        level: params.level,
-        pageNumber: params.pageIndex + 1,
-        latinText: params.latinText,
-        mimeType: params.blob.type || 'audio/webm',
-    });
+    const fileName =
+        params.fileNameOverride ||
+        buildIqroQuranFileName({
+            level: params.level,
+            pageNumber: params.pageIndex + 1,
+            latinText: params.latinText,
+            mimeType: params.blob.type || 'audio/webm',
+            source: params.source,
+            surahNumber: params.surahNumber,
+            ayahNumber: params.ayahNumber,
+            title: params.title,
+        });
 
     const meta: OfflineRecordingMeta = {
         id,
@@ -125,6 +160,11 @@ export async function saveRecordingOffline(params: {
         score: params.score,
         durationSec: params.durationSec,
         createdAt: new Date().toISOString(),
+        source: params.source || (params.level > 0 ? 'iqro' : 'rekam'),
+        title: params.title,
+        surahNumber: params.surahNumber,
+        surahName: params.surahName,
+        ayahNumber: params.ayahNumber,
     };
 
     try {
@@ -157,6 +197,32 @@ export async function saveRecordingOffline(params: {
     const updated = [meta, ...readRecordingIndex()].slice(0, 40);
     writeRecordingIndex(updated);
     return meta;
+}
+
+export function updateOfflineRecordingDriveMeta(
+    id: string,
+    driveInfo: {
+        driveFileId: string;
+        driveWebViewLink?: string;
+        driveSyncedAt: string;
+    }
+): OfflineRecordingMeta | null {
+    const items = readRecordingIndex();
+    let updatedItem: OfflineRecordingMeta | null = null;
+    const next = items.map((item) => {
+        if (item.id !== id) return item;
+        updatedItem = {
+            ...item,
+            driveFileId: driveInfo.driveFileId,
+            driveWebViewLink: driveInfo.driveWebViewLink || item.driveWebViewLink,
+            driveSyncedAt: driveInfo.driveSyncedAt,
+        };
+        return updatedItem;
+    });
+    if (updatedItem) {
+        writeRecordingIndex(next);
+    }
+    return updatedItem;
 }
 
 export async function getOfflineRecordingBlob(id: string): Promise<Blob | null> {
