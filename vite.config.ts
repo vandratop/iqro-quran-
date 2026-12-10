@@ -20,7 +20,7 @@ export default defineConfig(() => {
       host: '0.0.0.0',
     },
     define: {
-      'global': {},
+      'global': 'globalThis',
     },
     build: {
       outDir: 'dist',

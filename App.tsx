@@ -253,13 +253,7 @@ const AppRoutes: React.FC = () => {
           </Routes>
         </motion.div>
       ) : (
-        <motion.div
-          key="app"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 0.5 }}
-          className="h-full"
-        >
+        <div className="h-full">
           <Routes>
             <Route element={<MainLayout isLoggedIn={isLoggedIn} handleLogout={handleLogout} />}>
               <Route path="/" element={<Dashboard />} />
@@ -282,6 +276,7 @@ const AppRoutes: React.FC = () => {
               <Route path="/terms" element={<TermsOfService />} />
               <Route path="/faq" element={<FAQ />} />
               <Route path="/donation" element={<Donation />} />
+              <Route path="/donation/socialbuzz" element={<Donation />} />
               <Route path="/doa-keluarga" element={<PopupEntry />} />
               <Route path="/admin/login" element={<AdminLogin />} />
               <Route 
@@ -295,7 +290,7 @@ const AppRoutes: React.FC = () => {
             </Route>
             <Route path="*" element={<Navigate to="/" />} />
           </Routes>
-        </motion.div>
+        </div>
       )}
     </AnimatePresence>
   );
@@ -345,6 +340,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({ isLoggedIn, handleLogout }) => 
   useEffect(() => {
     const hasSeenFamily = sessionStorage.getItem('hasSeenFamilyPrayerPopup') === 'true';
     const hasSeenGuide = sessionStorage.getItem('hasSeenMenuGuidePopup') === 'true';
+    const autoShowGuideAllowed = localStorage.getItem('iqro_menu_guide_auto_show') !== 'false';
     const hasFamilyNames = names.length > 0;
 
     if (hasFamilyNames && !hasSeenFamily) {
@@ -355,7 +351,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({ isLoggedIn, handleLogout }) => 
       return () => clearTimeout(timer);
     }
 
-    if (location.pathname === '/' && !showFamilyPrayerPopup && !hasSeenGuide) {
+    if (location.pathname === '/' && !showFamilyPrayerPopup && !hasSeenGuide && autoShowGuideAllowed) {
       const guideTimer = setTimeout(() => {
         sessionStorage.setItem('hasSeenMenuGuidePopup', 'true');
         setMenuGuideTab('sidebar');
@@ -367,8 +363,10 @@ const MainLayout: React.FC<MainLayoutProps> = ({ isLoggedIn, handleLogout }) => 
 
   const handleCloseFamilyPrayerPopup = () => {
     setShowFamilyPrayerPopup(false);
+    const autoShowGuideAllowed = localStorage.getItem('iqro_menu_guide_auto_show') !== 'false';
     if (
       location.pathname === '/' &&
+      autoShowGuideAllowed &&
       sessionStorage.getItem('hasSeenMenuGuidePopup') !== 'true'
     ) {
       sessionStorage.setItem('hasSeenMenuGuidePopup', 'true');
@@ -378,8 +376,8 @@ const MainLayout: React.FC<MainLayoutProps> = ({ isLoggedIn, handleLogout }) => 
   };
   
   return (
-    <div className={`${theme} font-sans w-full max-w-full overflow-x-clip`}>
-      <div className="bg-soft-white dark:bg-dark-blue text-gray-800 dark:text-gray-200 min-h-screen w-full max-w-full overflow-x-clip">
+    <div className={`${theme} font-sans w-full max-w-full`}>
+      <div className="bg-soft-white dark:bg-dark-blue text-gray-800 dark:text-gray-200 min-h-screen w-full max-w-full">
         <div className="flex w-full min-w-0">
           {!isReadingMode && (
             <Sidebar
@@ -408,7 +406,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({ isLoggedIn, handleLogout }) => 
                 installPrompt={installPrompt} // NEW: Pass installPrompt
                 setInstallPrompt={setInstallPrompt} // NEW: Pass setInstallPrompt
              />}
-            <main className="flex-1 min-w-0 w-full max-w-full p-3 sm:p-4 md:p-6 pb-24 md:pb-8 overflow-y-auto overflow-x-clip">
+            <main className="flex-1 min-w-0 w-full max-w-full p-3 sm:p-4 md:p-6 pb-24 md:pb-8">
               <div className="h-full min-w-0 w-full" style={zoom !== 1 ? { zoom } : undefined}>
                 <Outlet />
               </div>
@@ -465,7 +463,7 @@ const Header: React.FC<HeaderProps> = ({ onMenuClick, onSettingsClick, onOpenGui
     };
 
     return (
-        <header dir={isRTL ? 'rtl' : 'ltr'} className="sticky top-0 w-full bg-soft-white/95 dark:bg-dark-blue/95 z-40 flex items-center justify-between gap-1.5 sm:gap-2 px-2.5 py-2.5 sm:p-4 border-b border-gray-200 dark:border-gray-700">
+        <header dir={isRTL ? 'rtl' : 'ltr'} className="sticky top-0 w-full bg-soft-white dark:bg-dark-blue z-40 flex items-center justify-between gap-1.5 sm:gap-2 px-2.5 py-2.5 sm:p-4 border-b border-gray-200 dark:border-gray-700">
             <div className="flex items-center gap-1.5 sm:gap-3 min-w-0 flex-1 overflow-hidden">
                 <button
                   type="button"
@@ -559,14 +557,25 @@ const Sidebar: React.FC<{ isSidebarOpen: boolean; setSidebarOpen: (isOpen: boole
     const [isMurotalMenuOpen, setIsMurotalMenuOpen] = useState<boolean>(() =>
       location.pathname.startsWith('/murotal')
     );
+    const [isDonationMenuOpen, setIsDonationMenuOpen] = useState<boolean>(() =>
+      location.pathname.startsWith('/donation')
+    );
 
     useEffect(() => {
       if (location.pathname.startsWith('/murotal')) {
         setIsMurotalMenuOpen(true);
       }
+      if (location.pathname.startsWith('/donation')) {
+        setIsDonationMenuOpen(true);
+      }
     }, [location.pathname]);
 
     const currentMurotalTab = new URLSearchParams(location.search).get('tab') === 'video' ? 'video' : 'audio';
+    const currentDonationTab =
+      location.pathname === '/donation/socialbuzz' ||
+      new URLSearchParams(location.search).get('tab') === 'socialbuzz'
+        ? 'socialbuzz'
+        : 'pi';
 
     const navItems = [
         { path: '/', icon: HomeIcon, label: t('dashboard' as TranslationKeys) },
@@ -589,7 +598,7 @@ const Sidebar: React.FC<{ isSidebarOpen: boolean; setSidebarOpen: (isOpen: boole
         { path: '/privacy', icon: ShieldCheck, label: t('privacyPolicy' as TranslationKeys) },
         { path: '/terms', icon: FileText, label: t('termsOfService' as TranslationKeys) },
         { path: '/faq', icon: HelpCircle, label: t('faq' as TranslationKeys) },
-        { path: '/donation', icon: Coins, label: t('donation' as TranslationKeys) },
+        { path: '/donation', icon: Coins, label: t('donation' as TranslationKeys), isDonationDropdown: true },
     ];
 
     const drawerPositionClass = isRTL
@@ -709,21 +718,74 @@ const Sidebar: React.FC<{ isSidebarOpen: boolean; setSidebarOpen: (isOpen: boole
                         <span className="leading-snug break-words min-w-0">{t('menuGuideBtnLabel' as TranslationKeys)}</span>
                       </button>
                     </li>
-                    {staticItems.map(item => (
-                        <li key={item.label}>
-                          {item.type === 'link' ? (
-                              <a href={item.href} target={item.href.startsWith('http') ? '_blank' : '_self'} rel="noopener noreferrer" className="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 min-h-[44px] text-start">
-                                 <item.icon className="h-5 w-5 shrink-0" />
-                                 <span className="font-medium leading-snug break-words min-w-0">{item.label}</span>
-                              </a>
-                          ) : (
-                            <Link to={item.path!} onClick={() => setSidebarOpen(false)} className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors min-h-[44px] text-start ${location.pathname === item.path ? 'bg-emerald-light/30 text-emerald-dark dark:bg-emerald-dark/50 dark:text-white' : 'hover:bg-gray-100 dark:hover:bg-gray-700'}`}>
-                                <item.icon className="h-5 w-5 shrink-0" />
-                                <span className="font-medium leading-snug break-words min-w-0">{item.label}</span>
-                            </Link>
-                          )}
-                        </li>
-                    ))}
+                    {staticItems.map(item => {
+                        if ('isDonationDropdown' in item && item.isDonationDropdown) {
+                          const isDonationActive = location.pathname.startsWith('/donation');
+                          return (
+                            <li key={item.path}>
+                              <button
+                                type="button"
+                                onClick={() => setIsDonationMenuOpen(prev => !prev)}
+                                aria-expanded={isDonationMenuOpen}
+                                className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg transition-colors min-h-[44px] text-start ${isDonationActive ? 'bg-emerald-light/30 text-emerald-dark dark:bg-emerald-dark/50 dark:text-white' : 'hover:bg-gray-100 dark:hover:bg-gray-700'}`}
+                              >
+                                <span className="flex items-center gap-3 min-w-0">
+                                  <item.icon className="h-5 w-5 shrink-0" />
+                                  <span className="font-medium leading-snug break-words min-w-0">{item.label}</span>
+                                </span>
+                                <ChevronDown className={`h-4 w-4 shrink-0 transition-transform duration-200 ${isDonationMenuOpen ? 'rotate-180' : ''}`} />
+                              </button>
+                              {isDonationMenuOpen && (
+                                <ul className={`mt-1 space-y-1 ${isRTL ? 'pr-7' : 'pl-7'}`}>
+                                  <li>
+                                    <Link
+                                      to="/donation?tab=pi"
+                                      onClick={() => setSidebarOpen(false)}
+                                      className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors min-h-[40px] ${
+                                        isDonationActive && currentDonationTab === 'pi'
+                                          ? 'bg-emerald-dark text-white font-bold shadow-sm'
+                                          : 'text-slate-700 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-gray-700 font-medium'
+                                      }`}
+                                    >
+                                      <Coins className="h-4 w-4 shrink-0" />
+                                      <span className="truncate">{t('donationSubPiCoin' as TranslationKeys)}</span>
+                                    </Link>
+                                  </li>
+                                  <li>
+                                    <Link
+                                      to="/donation?tab=socialbuzz"
+                                      onClick={() => setSidebarOpen(false)}
+                                      className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors min-h-[40px] ${
+                                        isDonationActive && currentDonationTab === 'socialbuzz'
+                                          ? 'bg-emerald-dark text-white font-bold shadow-sm'
+                                          : 'text-slate-700 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-gray-700 font-medium'
+                                      }`}
+                                    >
+                                      <Heart className="h-4 w-4 shrink-0" />
+                                      <span className="truncate">{t('donationSubSocialBuzz' as TranslationKeys)}</span>
+                                    </Link>
+                                  </li>
+                                </ul>
+                              )}
+                            </li>
+                          );
+                        }
+                        return (
+                          <li key={item.label}>
+                            {item.type === 'link' ? (
+                                <a href={item.href} target={item.href.startsWith('http') ? '_blank' : '_self'} rel="noopener noreferrer" className="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 min-h-[44px] text-start">
+                                   <item.icon className="h-5 w-5 shrink-0" />
+                                   <span className="font-medium leading-snug break-words min-w-0">{item.label}</span>
+                                </a>
+                            ) : (
+                              <Link to={item.path!} onClick={() => setSidebarOpen(false)} className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors min-h-[44px] text-start ${location.pathname === item.path ? 'bg-emerald-light/30 text-emerald-dark dark:bg-emerald-dark/50 dark:text-white' : 'hover:bg-gray-100 dark:hover:bg-gray-700'}`}>
+                                  <item.icon className="h-5 w-5 shrink-0" />
+                                  <span className="font-medium leading-snug break-words min-w-0">{item.label}</span>
+                              </Link>
+                            )}
+                          </li>
+                        );
+                    })}
                 </ul>
               </nav>
                <div className="text-center text-xs text-gray-400 p-4 border-t border-gray-200 dark:border-gray-700">
@@ -747,7 +809,7 @@ const BottomNav: React.FC = () => {
     ];
     
     return (
-        <nav className="fixed bottom-0 left-0 right-0 bg-white/90 dark:bg-dark-blue-card/90 backdrop-blur-md border-t border-gray-200 dark:border-gray-700 md:hidden z-30 px-1">
+        <nav className="fixed bottom-0 left-0 right-0 bg-white dark:bg-dark-blue-card border-t border-gray-200 dark:border-gray-700 md:hidden z-30 px-1 shadow-[0_-4px_12px_rgba(0,0,0,0.06)]">
             <div className="flex justify-around items-center h-16 w-full max-w-full">
                 {navItems.map(item => (
                     <Link 

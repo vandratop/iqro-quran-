@@ -16,7 +16,8 @@
     <meta name="application-name" content="IQRO Quran Digital">
     <meta name="author" content="Te_eR™ Inovative">
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
-    <link rel="canonical" href="https://iqroquran.app/" />
+    <meta name="googlebot" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+    <link rel="canonical" href="https://iqroalquran.vercel.app/" />
 
     <!-- Favicon & Apple Touch Icons -->
     <link rel="icon" type="image/gif" href="/favicon.gif">
@@ -31,17 +32,19 @@
 
     <!-- OpenGraph / Facebook / WhatsApp -->
     <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://iqroalquran.vercel.app/" />
     <meta property="og:site_name" content="IQRO Quran Digital" />
     <meta property="og:title" content="IQRO Quran Digital – Learn Iqro, Read Al-Qur'an &amp; Tajwid" />
     <meta property="og:description" content="Learn Iqro Vol. 1–6, read Al-Qur'an Mushaf, listen to Murotal, study Tajwid & Tafsir, and practice recitation offline with IQRO QURAN." />
-    <meta property="og:image" content="/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg" />
+    <meta property="og:image" content="https://iqroalquran.vercel.app/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg" />
     <meta property="og:locale" content="en_US" />
 
     <!-- Twitter / X Card -->
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:url" content="https://iqroalquran.vercel.app/" />
     <meta name="twitter:title" content="IQRO Quran Digital – Learn Iqro, Read Al-Qur'an &amp; Tajwid" />
     <meta name="twitter:description" content="Learn Iqro Vol. 1–6, read Al-Qur'an Mushaf, listen to Murotal, study Tajwid & Tafsir, and practice recitation offline with IQRO QURAN." />
-    <meta name="twitter:image" content="/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg" />
+    <meta name="twitter:image" content="https://iqroalquran.vercel.app/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg" />
 
     <!-- Schema.org Structured Data (JSON-LD) -->
     <script id="iqro-jsonld" type="application/ld+json">
@@ -50,11 +53,16 @@
         "@type": "WebApplication",
         "name": "IQRO Quran Digital",
         "alternateName": "IQRO QURAN",
+        "url": "https://iqroalquran.vercel.app/",
         "applicationCategory": "EducationalApplication",
         "operatingSystem": "All",
         "inLanguage": "en",
         "description": "Learn Iqro Vol. 1–6, read Al-Qur'an Mushaf, listen to Murotal, study Tajwid & Tafsir, and practice recitation offline with IQRO QURAN.",
         "keywords": "IQRO QURAN, IQRO Quran Digital, Learn Iqro, Iqro 1-6, Read Quran, Digital Mushaf, Tajwid, Tafsir, Murotal, Quran Recitation, Offline Quran App",
+        "author": {
+          "@type": "Organization",
+          "name": "Te_eR Innovative"
+        },
         "offers": {
           "@type": "Offer",
           "price": "0",
@@ -83,7 +91,6 @@
       html {
         width: 100%;
         max-width: 100%;
-        overflow-x: clip;
         -webkit-tap-highlight-color: transparent;
         -webkit-text-size-adjust: 100%;
         scroll-behavior: smooth;
@@ -91,7 +98,7 @@
       body { 
         width: 100%;
         max-width: 100%;
-        overflow-x: clip;
+        overflow-x: hidden;
         touch-action: manipulation;
         font-family: 'Poppins', sans-serif;
         line-height: 1.6;
@@ -107,7 +114,6 @@
       #root { 
         width: 100%;
         max-width: 100%;
-        overflow-x: clip;
         min-height: 100vh; 
         display: flex; 
         flex-direction: column;
