@@ -1,4 +1,4 @@
-const CACHE_NAME = 'iqro-quran-v10';
+const CACHE_NAME = 'iqro-quran-v11';
 const MUROTAL_AUDIO_CACHE = 'iqro-murotal-audio-v1';
 const ASSETS_TO_CACHE = [
   '/',
@@ -128,11 +128,14 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Never intercept Google OAuth, Firebase Auth, or Google Workspace APIs
+  // Never intercept Google OAuth, Firebase Auth/Firestore, or Google Workspace APIs
   if (
     url.hostname === 'accounts.google.com' ||
     url.hostname === 'apis.google.com' ||
+    url.hostname === 'www.google.com' ||
     url.hostname.endsWith('.firebaseapp.com') ||
+    url.hostname.endsWith('.firebaseio.com') ||
+    url.hostname.endsWith('.firebase.com') ||
     (url.hostname.endsWith('.googleapis.com') && url.hostname !== 'fonts.googleapis.com')
   ) {
     return;
