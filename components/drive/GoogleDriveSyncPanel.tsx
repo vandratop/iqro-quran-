@@ -1,0 +1,943 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  BookOpen,
+  CheckCircle2,
+  CloudUpload,
+  Download,
+  ExternalLink,
+  FolderOpen,
+  HardDrive,
+  Loader2,
+  Mic,
+  Pause,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  ShieldAlert,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import { User } from 'firebase/auth';
+import { TranslationKeys, useTranslation } from '../../contexts/LanguageContext';
+import {
+  getCurrentWorkspaceUser,
+  getWorkspaceAccessToken,
+  googleWorkspaceSignIn,
+  invalidateWorkspaceAccessToken,
+} from '../../services/googleWorkspaceAuth';
+import {
+  downloadDriveFileBlob,
+  DriveSyncFile,
+  GoogleWorkspaceApiError,
+  safeHttpsUrl,
+} from '../../services/googleWorkspaceApi';
+import {
+  deleteDriveSyncedFile,
+  downloadAndSaveDriveRecordingLocally,
+  DRIVE_PROGRESS_FILE_NAME,
+  DRIVE_RECORDINGS_FOLDER_NAME,
+  DRIVE_ROOT_FOLDER_NAME,
+  DriveSyncInventory,
+  fetchDriveSyncInventory,
+  getLocalProgressSummary,
+  restoreReadingProgressFromDrive,
+  syncAllVoiceRecordingsToDrive,
+  syncLocalRecordingToDrive,
+  syncReadingProgressToDrive,
+} from '../../services/driveSyncService';
+import {
+  getOfflineRecordingBlob,
+  OFFLINE_RECORDINGS_EVENT,
+  OfflineRecordingMeta,
+} from '../../utils/offlineRecordingStore';
+import { SYNC_UPDATED_EVENT } from '../../services/syncService';
+
+export interface DriveConfirmRequest {
+  title: string;
+  description: string;
+  confirmLabel: string;
+  isDestructive?: boolean;
+  onConfirm: () => Promise<void>;
+}
+
+interface GoogleDriveSyncPanelProps {
+  externalAccessToken?: string | null;
+  externalUser?: User | null;
+  onRequireAuth?: () => void;
+  onApiError?: (err: unknown) => void;
+  onConfirmAction?: (req: DriveConfirmRequest) => void;
+  compact?: boolean;
+}
+
+function formatBytes(bytes?: number | string): string {
+  const num = Number(bytes || 0);
+  if (!Number.isFinite(num) || num <= 0) return '—';
+  if (num < 1024) return `${num} B`;
+  if (num < 1024 * 1024) return `${(num / 1024).toFixed(1)} KB`;
+  return `${(num / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function formatShortDate(iso?: string): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  try {
+    return d.toLocaleString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return iso;
+  }
+}
+
+const GoogleDriveSyncPanel: React.FC<GoogleDriveSyncPanelProps> = ({
+  externalAccessToken,
+  externalUser,
+  onRequireAuth,
+  onApiError,
+  onConfirmAction,
+  compact = false,
+}) => {
+  const { t, isRTL } = useTranslation();
+
+  const tr = useCallback(
+    (key: string, vars?: Record<string, string>) => {
+      let text = t(key as TranslationKeys);
+      if (vars) {
+        Object.entries(vars).forEach(([k, v]) => {
+          text = text.replace(new RegExp(`\\{\\{${k}\\}\\}`, 'g'), v);
+        });
+      }
+      return text;
+    },
+    [t]
+  );
+
+  const [localToken, setLocalToken] = useState<string | null>(
+    () => externalAccessToken || getWorkspaceAccessToken()
+  );
+  const [localUser, setLocalUser] = useState<User | null>(
+    () => externalUser || getCurrentWorkspaceUser()
+  );
+  const effectiveToken = externalAccessToken ?? localToken;
+  const effectiveUser = externalUser ?? localUser;
+
+  const [isAuthorizing, setIsAuthorizing] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [busyActionId, setBusyActionId] = useState<string | null>(null);
+  const [inventory, setInventory] = useState<DriveSyncInventory | null>(null);
+  const [localSummary, setLocalSummary] = useState(() => getLocalProgressSummary());
+  const [panelError, setPanelError] = useState<string | null>(null);
+  const [panelSuccess, setPanelSuccess] = useState<string | null>(null);
+
+  // Local confirmation modal when rendered outside GuruNgaji
+  const [internalConfirm, setInternalConfirm] = useState<DriveConfirmRequest | null>(null);
+  const [isConfirmExecuting, setIsConfirmExecuting] = useState(false);
+
+  // Audio playback state
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const objectUrlRef = useRef<string | null>(null);
+  const [playingAudioKey, setPlayingAudioKey] = useState<string | null>(null);
+
+  const cleanupAudio = useCallback(() => {
+    if (audioRef.current) {
+      try {
+        audioRef.current.pause();
+        audioRef.current.src = '';
+      } catch {
+        // Ignore cleanup errors
+      }
+      audioRef.current = null;
+    }
+    if (objectUrlRef.current) {
+      URL.revokeObjectURL(objectUrlRef.current);
+      objectUrlRef.current = null;
+    }
+    setPlayingAudioKey(null);
+  }, []);
+
+  useEffect(() => cleanupAudio, [cleanupAudio]);
+
+  useEffect(() => {
+    const refreshSummary = () => {
+      setLocalSummary(getLocalProgressSummary(inventory));
+    };
+    window.addEventListener(SYNC_UPDATED_EVENT, refreshSummary);
+    window.addEventListener(OFFLINE_RECORDINGS_EVENT, refreshSummary);
+    window.addEventListener('storage', refreshSummary);
+    return () => {
+      window.removeEventListener(SYNC_UPDATED_EVENT, refreshSummary);
+      window.removeEventListener(OFFLINE_RECORDINGS_EVENT, refreshSummary);
+      window.removeEventListener('storage', refreshSummary);
+    };
+  }, [inventory]);
+
+  const handleDriveError = useCallback(
+    (err: unknown) => {
+      if (err instanceof GoogleWorkspaceApiError && (err.status === 401 || err.status === 403)) {
+        invalidateWorkspaceAccessToken();
+        setLocalToken(null);
+        if (onApiError) {
+          onApiError(err);
+        } else {
+          setPanelError(tr('wsReconnectPrompt'));
+        }
+        onRequireAuth?.();
+        return;
+      }
+      const msg = err instanceof Error ? err.message : String(err);
+      setPanelError(msg);
+      onApiError?.(err);
+    },
+    [onApiError, onRequireAuth, tr]
+  );
+
+  const loadInventory = useCallback(
+    async (tokenOverride?: string) => {
+      const token = tokenOverride || effectiveToken || getWorkspaceAccessToken();
+      if (!token) return;
+      setLoading(true);
+      setPanelError(null);
+      try {
+        const inv = await fetchDriveSyncInventory(token);
+        setInventory(inv);
+        setLocalSummary(getLocalProgressSummary(inv));
+      } catch (err) {
+        handleDriveError(err);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [effectiveToken, handleDriveError]
+  );
+
+  useEffect(() => {
+    if (effectiveToken) {
+      void loadInventory(effectiveToken);
+    } else {
+      setInventory(null);
+    }
+  }, [effectiveToken, loadInventory]);
+
+  const handleAuthorizeDrive = async () => {
+    setIsAuthorizing(true);
+    setPanelError(null);
+    setPanelSuccess(null);
+    try {
+      const { user, accessToken } = await googleWorkspaceSignIn();
+      setLocalUser(user);
+      setLocalToken(accessToken);
+      await loadInventory(accessToken);
+    } catch (err) {
+      setPanelError(err instanceof Error ? err.message : tr('wsAuthFailed'));
+    } finally {
+      setIsAuthorizing(false);
+    }
+  };
+
+  const askConfirmation = (req: DriveConfirmRequest) => {
+    if (onConfirmAction) {
+      onConfirmAction(req);
+    } else {
+      setInternalConfirm(req);
+    }
+  };
+
+  const executeInternalConfirm = async () => {
+    if (!internalConfirm) return;
+    setIsConfirmExecuting(true);
+    setPanelError(null);
+    setPanelSuccess(null);
+    try {
+      await internalConfirm.onConfirm();
+      setInternalConfirm(null);
+    } catch (err) {
+      setInternalConfirm(null);
+      handleDriveError(err);
+    } finally {
+      setIsConfirmExecuting(false);
+    }
+  };
+
+  const requestSyncProgress = () => {
+    askConfirmation({
+      title: tr('wsConfirmActionTitle'),
+      description: tr('driveConfirmSyncProgress', { file: DRIVE_PROGRESS_FILE_NAME }),
+      confirmLabel: tr('driveSyncProgressBtn'),
+      onConfirm: async () => {
+        const token = effectiveToken || getWorkspaceAccessToken();
+        if (!token) {
+          onRequireAuth?.();
+          return;
+        }
+        setBusyActionId('sync-progress');
+        try {
+          await syncReadingProgressToDrive(token, inventory?.rootFolder.id);
+          await loadInventory(token);
+          setPanelSuccess(tr('driveProgressSyncSuccess'));
+        } finally {
+          setBusyActionId(null);
+        }
+      },
+    });
+  };
+
+  const requestRestoreProgress = () => {
+    if (!inventory?.progressFile) return;
+    const remoteDate = formatShortDate(
+      inventory.remoteProgressPreview?.exportedAt || inventory.progressFile.modifiedTime
+    );
+    const fileId = inventory.progressFile.id;
+    askConfirmation({
+      title: tr('wsConfirmActionTitle'),
+      description: tr('driveConfirmRestoreProgress', { date: remoteDate }),
+      confirmLabel: tr('driveRestoreProgressBtn'),
+      onConfirm: async () => {
+        const token = effectiveToken || getWorkspaceAccessToken();
+        if (!token) {
+          onRequireAuth?.();
+          return;
+        }
+        setBusyActionId('restore-progress');
+        try {
+          await restoreReadingProgressFromDrive(token, fileId);
+          await loadInventory(token);
+          setPanelSuccess(tr('driveProgressRestoreSuccess'));
+        } finally {
+          setBusyActionId(null);
+        }
+      },
+    });
+  };
+
+  const requestUploadSingleRecording = (rec: OfflineRecordingMeta) => {
+    askConfirmation({
+      title: tr('wsConfirmActionTitle'),
+      description: tr('driveConfirmUploadRecording', { name: rec.fileName }),
+      confirmLabel: tr('driveUploadToDriveBtn'),
+      onConfirm: async () => {
+        const token = effectiveToken || getWorkspaceAccessToken();
+        if (!token) {
+          onRequireAuth?.();
+          return;
+        }
+        setBusyActionId(`upload_${rec.id}`);
+        try {
+          await syncLocalRecordingToDrive(token, rec, inventory?.recordingsFolder.id);
+          await loadInventory(token);
+          setPanelSuccess(tr('driveRecordingUploadedMsg', { name: rec.fileName }));
+        } finally {
+          setBusyActionId(null);
+        }
+      },
+    });
+  };
+
+  const requestSyncAllRecordings = () => {
+    const unsyncedCount = inventory?.unsyncedLocalRecordings.length ?? localSummary.unsyncedRecordingsCount;
+    if (unsyncedCount <= 0) return;
+    askConfirmation({
+      title: tr('wsConfirmActionTitle'),
+      description: tr('driveConfirmUploadAllRecordings', { count: String(unsyncedCount) }),
+      confirmLabel: tr('driveSyncAllRecordingsBtn', { count: String(unsyncedCount) }),
+      onConfirm: async () => {
+        const token = effectiveToken || getWorkspaceAccessToken();
+        if (!token) {
+          onRequireAuth?.();
+          return;
+        }
+        setBusyActionId('sync-all-rec');
+        try {
+          const result = await syncAllVoiceRecordingsToDrive(token);
+          setInventory(result.inventory);
+          setLocalSummary(getLocalProgressSummary(result.inventory));
+          setPanelSuccess(
+            tr('driveAllRecordingsSyncedMsg', { uploaded: String(result.uploadedCount) })
+          );
+        } finally {
+          setBusyActionId(null);
+        }
+      },
+    });
+  };
+
+  const requestDownloadRemoteRecording = (file: DriveSyncFile) => {
+    askConfirmation({
+      title: tr('wsConfirmActionTitle'),
+      description: tr('driveConfirmDownloadRecording', { name: file.name }),
+      confirmLabel: tr('driveDownloadOfflineBtn'),
+      onConfirm: async () => {
+        const token = effectiveToken || getWorkspaceAccessToken();
+        if (!token) {
+          onRequireAuth?.();
+          return;
+        }
+        setBusyActionId(`dl_${file.id}`);
+        try {
+          await downloadAndSaveDriveRecordingLocally(token, file);
+          await loadInventory(token);
+          setPanelSuccess(tr('driveRecordingDownloadedMsg', { name: file.name }));
+        } finally {
+          setBusyActionId(null);
+        }
+      },
+    });
+  };
+
+  const requestDeleteRemoteFile = (file: DriveSyncFile) => {
+    askConfirmation({
+      title: tr('wsConfirmActionTitle'),
+      description: tr('driveConfirmDeleteRemoteFile', { name: file.name }),
+      confirmLabel: tr('wsDeleteBtn'),
+      isDestructive: true,
+      onConfirm: async () => {
+        const token = effectiveToken || getWorkspaceAccessToken();
+        if (!token) {
+          onRequireAuth?.();
+          return;
+        }
+        setBusyActionId(`del_${file.id}`);
+        try {
+          await deleteDriveSyncedFile(token, file.id);
+          await loadInventory(token);
+          setPanelSuccess(tr('wsActionSuccess'));
+        } finally {
+          setBusyActionId(null);
+        }
+      },
+    });
+  };
+
+  const playLocalRecording = async (rec: OfflineRecordingMeta) => {
+    const key = `local_${rec.id}`;
+    if (playingAudioKey === key) {
+      cleanupAudio();
+      return;
+    }
+    cleanupAudio();
+    try {
+      const blob = await getOfflineRecordingBlob(rec.id);
+      if (!blob) {
+        setPanelError(`Audio for "${rec.fileName}" is unavailable offline.`);
+        return;
+      }
+      const url = URL.createObjectURL(blob);
+      objectUrlRef.current = url;
+      const audio = new Audio(url);
+      audioRef.current = audio;
+      audio.onended = () => cleanupAudio();
+      audio.onerror = () => cleanupAudio();
+      setPlayingAudioKey(key);
+      await audio.play();
+    } catch (err) {
+      cleanupAudio();
+      setPanelError(err instanceof Error ? err.message : 'Playback failed');
+    }
+  };
+
+  const playRemoteRecording = async (file: DriveSyncFile) => {
+    const key = `remote_${file.id}`;
+    if (playingAudioKey === key) {
+      cleanupAudio();
+      return;
+    }
+    const token = effectiveToken || getWorkspaceAccessToken();
+    if (!token) {
+      onRequireAuth?.();
+      return;
+    }
+    cleanupAudio();
+    setBusyActionId(`play_${file.id}`);
+    try {
+      const blob = await downloadDriveFileBlob(token, file.id);
+      const url = URL.createObjectURL(blob);
+      objectUrlRef.current = url;
+      const audio = new Audio(url);
+      audioRef.current = audio;
+      audio.onended = () => cleanupAudio();
+      audio.onerror = () => cleanupAudio();
+      setPlayingAudioKey(key);
+      await audio.play();
+    } catch (err) {
+      cleanupAudio();
+      handleDriveError(err);
+    } finally {
+      setBusyActionId(null);
+    }
+  };
+
+  const sourceLabel = (rec: OfflineRecordingMeta) => {
+    if (rec.source === 'setoran') {
+      return `${tr('driveSourceSetoran')}${rec.surahNumber ? ` · S${rec.surahNumber}` : ''}${
+        rec.ayahNumber ? `:${rec.ayahNumber}` : ''
+      }`;
+    }
+    if (rec.source === 'iqro' || rec.level > 0) {
+      return `${tr('driveSourceIqro')} · Jilid ${rec.level} (${rec.pageIndex + 1})`;
+    }
+    return tr('driveSourceRekam');
+  };
+
+  const rootFolderUrl = safeHttpsUrl(inventory?.rootFolder.webViewLink);
+  const localRecordings = inventory?.localRecordings ?? [];
+  const remoteRecordings = inventory?.remoteRecordings ?? [];
+  const unsyncedCount =
+    inventory?.unsyncedLocalRecordings.length ?? localSummary.unsyncedRecordingsCount;
+
+  if (!effectiveToken) {
+    return (
+      <div
+        dir={isRTL ? 'rtl' : 'ltr'}
+        className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-5 sm:p-6 space-y-4 shadow-sm"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+              <HardDrive size={20} />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
+                {tr('driveSyncTitle')}
+              </h3>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
+                {tr('driveSyncSignInDesc')}
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 tabular-nums">
+                {tr('driveProgressLocalSummary', {
+                  surahs: String(localSummary.readSurahsCount),
+                  pages: String(localSummary.iqroCompletedPagesCount),
+                  bookmarks: String(localSummary.bookmarksCount),
+                  xp: String(localSummary.quizXp),
+                })}{' '}
+                · {localSummary.localRecordingsCount} {tr('driveRecordingsSectionTitle')}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={isAuthorizing}
+            onClick={handleAuthorizeDrive}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-xs sm:text-sm font-bold shadow-sm transition min-h-[44px] shrink-0 disabled:opacity-60"
+          >
+            {isAuthorizing ? (
+              <Loader2 size={16} className="animate-spin" />
+            ) : (
+              <CloudUpload size={16} />
+            )}
+            <span>{tr('driveSyncAuthorizeBtn')}</span>
+          </button>
+        </div>
+
+        {panelError && (
+          <div className="flex items-start gap-2 p-3 rounded-xl bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-xs">
+            <AlertCircle size={15} className="shrink-0 mt-0.5" />
+            <span className="break-words">{panelError}</span>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div dir={isRTL ? 'rtl' : 'ltr'} className="space-y-4">
+      {/* Header & Folder Strip */}
+      <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-4 sm:p-5 space-y-3 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+              <HardDrive size={20} />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
+                {tr('driveSyncTitle')}
+              </h2>
+              <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                {tr('driveSyncSubtitle')}
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 truncate">
+                {tr('driveSyncFolderLabel')}: {DRIVE_ROOT_FOLDER_NAME} / {DRIVE_RECORDINGS_FOLDER_NAME}
+                {effectiveUser?.email ? ` · ${effectiveUser.email}` : ''}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {rootFolderUrl && (
+              <a
+                href={rootFolderUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition min-h-[40px]"
+              >
+                <FolderOpen size={14} />
+                <span>{tr('driveSyncOpenFolderBtn')}</span>
+                <ExternalLink size={12} />
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={() => void loadInventory()}
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition min-h-[40px]"
+            >
+              <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
+              <span>{tr('wsRefreshBtn')}</span>
+            </button>
+          </div>
+        </div>
+
+        {panelError && (
+          <div className="flex items-start gap-2 p-3 rounded-xl bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-xs">
+            <AlertCircle size={15} className="shrink-0 mt-0.5" />
+            <span className="break-words">{panelError}</span>
+          </div>
+        )}
+
+        {panelSuccess && (
+          <div className="flex items-start gap-2 p-3 rounded-xl bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs">
+            <CheckCircle2 size={15} className="shrink-0 mt-0.5" />
+            <span className="break-words">{panelSuccess}</span>
+          </div>
+        )}
+      </div>
+
+      {/* Section Grid: Reading Progress Backup + Voice Recordings Sync */}
+      <div className={`grid grid-cols-1 ${compact ? '' : 'lg:grid-cols-12'} gap-4 items-start`}>
+        {/* Left: Quran Reading Progress Backup */}
+        <div
+          className={`${
+            compact ? '' : 'lg:col-span-5'
+          } bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-4 sm:p-5 space-y-4 shadow-sm`}
+        >
+          <div className="flex items-center gap-2">
+            <BookOpen size={17} className="text-emerald-dark dark:text-emerald-light shrink-0" />
+            <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">
+              {tr('driveProgressSectionTitle')}
+            </h3>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 space-y-2 text-xs">
+            <p className="font-semibold text-slate-800 dark:text-slate-100 tabular-nums leading-relaxed">
+              {tr('driveProgressLocalSummary', {
+                surahs: String(localSummary.readSurahsCount),
+                pages: String(localSummary.iqroCompletedPagesCount),
+                bookmarks: String(localSummary.bookmarksCount),
+                xp: String(localSummary.quizXp),
+              })}
+            </p>
+            <p className="text-slate-500 dark:text-slate-400">
+              {inventory?.progressFile
+                ? tr('driveProgressRemoteSynced', {
+                    date: formatShortDate(
+                      inventory.remoteProgressPreview?.exportedAt ||
+                        inventory.progressFile.modifiedTime
+                    ),
+                  })
+                : tr('driveProgressRemoteNone')}
+            </p>
+          </div>
+
+          <div className="flex flex-col sm:flex-row lg:flex-col gap-2.5">
+            <button
+              type="button"
+              onClick={requestSyncProgress}
+              disabled={busyActionId === 'sync-progress' || loading}
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-xs sm:text-sm font-bold transition min-h-[44px] disabled:opacity-60"
+            >
+              {busyActionId === 'sync-progress' ? (
+                <Loader2 size={15} className="animate-spin" />
+              ) : (
+                <CloudUpload size={16} />
+              )}
+              <span>{tr('driveSyncProgressBtn')}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={requestRestoreProgress}
+              disabled={!inventory?.progressFile || busyActionId === 'restore-progress' || loading}
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-dark-blue-card text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs sm:text-sm font-bold transition min-h-[44px] disabled:opacity-50"
+            >
+              {busyActionId === 'restore-progress' ? (
+                <Loader2 size={15} className="animate-spin" />
+              ) : (
+                <RotateCcw size={15} />
+              )}
+              <span>{tr('driveRestoreProgressBtn')}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Right: Voice Recordings Sync */}
+        <div
+          className={`${
+            compact ? '' : 'lg:col-span-7'
+          } bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-4 sm:p-5 space-y-4 shadow-sm`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div>
+              <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                <Mic size={17} className="text-emerald-dark dark:text-emerald-light shrink-0" />
+                <span>{tr('driveRecordingsSectionTitle')}</span>
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                {tr('driveRecordingsSummary', {
+                  local: String(localRecordings.length),
+                  unsynced: String(unsyncedCount),
+                  remote: String(remoteRecordings.length),
+                })}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={requestSyncAllRecordings}
+              disabled={unsyncedCount === 0 || busyActionId === 'sync-all-rec' || loading}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-xs font-bold transition min-h-[40px] disabled:opacity-50"
+            >
+              {busyActionId === 'sync-all-rec' ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <Upload size={14} />
+              )}
+              <span>{tr('driveSyncAllRecordingsBtn', { count: String(unsyncedCount) })}</span>
+            </button>
+          </div>
+
+          {/* Local Recordings List */}
+          {localRecordings.length === 0 ? (
+            <p className="text-xs text-slate-500 dark:text-slate-400 py-2">
+              {tr('driveNoLocalRecordings')}
+            </p>
+          ) : (
+            <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+              {localRecordings.map((rec) => {
+                const isSynced = Boolean(rec.driveFileId);
+                const isPlaying = playingAudioKey === `local_${rec.id}`;
+                const isUploading = busyActionId === `upload_${rec.id}`;
+                const driveLink = safeHttpsUrl(rec.driveWebViewLink);
+                return (
+                  <div
+                    key={rec.id}
+                    className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                        {rec.fileName}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                        {sourceLabel(rec)} · {formatBytes(rec.sizeBytes)} ·{' '}
+                        <span
+                          className={
+                            isSynced
+                              ? 'text-emerald-700 dark:text-emerald-300 font-semibold'
+                              : 'text-amber-700 dark:text-amber-300 font-semibold'
+                          }
+                        >
+                          {isSynced ? tr('driveSyncedStatus') : tr('driveLocalOnlyStatus')}
+                        </span>
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => void playLocalRecording(rec)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-dark-blue-card text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 min-h-[36px]"
+                      >
+                        {isPlaying ? <Pause size={13} /> : <Play size={13} />}
+                        <span>{isPlaying ? tr('stopBtn') : tr('play')}</span>
+                      </button>
+
+                      {!isSynced ? (
+                        <button
+                          type="button"
+                          disabled={isUploading}
+                          onClick={() => requestUploadSingleRecording(rec)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-dark text-white text-xs font-bold hover:bg-opacity-90 min-h-[36px] disabled:opacity-60"
+                        >
+                          {isUploading ? (
+                            <Loader2 size={13} className="animate-spin" />
+                          ) : (
+                            <CloudUpload size={13} />
+                          )}
+                          <span>{tr('driveUploadToDriveBtn')}</span>
+                        </button>
+                      ) : driveLink ? (
+                        <a
+                          href={driveLink}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-emerald-dark dark:text-emerald-light text-xs font-semibold hover:underline min-h-[36px]"
+                        >
+                          <ExternalLink size={12} />
+                          <span>{tr('wsOpenExternal')}</span>
+                        </a>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Remote Drive Voice Recordings */}
+          <div className="pt-3 border-t border-slate-200 dark:border-slate-700 space-y-2.5">
+            <h4 className="text-xs font-extrabold uppercase tracking-wide text-slate-700 dark:text-slate-200">
+              {tr('driveRemoteRecordingsTitle')} · {remoteRecordings.length}
+            </h4>
+
+            {remoteRecordings.length === 0 ? (
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {tr('driveNoRemoteRecordings')}
+              </p>
+            ) : (
+              <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                {remoteRecordings.map((rf) => {
+                  const isPlaying = playingAudioKey === `remote_${rf.id}`;
+                  const isBusyPlay = busyActionId === `play_${rf.id}`;
+                  const isBusyDl = busyActionId === `dl_${rf.id}`;
+                  const webUrl = safeHttpsUrl(rf.webViewLink);
+                  return (
+                    <div
+                      key={rf.id}
+                      className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                          {rf.name}
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                          {formatShortDate(rf.modifiedTime)} · {formatBytes(rf.size)}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={isBusyPlay}
+                          onClick={() => void playRemoteRecording(rf)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-dark-blue-card text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 min-h-[36px]"
+                        >
+                          {isBusyPlay ? (
+                            <Loader2 size={13} className="animate-spin" />
+                          ) : isPlaying ? (
+                            <Pause size={13} />
+                          ) : (
+                            <Play size={13} />
+                          )}
+                          <span>{isPlaying ? tr('stopBtn') : tr('play')}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={isBusyDl}
+                          onClick={() => requestDownloadRemoteRecording(rf)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-dark-blue-card text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 min-h-[36px]"
+                        >
+                          {isBusyDl ? (
+                            <Loader2 size={13} className="animate-spin" />
+                          ) : (
+                            <Download size={13} />
+                          )}
+                          <span>{tr('driveDownloadOfflineBtn')}</span>
+                        </button>
+
+                        {webUrl && (
+                          <a
+                            href={webUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-emerald-dark dark:text-emerald-light text-xs font-semibold hover:underline min-h-[36px]"
+                          >
+                            <ExternalLink size={12} />
+                            <span>{tr('wsOpenExternal')}</span>
+                          </a>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => requestDeleteRemoteFile(rf)}
+                          className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-red-600 dark:text-red-400 text-xs font-semibold hover:underline min-h-[36px]"
+                        >
+                          <Trash2 size={12} />
+                          <span>{tr('wsDeleteBtn')}</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Standalone Confirmation Modal when used outside GuruNgaji */}
+      {internalConfirm && (
+        <div
+          className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !isConfirmExecuting && setInternalConfirm(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-white dark:bg-dark-blue-card rounded-3xl border border-slate-200 dark:border-slate-700 shadow-2xl p-6 space-y-4"
+          >
+            <div className="flex items-start gap-3">
+              <div
+                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                  internalConfirm.isDestructive
+                    ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300'
+                    : 'bg-emerald-dark/10 text-emerald-dark dark:bg-emerald-light/15 dark:text-emerald-light'
+                }`}
+              >
+                <ShieldAlert size={20} />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
+                  {internalConfirm.title}
+                </h3>
+                <p className="text-sm text-slate-600 dark:text-slate-300 mt-1.5 leading-relaxed">
+                  {internalConfirm.description}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                disabled={isConfirmExecuting}
+                onClick={() => setInternalConfirm(null)}
+                className="px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 text-sm font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition min-h-[44px]"
+              >
+                {tr('wsCancelBtn')}
+              </button>
+              <button
+                type="button"
+                disabled={isConfirmExecuting}
+                onClick={() => void executeInternalConfirm()}
+                className={`px-5 py-2.5 rounded-xl text-white text-sm font-bold transition min-h-[44px] ${
+                  internalConfirm.isDestructive
+                    ? 'bg-red-600 hover:bg-red-700'
+                    : 'bg-emerald-dark hover:bg-opacity-90'
+                }`}
+              >
+                {isConfirmExecuting ? '...' : internalConfirm.confirmLabel}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default GoogleDriveSyncPanel;
