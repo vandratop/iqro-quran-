@@ -32,6 +32,11 @@ export const PrivacyPolicyContent: React.FC = () => {
         {t('privacyCloudStorageTitle' as TranslationKeys)}
       </h3>
       <p>{t('privacyCloudStorageDesc' as TranslationKeys)}</p>
+
+      <h3 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
+        {t('privacyGoogleWorkspaceTitle' as TranslationKeys)}
+      </h3>
+      <p>{t('privacyGoogleWorkspaceDesc' as TranslationKeys)}</p>
     </div>
   );
 };
@@ -67,6 +72,11 @@ export const TermsOfServiceContent: React.FC = () => {
         {t('termsLearningResponsibilityTitle' as TranslationKeys)}
       </h3>
       <p>{t('termsLearningResponsibilityDesc' as TranslationKeys)}</p>
+
+      <h3 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
+        {t('termsAiRecitationTitle' as TranslationKeys)}
+      </h3>
+      <p>{t('termsAiRecitationDesc' as TranslationKeys)}</p>
 
       <h3 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
         {t('termsSystemUpdatesTitle' as TranslationKeys)}
