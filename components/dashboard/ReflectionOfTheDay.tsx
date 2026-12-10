@@ -237,18 +237,18 @@ const ReflectionOfTheDay: React.FC = () => {
     <>
       <section
         aria-label={t('reflectionOfTheDay' as TranslationKeys)}
-        className="bg-gradient-to-br from-emerald-dark to-emerald-light dark:from-emerald-dark dark:to-gray-800 text-white p-4 sm:p-5 md:p-6 rounded-2xl shadow-lg relative min-h-[200px] overflow-hidden min-w-0"
+        className="bg-[#036666] dark:bg-[#054e4e] text-white p-4 sm:p-5 md:p-6 rounded-2xl shadow-md border border-[#0d9488] relative min-h-[200px] min-w-0"
       >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-white/20 text-amber-300 flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-[#024d4d] text-amber-300 flex items-center justify-center shrink-0">
               <Sparkles size={20} />
             </div>
             <div className="min-w-0">
               <h2 className="text-base sm:text-lg font-bold text-white leading-tight">
                 {t('reflectionOfTheDay' as TranslationKeys)}
               </h2>
-              <p className="text-xs text-white/80 leading-snug">
+              <p className="text-xs text-emerald-100 leading-snug">
                 {t('reflectionSubtitle' as TranslationKeys)}
               </p>
             </div>
@@ -259,7 +259,7 @@ const ReflectionOfTheDay: React.FC = () => {
               type="button"
               onClick={() => void loadReflection(true)}
               disabled={loading || refreshing}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-xs font-semibold bg-white/20 hover:bg-white/35 text-white transition min-h-[44px] disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-xs font-semibold bg-[#024d4d] hover:bg-[#013b3b] text-white transition-colors min-h-[44px] disabled:opacity-50"
               aria-label={t('newReflection' as TranslationKeys)}
               title={t('newReflection' as TranslationKeys)}
             >
@@ -271,10 +271,10 @@ const ReflectionOfTheDay: React.FC = () => {
               type="button"
               onClick={() => void handleToggleTranslationAudio()}
               disabled={!displayedTranslation || loading}
-              className={`p-2 rounded-full transition min-h-[44px] min-w-[44px] flex items-center justify-center disabled:opacity-50 ${
+              className={`p-2 rounded-full transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center disabled:opacity-50 ${
                 isSpeakingTranslation
-                  ? 'bg-amber-400 text-slate-900 animate-pulse'
-                  : 'bg-white/20 hover:bg-white/35 text-white'
+                  ? 'bg-amber-400 text-slate-900'
+                  : 'bg-[#024d4d] hover:bg-[#013b3b] text-white'
               }`}
               aria-label={t('listenTranslation' as TranslationKeys)}
               title={t('listenTranslation' as TranslationKeys)}
@@ -286,10 +286,10 @@ const ReflectionOfTheDay: React.FC = () => {
               type="button"
               onClick={handleTogglePlayAyah}
               disabled={!reflection || loading || !!error}
-              className={`p-2.5 rounded-full transition min-h-[44px] min-w-[44px] flex items-center justify-center shadow-sm disabled:opacity-50 ${
+              className={`p-2.5 rounded-full transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center shadow-sm disabled:opacity-50 ${
                 isPlayingAyah
                   ? 'bg-amber-400 text-slate-950'
-                  : 'bg-white/25 hover:bg-white/40 text-white'
+                  : 'bg-[#024d4d] hover:bg-[#013b3b] text-white'
               }`}
               aria-label={
                 isPlayingAyah

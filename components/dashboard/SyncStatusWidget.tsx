@@ -11,6 +11,7 @@ import {
   Cloud,
   LogOut,
   AlertCircle,
+  HardDrive,
 } from 'lucide-react';
 import { useTranslation, TranslationKeys } from '../../contexts/LanguageContext';
 import { useFirebase } from '../../contexts/FirebaseContext';
@@ -21,6 +22,11 @@ import {
   SyncSnapshot,
 } from '../../services/syncService';
 import { triggerHaptic } from '../../utils/haptics';
+import {
+  listOfflineRecordings,
+  OFFLINE_RECORDINGS_EVENT,
+} from '../../utils/offlineRecordingStore';
+import GoogleDriveSyncPanel from '../drive/GoogleDriveSyncPanel';
 
 function formatRelativeOrLocalTime(
   isoString: string | null,
@@ -59,6 +65,10 @@ const SyncStatusWidget: React.FC = () => {
     syncNowWithCloud,
   } = useFirebase();
   const [snapshot, setSnapshot] = useState<SyncSnapshot>(getSyncSnapshot);
+  const [localRecordingsCount, setLocalRecordingsCount] = useState(
+    () => listOfflineRecordings().length
+  );
+  const [showDriveSync, setShowDriveSync] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{
     type: 'success' | 'warning';
@@ -67,6 +77,7 @@ const SyncStatusWidget: React.FC = () => {
 
   const refreshSnapshot = useCallback(() => {
     setSnapshot(getSyncSnapshot());
+    setLocalRecordingsCount(listOfflineRecordings().length);
   }, []);
 
   useEffect(() => {
@@ -74,12 +85,14 @@ const SyncStatusWidget: React.FC = () => {
     const handleOnlineChange = () => refreshSnapshot();
 
     window.addEventListener(SYNC_UPDATED_EVENT, handleSyncUpdated);
+    window.addEventListener(OFFLINE_RECORDINGS_EVENT, handleSyncUpdated);
     window.addEventListener('storage', handleSyncUpdated);
     window.addEventListener('online', handleOnlineChange);
     window.addEventListener('offline', handleOnlineChange);
 
     return () => {
       window.removeEventListener(SYNC_UPDATED_EVENT, handleSyncUpdated);
+      window.removeEventListener(OFFLINE_RECORDINGS_EVENT, handleSyncUpdated);
       window.removeEventListener('storage', handleSyncUpdated);
       window.removeEventListener('online', handleOnlineChange);
       window.removeEventListener('offline', handleOnlineChange);
@@ -294,6 +307,38 @@ const SyncStatusWidget: React.FC = () => {
             </button>
           </>
         )}
+      </div>
+
+      {/* Google Drive Sync Bar (Quran Progress & Voice Recordings) */}
+      <div className="space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700">
+          <div className="min-w-0">
+            <p className="text-xs font-bold text-slate-800 dark:text-white flex items-center gap-1.5">
+              <HardDrive size={14} className="text-emerald-dark dark:text-emerald-light shrink-0" />
+              <span>{t('driveSyncTitle' as TranslationKeys)}</span>
+              <span className="font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
+                · {localRecordingsCount}
+              </span>
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+              {t('driveSyncSubtitle' as TranslationKeys)}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowDriveSync((prev) => !prev)}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-dark/30 dark:border-emerald-light/30 bg-white dark:bg-dark-blue-card text-emerald-dark dark:text-emerald-light hover:bg-emerald-50 dark:hover:bg-slate-800 text-xs font-bold transition shrink-0 min-h-[40px]"
+          >
+            <HardDrive size={14} />
+            <span>
+              {showDriveSync
+                ? t('driveWidgetHidePanelBtn' as TranslationKeys)
+                : t('driveWidgetOpenPanelBtn' as TranslationKeys)}
+            </span>
+          </button>
+        </div>
+
+        {showDriveSync && <GoogleDriveSyncPanel compact />}
       </div>
 
       {cloudSyncError && (
