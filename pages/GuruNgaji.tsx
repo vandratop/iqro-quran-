@@ -102,7 +102,7 @@ const GoogleSignInButton: React.FC<{
     type="button"
     onClick={onClick}
     disabled={disabled}
-    className="gsi-material-button inline-flex items-center justify-center gap-3 px-5 py-3 min-h-[46px] rounded-xl bg-white text-slate-800 border border-slate-300 hover:bg-slate-50 active:bg-slate-100 shadow-sm font-semibold text-sm transition disabled:opacity-60 disabled:cursor-not-allowed"
+    className="gsi-material-button inline-flex items-center justify-center gap-2.5 px-4 sm:px-5 py-3 min-h-[46px] w-full sm:w-auto rounded-xl bg-white text-slate-800 border border-slate-300 hover:bg-slate-50 active:bg-slate-100 shadow-sm font-semibold text-sm whitespace-nowrap shrink-0 transition disabled:opacity-60 disabled:cursor-not-allowed"
   >
     <span className="gsi-material-button-icon w-5 h-5 shrink-0 block" aria-hidden="true">
       <svg
@@ -130,7 +130,7 @@ const GoogleSignInButton: React.FC<{
         <path fill="none" d="M0 0h48v48H0z" />
       </svg>
     </span>
-    <span className="gsi-material-button-contents">{label}</span>
+    <span className="gsi-material-button-contents whitespace-nowrap">{label}</span>
   </button>
 );
 
@@ -1039,16 +1039,22 @@ const GuruNgaji: React.FC = () => {
     <div dir={isRTL ? 'rtl' : 'ltr'} className="max-w-6xl mx-auto py-4 sm:py-6 pb-24 space-y-5">
       {/* Header Banner */}
       <div className="bg-white dark:bg-dark-blue-card rounded-3xl shadow-sm border border-slate-200 dark:border-slate-700 overflow-hidden">
-        <div className="bg-gradient-to-br from-emerald-dark to-emerald-light px-5 py-6 sm:px-8 sm:py-7 text-white flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-          <div className="flex items-start gap-4 min-w-0">
-            <div className="w-12 h-12 rounded-2xl bg-white/15 flex items-center justify-center shrink-0">
+        <div className="bg-gradient-to-br from-emerald-dark to-emerald-light px-5 py-6 sm:px-7 sm:py-7 text-white flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
+          <div className="flex items-start gap-3.5 sm:gap-4 min-w-0 flex-1">
+            <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-white/15 flex items-center justify-center shrink-0">
               <GraduationCap size={26} className="text-white" />
             </div>
-            <div className="min-w-0">
-              <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight">
-                {tr('guruNgajiTitle')}
-              </h1>
-              <p className="text-xs sm:text-sm text-emerald-50/95 mt-1 max-w-2xl leading-relaxed">
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight leading-tight">
+                  {tr('guruNgajiTitle')}
+                </h1>
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400 text-slate-950 text-[11px] font-black uppercase tracking-wider shadow-sm shrink-0">
+                  <Clock size={12} className="shrink-0" />
+                  <span>{tr('guruNgajiComingSoonBadge')}</span>
+                </span>
+              </div>
+              <p className="text-xs sm:text-sm text-emerald-50/95 max-w-2xl leading-relaxed">
                 {tr('guruNgajiSubtitle')}
               </p>
             </div>
@@ -1057,14 +1063,14 @@ const GuruNgaji: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <Link
               to="/"
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs sm:text-sm font-bold transition min-h-[44px]"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs sm:text-sm font-bold transition min-h-[44px] whitespace-nowrap"
             >
               <ArrowLeft size={15} className={isRTL ? 'rotate-180' : ''} />
               <span>{tr('backToDashboard')}</span>
             </Link>
             <Link
               to="/iqro"
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white text-emerald-dark hover:bg-emerald-50 text-xs sm:text-sm font-bold shadow-sm transition min-h-[44px]"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-white text-emerald-dark hover:bg-emerald-50 text-xs sm:text-sm font-bold shadow-sm transition min-h-[44px] whitespace-nowrap"
             >
               <BookOpen size={15} />
               <span>{tr('learnIqro')}</span>
@@ -1072,9 +1078,15 @@ const GuruNgaji: React.FC = () => {
           </div>
         </div>
 
+        {/* Coming Soon Notice Strip */}
+        <div className="px-5 py-3 sm:px-7 bg-amber-50/90 dark:bg-amber-950/30 border-t border-amber-200 dark:border-amber-800/60 flex items-start sm:items-center gap-2.5 text-xs sm:text-sm text-amber-900 dark:text-amber-200 font-medium">
+          <Clock size={16} className="text-amber-600 dark:text-amber-400 shrink-0 mt-0.5 sm:mt-0" />
+          <p className="leading-snug">{tr('guruNgajiComingSoonNote')}</p>
+        </div>
+
         {/* Active IQRO QURAN Role Strip (managed by Admin Developer) */}
         {currentAccount && (
-          <div className="px-5 py-3 sm:px-8 bg-emerald-50/70 dark:bg-emerald-950/30 border-t border-emerald-200/70 dark:border-emerald-800/60 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+          <div className="px-5 py-3 sm:px-7 bg-emerald-50/70 dark:bg-emerald-950/30 border-t border-emerald-200/70 dark:border-emerald-800/60 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5">
             <div className="flex items-center gap-2.5 min-w-0">
               <span
                 className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold border shrink-0 ${
@@ -1125,7 +1137,7 @@ const GuruNgaji: React.FC = () => {
         )}
 
         {/* Account Status Strip */}
-        <div className="px-5 py-3.5 sm:px-8 bg-slate-50/80 dark:bg-slate-900/40 border-t border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="px-5 py-3.5 sm:px-7 bg-slate-50/80 dark:bg-slate-900/40 border-t border-slate-200 dark:border-slate-700 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
           {workspaceUser && !needsAuth && accessToken ? (
             <>
               <div className="flex items-center gap-3 min-w-0">
@@ -1157,15 +1169,15 @@ const GuruNgaji: React.FC = () => {
               <button
                 type="button"
                 onClick={handleGoogleLogout}
-                className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-dark-blue-card text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs sm:text-sm font-semibold transition min-h-[44px]"
+                className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-dark-blue-card text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs sm:text-sm font-semibold transition min-h-[44px] w-full sm:w-auto shrink-0"
               >
                 <LogOut size={15} />
                 <span>{tr('wsSignOutBtn')}</span>
               </button>
             </>
           ) : (
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 w-full">
-              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 w-full">
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed min-w-0">
                 {tr('wsScopeNote')}
               </p>
               <GoogleSignInButton
@@ -1244,7 +1256,7 @@ const GuruNgaji: React.FC = () => {
       ) : (
         <>
           {/* Workspace Segmented Tabs */}
-          <div className="bg-white dark:bg-dark-blue-card rounded-2xl p-1.5 border border-slate-200 dark:border-slate-700 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5 shadow-sm">
+          <div className="bg-white dark:bg-dark-blue-card rounded-2xl p-1.5 border border-slate-200 dark:border-slate-700 grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-1.5 shadow-sm">
             {[
               { id: 'classroom' as WorkspaceTab, icon: GraduationCap, label: tr('wsTabClassroom') },
               { id: 'meet' as WorkspaceTab, icon: Video, label: tr('wsTabMeet') },
@@ -1835,18 +1847,18 @@ const GuruNgaji: React.FC = () => {
                       <label className="block text-xs font-bold text-slate-700 dark:text-slate-200">
                         {tr('wsMeetLookupTitle')}
                       </label>
-                      <div className="flex gap-2">
+                      <div className="flex flex-col sm:flex-row gap-2">
                         <input
                           type="text"
                           value={meetLookupInput}
                           onChange={(e) => setMeetLookupInput(e.target.value)}
                           placeholder={tr('wsMeetLookupPlaceholder')}
-                          className="flex-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-dark"
+                          className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-dark"
                         />
                         <button
                           type="submit"
                           disabled={meetLoading}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 dark:bg-slate-700 text-white text-xs font-bold hover:opacity-90 transition min-h-[42px] shrink-0"
+                          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 dark:bg-slate-700 text-white text-xs font-bold hover:opacity-90 transition min-h-[42px] shrink-0"
                         >
                           <Search size={14} />
                           <span>{tr('wsMeetLookupBtn')}</span>
@@ -2110,18 +2122,18 @@ const GuruNgaji: React.FC = () => {
                       e.preventDefault();
                       loadFormDetail(formIdInput);
                     }}
-                    className="flex gap-2"
+                    className="flex flex-col sm:flex-row gap-2"
                   >
                     <input
                       type="text"
                       value={formIdInput}
                       onChange={(e) => setFormIdInput(e.target.value)}
                       placeholder={tr('wsFormIdPlaceholder')}
-                      className="flex-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm text-slate-900 dark:text-white"
+                      className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm text-slate-900 dark:text-white"
                     />
                     <button
                       type="submit"
-                      className="px-3.5 py-2 rounded-xl bg-slate-800 dark:bg-slate-700 text-white text-xs font-bold min-h-[40px]"
+                      className="px-3.5 py-2 rounded-xl bg-slate-800 dark:bg-slate-700 text-white text-xs font-bold min-h-[40px] shrink-0"
                     >
                       {tr('wsLoadFormBtn')}
                     </button>
@@ -2610,18 +2622,18 @@ const GuruNgaji: React.FC = () => {
                       e.preventDefault();
                       loadPresentationDetail(presentationIdInput);
                     }}
-                    className="flex gap-2"
+                    className="flex flex-col sm:flex-row gap-2"
                   >
                     <input
                       type="text"
                       value={presentationIdInput}
                       onChange={(e) => setPresentationIdInput(e.target.value)}
                       placeholder={tr('wsPresentationIdPlaceholder')}
-                      className="flex-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm text-slate-900 dark:text-white"
+                      className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm text-slate-900 dark:text-white"
                     />
                     <button
                       type="submit"
-                      className="px-3.5 py-2 rounded-xl bg-slate-800 dark:bg-slate-700 text-white text-xs font-bold min-h-[40px]"
+                      className="px-3.5 py-2 rounded-xl bg-slate-800 dark:bg-slate-700 text-white text-xs font-bold min-h-[40px] shrink-0"
                     >
                       {tr('wsLoadPresentationBtn')}
                     </button>

@@ -4,7 +4,7 @@ import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
 import { fetchAllSurahs } from '../services/quranService';
 import { LoadingSpinner } from '../components/ui/Feedback';
 import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
-import { HeartHandshake, Coins, ArrowRight, BookOpen, Mic, Award, BarChart3 } from 'lucide-react';
+import { HeartHandshake, Heart, ClipboardCheck, ArrowRight, BookOpen, Mic, Award, BarChart3 } from 'lucide-react';
 import { useLastLearning } from '../hooks/useLastLearning';
 import { triggerHaptic } from '../utils/haptics';
 import ReflectionOfTheDay from '../components/dashboard/ReflectionOfTheDay';
@@ -227,7 +227,7 @@ const Dashboard: React.FC = () => {
       {/* 6. Status Sinkronisasi Offline (directly above Donation Banner) */}
       <SyncStatusWidget />
 
-      {/* 8. Bottom Donation Banner for IQRO Quran WebApp Development */}
+      {/* 8. Bottom Donation Banner for IQRO Quran App Development */}
       <section
         aria-label={t('dashboardDonationBannerTitle' as TranslationKeys)}
         className="rounded-2xl bg-[#4f1d7a] text-white p-5 sm:p-6 shadow-md border border-[#6b21a8] min-w-0"
@@ -247,12 +247,39 @@ const Dashboard: React.FC = () => {
           </div>
           <div className="shrink-0">
             <Link
-              to="/donation"
+              to="/donation?tab=socialbuzz"
               onClick={() => triggerHaptic('tap')}
               className="w-full md:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#3b125c] font-bold text-sm shadow-sm transition-colors min-h-[44px]"
             >
-              <Coins className="w-4 h-4 shrink-0" />
+              <Heart className="w-4 h-4 shrink-0" />
               <span>{t('dashboardDonationBannerCta' as TranslationKeys)}</span>
+              <ArrowRight className={`w-4 h-4 shrink-0 ${isRTL ? 'rotate-180' : ''}`} />
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      {/* 9. Bottom Review Form Banner (directly above bottom nav / footer) */}
+      <section
+        aria-label={t('dashboardReviewBannerTitle' as TranslationKeys)}
+        className="rounded-2xl bg-white dark:bg-dark-blue-card p-5 sm:p-6 shadow-md border-2 border-emerald-dark/25 dark:border-emerald-light/30 min-w-0"
+      >
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-start sm:items-center gap-3.5 min-w-0 flex-1">
+            <div className="w-11 h-11 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-dark dark:text-emerald-light flex items-center justify-center shrink-0">
+              <ClipboardCheck className="w-6 h-6" />
+            </div>
+            <h2 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white leading-snug">
+              {t('dashboardReviewBannerTitle' as TranslationKeys)}
+            </h2>
+          </div>
+          <div className="shrink-0">
+            <Link
+              to="/review"
+              onClick={() => triggerHaptic('tap')}
+              className="w-full md:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-emerald-dark hover:opacity-95 text-white font-bold text-sm shadow-sm transition min-h-[44px]"
+            >
+              <span>{t('dashboardReviewBannerCta' as TranslationKeys)}</span>
               <ArrowRight className={`w-4 h-4 shrink-0 ${isRTL ? 'rotate-180' : ''}`} />
             </Link>
           </div>

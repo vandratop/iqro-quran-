@@ -164,6 +164,7 @@ const SetoranBerhadiah: React.FC = () => {
         linkUrl?: string;
     } | null>(null);
     const recapExportRef = useRef<HTMLDivElement | null>(null);
+    const recapShareImageRef = useRef<HTMLDivElement | null>(null);
     const pdfChoiceMenuRef = useRef<HTMLDivElement | null>(null);
 
     const activeLanguageName = useMemo(() => {
@@ -952,11 +953,12 @@ const SetoranBerhadiah: React.FC = () => {
     };
 
     const handleShareRecapImageAndText = async () => {
-        if (!recapExportRef.current || !selectedRecapSurah) return;
+        const shareTargetEl = recapShareImageRef.current || recapExportRef.current;
+        if (!shareTargetEl || !selectedRecapSurah) return;
         setRecapActionStatus(null);
         setIsSharingRecapImage(true);
         try {
-            const canvas = await html2canvas(recapExportRef.current, {
+            const canvas = await html2canvas(shareTargetEl, {
                 scale: 2,
                 useCORS: true,
                 allowTaint: false,
@@ -973,8 +975,13 @@ const SetoranBerhadiah: React.FC = () => {
             const safeSurah = selectedRecapSurah.surahName.replace(/[^a-zA-Z0-9_-]+/g, '_');
             const fileName = `IQRO_QURAN_Rekap_${safeSurah}.png`;
             const imageFile = new File([blob], fileName, { type: 'image/png' });
+            const sharePageUrl =
+                typeof window !== 'undefined'
+                    ? `${window.location.origin}/#/setoran-berhadiah`
+                    : 'https://iqroalquran.vercel.app/#/setoran-berhadiah';
             const shareText = t('setoranShareRecapText' as TranslationKeys, {
                 surah: selectedRecapSurah.surahName,
+                url: sharePageUrl,
             });
 
             if (
@@ -2015,6 +2022,162 @@ const SetoranBerhadiah: React.FC = () => {
                                 {/* Official Footer */}
                                 <div className="bg-slate-100 border-t border-slate-200 px-5 py-3 text-center text-xs font-bold text-slate-600">
                                     by Te_eR Innovative@{currentYear}
+                                </div>
+                            </div>
+
+                            {/* Dedicated Off-Screen Share Image Target (Max First 7 Ayahs) */}
+                            <div
+                                style={{
+                                    position: 'fixed',
+                                    left: '-10000px',
+                                    top: 0,
+                                    width: '720px',
+                                    pointerEvents: 'none',
+                                    zIndex: -1,
+                                }}
+                                aria-hidden="true"
+                            >
+                                <div
+                                    ref={recapShareImageRef}
+                                    className="bg-white text-slate-900 rounded-3xl border-2 border-emerald-200 overflow-hidden"
+                                >
+                                    <div className="bg-[#036666] text-white px-7 py-5 flex items-center justify-between gap-4 border-b-4 border-[#D4AF37]">
+                                        <div className="flex items-center gap-3 min-w-0">
+                                            <img
+                                                src="/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg"
+                                                alt="IQRO QURAN Logo"
+                                                className="w-12 h-12 rounded-full object-cover border-2 border-[#D4AF37] bg-white shrink-0"
+                                            />
+                                            <div className="min-w-0">
+                                                <h3 className="text-xl font-black tracking-tight text-white leading-tight">
+                                                    IQRO QURAN
+                                                </h3>
+                                                <p className="text-sm text-[#99D5C9] font-semibold">
+                                                    {t('appSlogan' as TranslationKeys)}
+                                                </p>
+                                            </div>
+                                        </div>
+                                        <div className="text-right">
+                                            <p className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                                                {t('setoranTabScoreRecap' as TranslationKeys)}
+                                            </p>
+                                            <p className="text-xs text-emerald-100">
+                                                {new Date().toLocaleDateString()}
+                                            </p>
+                                        </div>
+                                    </div>
+
+                                    <div className="p-7 space-y-5">
+                                        <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-200">
+                                            <div>
+                                                <p className="text-xs font-bold uppercase tracking-wider text-emerald-700">
+                                                    {t('surah' as TranslationKeys)} #{selectedRecapSurah.surahNumber}
+                                                </p>
+                                                <h4 className="text-2xl font-black text-slate-900">
+                                                    {selectedRecapSurah.surahName}
+                                                    {selectedRecapSurah.arabicName
+                                                        ? ` · ${selectedRecapSurah.arabicName}`
+                                                        : ''}
+                                                </h4>
+                                                {userName.trim() && (
+                                                    <p className="text-xs font-semibold text-slate-600 mt-0.5">
+                                                        {t('yourName' as TranslationKeys)}: {userName.trim()}
+                                                    </p>
+                                                )}
+                                            </div>
+
+                                            <div className="px-4 py-2.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-right">
+                                                <p className="text-[11px] font-bold uppercase text-emerald-700">
+                                                    {t('scoringTotalLabel' as TranslationKeys)}
+                                                </p>
+                                                <p className="text-2xl font-black text-emerald-900 tabular-nums">
+                                                    {selectedRecapSurah.avgScore}%
+                                                </p>
+                                            </div>
+                                        </div>
+
+                                        <div className="grid grid-cols-4 gap-3">
+                                            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-center">
+                                                <p className="text-[11px] font-bold text-slate-500 uppercase">
+                                                    {t('setoranCompletedAyahsLabel' as TranslationKeys)}
+                                                </p>
+                                                <p className="text-lg font-black text-slate-900 tabular-nums mt-0.5">
+                                                    {selectedRecapSurah.completedAyahs} / {selectedRecapSurah.totalAyahs}
+                                                </p>
+                                            </div>
+                                            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-center">
+                                                <p className="text-[11px] font-bold text-emerald-700 uppercase">
+                                                    {t('setoranMakhrajLabel' as TranslationKeys)}
+                                                </p>
+                                                <p className="text-lg font-black text-emerald-900 tabular-nums mt-0.5">
+                                                    {selectedRecapSurah.avgMakhraj}%
+                                                </p>
+                                            </div>
+                                            <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-center">
+                                                <p className="text-[11px] font-bold text-blue-700 uppercase">
+                                                    {t('setoranIntonationLabel' as TranslationKeys)}
+                                                </p>
+                                                <p className="text-lg font-black text-blue-900 tabular-nums mt-0.5">
+                                                    {selectedRecapSurah.avgIntonation}%
+                                                </p>
+                                            </div>
+                                            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-center">
+                                                <p className="text-[11px] font-bold text-amber-700 uppercase">
+                                                    {t('setoranFluencyLabel' as TranslationKeys)}
+                                                </p>
+                                                <p className="text-lg font-black text-amber-900 tabular-nums mt-0.5">
+                                                    {selectedRecapSurah.avgFluency}%
+                                                </p>
+                                            </div>
+                                        </div>
+
+                                        <div className="space-y-2.5">
+                                            {selectedRecapSurah.entries.slice(0, 7).map((entry) => (
+                                                <div
+                                                    key={entry.ayahNumber}
+                                                    className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5"
+                                                >
+                                                    <div className="flex items-center justify-between gap-2">
+                                                        <span className="font-extrabold text-sm text-emerald-900">
+                                                            {t('ayah' as TranslationKeys)} {entry.ayahNumber}
+                                                        </span>
+                                                        <div className="flex items-center gap-2 text-xs font-bold tabular-nums">
+                                                            <span className="px-2.5 py-0.5 rounded-full bg-emerald-600 text-white">
+                                                                {entry.score}%
+                                                            </span>
+                                                            <span className="text-slate-600">
+                                                                {t('setoranMakhrajLabel' as TranslationKeys)}: {entry.makhraj ?? entry.score}%
+                                                            </span>
+                                                            <span className="text-slate-600">
+                                                                {t('setoranIntonationLabel' as TranslationKeys)}: {entry.intonation ?? entry.score}%
+                                                            </span>
+                                                            <span className="text-slate-600">
+                                                                {t('setoranFluencyLabel' as TranslationKeys)}: {entry.fluency ?? entry.score}%
+                                                            </span>
+                                                        </div>
+                                                    </div>
+                                                    {entry.feedback && (
+                                                        <p className="text-xs text-slate-600 leading-relaxed">
+                                                            {entry.feedback}
+                                                        </p>
+                                                    )}
+                                                </div>
+                                            ))}
+                                        </div>
+
+                                        {selectedRecapSurah.entries.length > 7 && (
+                                            <p className="text-center text-xs font-semibold text-slate-500">
+                                                {t('setoranShareMaxAyahNote' as TranslationKeys, {
+                                                    shown: 7,
+                                                    total: selectedRecapSurah.entries.length,
+                                                })}
+                                            </p>
+                                        )}
+                                    </div>
+
+                                    <div className="bg-slate-100 border-t border-slate-200 px-5 py-3 text-center text-xs font-bold text-slate-600">
+                                        by Te_eR Innovative@{currentYear}
+                                    </div>
                                 </div>
                             </div>
 
