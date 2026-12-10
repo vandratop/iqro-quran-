@@ -28,11 +28,18 @@ export const BookmarkProvider: React.FC<{ children: ReactNode }> = ({ children }
       try {
         const storedBookmarks = localStorage.getItem('quran_bookmarks');
         if (storedBookmarks) {
-          setBookmarks(JSON.parse(storedBookmarks));
+          const parsed = JSON.parse(storedBookmarks);
+          if (Array.isArray(parsed)) {
+            setBookmarks(prev =>
+              JSON.stringify(prev) === JSON.stringify(parsed) ? prev : parsed
+            );
+          }
+        } else {
+          setBookmarks(prev => (prev.length === 0 ? prev : []));
         }
       } catch (error) {
         console.error("Failed to parse bookmarks from localStorage", error);
-        setBookmarks([]);
+        setBookmarks(prev => (prev.length === 0 ? prev : []));
       }
     };
     loadFromStorage();
@@ -45,7 +52,11 @@ export const BookmarkProvider: React.FC<{ children: ReactNode }> = ({ children }
     try {
       localStorage.setItem('quran_bookmarks', JSON.stringify(updatedBookmarks));
       localStorage.setItem('iqro_last_sync_at', new Date().toISOString());
-      window.dispatchEvent(new Event('iqro-sync-updated'));
+      queueMicrotask(() => {
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new Event('iqro-sync-updated'));
+        }
+      });
     } catch {
       // Ignore storage errors
     }

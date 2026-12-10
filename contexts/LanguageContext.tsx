@@ -5,6 +5,12 @@ import { loadLocaleStrings } from '../locales';
 import { translateTexts } from '../services/geminiService';
 import { isRtlLanguage } from '../utils/quranTranslations';
 import { getSingletonContext } from '../utils/singletonContext';
+import {
+  fetchReviewStats,
+  getCachedReviewStats,
+  REVIEW_STATS_UPDATED_EVENT,
+  ReviewStats,
+} from '../services/reviewService';
 
 export const languages = [
   { code: 'en', name: 'English' },
@@ -146,6 +152,26 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
     bundle: Partial<Translations>;
   } | null>(null);
 
+  const [reviewStats, setReviewStats] = useState<ReviewStats | null>(() =>
+    getCachedReviewStats()
+  );
+
+  useEffect(() => {
+    let active = true;
+    void fetchReviewStats().then((stats) => {
+      if (active && stats) setReviewStats(stats);
+    });
+    const handleReviewUpdated = (evt: Event) => {
+      const detail = (evt as CustomEvent<ReviewStats>).detail;
+      if (detail) setReviewStats(detail);
+    };
+    window.addEventListener(REVIEW_STATS_UPDATED_EVENT, handleReviewUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener(REVIEW_STATS_UPDATED_EVENT, handleReviewUpdated);
+    };
+  }, []);
+
   useEffect(() => {
     document.documentElement.lang = currentLanguage;
     document.documentElement.dir = isRTL ? 'rtl' : 'ltr';
@@ -264,7 +290,14 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
     const seoDescription = activeSeoStrings.seoDescription || enStrings.seoDescription;
     const seoKeywords = activeSeoStrings.seoKeywords || enStrings.seoKeywords;
 
-    document.title = seoTitle;
+    const hasReviews = Boolean(reviewStats && reviewStats.reviewCount > 0);
+    const formattedAvgRating = hasReviews ? reviewStats!.averageRating.toFixed(1) : null;
+    const seoTitleWithRating =
+      hasReviews && formattedAvgRating
+        ? `${seoTitle} · ★ ${formattedAvgRating}/5 (${reviewStats!.reviewCount})`
+        : seoTitle;
+
+    document.title = seoTitleWithRating;
 
     const upsertMeta = (attr: 'name' | 'property', key: string, content: string) => {
       let el = document.head.querySelector(`meta[${attr}="${key}"]`) as HTMLMetaElement | null;
@@ -278,11 +311,14 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
 
     upsertMeta('name', 'description', seoDescription);
     upsertMeta('name', 'keywords', seoKeywords);
-    upsertMeta('property', 'og:title', seoTitle);
+    upsertMeta('property', 'og:title', seoTitleWithRating);
     upsertMeta('property', 'og:description', seoDescription);
     upsertMeta('property', 'og:locale', activeSeoLang === 'en' ? 'en_US' : activeSeoLang);
-    upsertMeta('name', 'twitter:title', seoTitle);
+    upsertMeta('name', 'twitter:title', seoTitleWithRating);
     upsertMeta('name', 'twitter:description', seoDescription);
+    if (hasReviews && formattedAvgRating) {
+      upsertMeta('name', 'rating', `${formattedAvgRating}/5`);
+    }
 
     if (typeof window !== 'undefined') {
       const currentUrl = `${window.location.origin}${window.location.pathname}`;
@@ -298,7 +334,7 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
 
     const jsonLdEl = document.getElementById('iqro-jsonld');
     if (jsonLdEl) {
-      jsonLdEl.textContent = JSON.stringify({
+      const jsonLdPayload: Record<string, unknown> = {
         '@context': 'https://schema.org',
         '@type': 'WebApplication',
         name: 'IQRO Quran Digital',
@@ -313,9 +349,19 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
           price: '0',
           priceCurrency: 'USD',
         },
-      });
+      };
+      if (hasReviews && formattedAvgRating) {
+        jsonLdPayload.aggregateRating = {
+          '@type': 'AggregateRating',
+          ratingValue: formattedAvgRating,
+          ratingCount: reviewStats!.reviewCount,
+          bestRating: '5',
+          worstRating: '1',
+        };
+      }
+      jsonLdEl.textContent = JSON.stringify(jsonLdPayload);
     }
-  }, [currentLanguage, translations, ipSeoBundle]);
+  }, [currentLanguage, translations, ipSeoBundle, reviewStats]);
 
   const translateAndApply = useCallback(
     async (
