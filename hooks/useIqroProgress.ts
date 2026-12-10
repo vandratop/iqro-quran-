@@ -88,7 +88,11 @@ export const useIqroProgress = () => {
     const notifyLocalSync = useCallback(() => {
         try {
             localStorage.setItem('iqro_last_sync_at', new Date().toISOString());
-            window.dispatchEvent(new Event('iqro-sync-updated'));
+            queueMicrotask(() => {
+                if (typeof window !== 'undefined') {
+                    window.dispatchEvent(new Event('iqro-sync-updated'));
+                }
+            });
         } catch {
             // Ignore storage errors
         }
@@ -142,16 +146,15 @@ export const useIqroProgress = () => {
 
     const setLastPageForLevel = useCallback((level: number, pageIndex: number) => {
         const safeIndex = Math.max(0, pageIndex);
-        setLastPages(prev => {
-            if (prev[level] === safeIndex) return prev;
-            const updated = { ...prev, [level]: safeIndex };
-            try {
-                localStorage.setItem(LAST_PAGE_KEY, JSON.stringify(updated));
-            } catch {
-                // Ignore storage errors
-            }
-            return updated;
-        });
+        const current = readJsonStorage<Record<number, number>>(LAST_PAGE_KEY, {});
+        if (current[level] === safeIndex) return;
+        const updated = { ...current, [level]: safeIndex };
+        try {
+            localStorage.setItem(LAST_PAGE_KEY, JSON.stringify(updated));
+        } catch {
+            // Ignore storage errors
+        }
+        setLastPages(updated);
     }, []);
 
     const resetProgress = useCallback(() => {

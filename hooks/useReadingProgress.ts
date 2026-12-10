@@ -133,11 +133,24 @@ export const useReadingProgress = () => {
   const notifyLocalSync = useCallback(() => {
     try {
       localStorage.setItem('iqro_last_sync_at', new Date().toISOString());
-      window.dispatchEvent(new Event('iqro-sync-updated'));
+      queueMicrotask(() => {
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new Event('iqro-sync-updated'));
+        }
+      });
     } catch {
       // Ignore storage quota errors
     }
   }, []);
+
+  const emitProgressEvents = useCallback(() => {
+    queueMicrotask(() => {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event(PROGRESS_EVENT));
+      }
+    });
+    notifyLocalSync();
+  }, [notifyLocalSync]);
 
   const setDailyGoal = useCallback((unit: DailyGoalUnit, target: number) => {
     const safeTarget = Math.max(1, Math.min(200, Math.round(Number(target) || 1)));
@@ -145,152 +158,136 @@ export const useReadingProgress = () => {
     setDailyGoalState(next);
     try {
       localStorage.setItem(DAILY_GOAL_KEY, JSON.stringify(next));
-      window.dispatchEvent(new Event(PROGRESS_EVENT));
-      notifyLocalSync();
+      emitProgressEvents();
     } catch (err) {
       console.error('Failed to save daily goal:', err);
     }
-  }, [notifyLocalSync]);
+  }, [emitProgressEvents]);
 
   const markReadingActivity = useCallback((dateKey: string = getLocalDateKey()) => {
-    setReadingActivity((prev) => {
-      const updated = { ...prev, [dateKey]: (prev[dateKey] || 0) + 1 };
-      try {
-        localStorage.setItem(READING_ACTIVITY_KEY, JSON.stringify(updated));
-        window.dispatchEvent(new Event(PROGRESS_EVENT));
-        notifyLocalSync();
-      } catch (err) {
-        console.error('Failed to save reading activity:', err);
-      }
-      return updated;
-    });
-  }, [notifyLocalSync]);
+    const current = readStoredActivity();
+    const updated = { ...current, [dateKey]: (current[dateKey] || 0) + 1 };
+    setReadingActivity(updated);
+    try {
+      localStorage.setItem(READING_ACTIVITY_KEY, JSON.stringify(updated));
+      emitProgressEvents();
+    } catch (err) {
+      console.error('Failed to save reading activity:', err);
+    }
+  }, [emitProgressEvents]);
 
   const logDailyPages = useCallback((pagesDelta: number = 1) => {
     const delta = Math.max(1, Math.round(pagesDelta));
     const todayKey = getLocalDateKey();
 
-    setDailyStats((prev) => {
-      const curr = prev[todayKey] || { surahs: [], pages: 0 };
-      const updated = {
-        ...prev,
-        [todayKey]: { ...curr, pages: curr.pages + delta },
-      };
-      try {
-        localStorage.setItem(DAILY_STATS_KEY, JSON.stringify(updated));
-      } catch (err) {
-        console.error('Failed to save daily stats:', err);
-      }
-      return updated;
-    });
+    const prevStats = readStoredDailyStats();
+    const currStats = prevStats[todayKey] || { surahs: [], pages: 0 };
+    const updatedStats = {
+      ...prevStats,
+      [todayKey]: { ...currStats, pages: currStats.pages + delta },
+    };
+    setDailyStats(updatedStats);
+    try {
+      localStorage.setItem(DAILY_STATS_KEY, JSON.stringify(updatedStats));
+    } catch (err) {
+      console.error('Failed to save daily stats:', err);
+    }
 
-    setReadingActivity((prev) => {
-      const updated = { ...prev, [todayKey]: (prev[todayKey] || 0) + 1 };
-      try {
-        localStorage.setItem(READING_ACTIVITY_KEY, JSON.stringify(updated));
-        window.dispatchEvent(new Event(PROGRESS_EVENT));
-        notifyLocalSync();
-      } catch (err) {
-        console.error('Failed to save reading activity:', err);
-      }
-      return updated;
-    });
-  }, [notifyLocalSync]);
+    const prevActivity = readStoredActivity();
+    const updatedActivity = { ...prevActivity, [todayKey]: (prevActivity[todayKey] || 0) + 1 };
+    setReadingActivity(updatedActivity);
+    try {
+      localStorage.setItem(READING_ACTIVITY_KEY, JSON.stringify(updatedActivity));
+      emitProgressEvents();
+    } catch (err) {
+      console.error('Failed to save reading activity:', err);
+    }
+  }, [emitProgressEvents]);
 
   const logDailyManualSurah = useCallback(() => {
     const todayKey = getLocalDateKey();
-    setDailyStats((prev) => {
-      const curr = prev[todayKey] || { surahs: [], pages: 0 };
-      // Use a negative synthetic id or simply track unique surahs + pages; better: pick next unread surah id or push 1 extra page & surah marker
-      const nextSynthetic = curr.surahs.length + 1000;
-      const updated = {
-        ...prev,
-        [todayKey]: { surahs: [...curr.surahs, nextSynthetic], pages: curr.pages + 1 },
-      };
-      try {
-        localStorage.setItem(DAILY_STATS_KEY, JSON.stringify(updated));
-      } catch (err) {
-        console.error('Failed to save daily stats:', err);
-      }
-      return updated;
-    });
+    const prevStats = readStoredDailyStats();
+    const currStats = prevStats[todayKey] || { surahs: [], pages: 0 };
+    const nextSynthetic = currStats.surahs.length + 1000;
+    const updatedStats = {
+      ...prevStats,
+      [todayKey]: { surahs: [...currStats.surahs, nextSynthetic], pages: currStats.pages + 1 },
+    };
+    setDailyStats(updatedStats);
+    try {
+      localStorage.setItem(DAILY_STATS_KEY, JSON.stringify(updatedStats));
+    } catch (err) {
+      console.error('Failed to save daily stats:', err);
+    }
 
-    setReadingActivity((prev) => {
-      const updated = { ...prev, [todayKey]: (prev[todayKey] || 0) + 1 };
-      try {
-        localStorage.setItem(READING_ACTIVITY_KEY, JSON.stringify(updated));
-        window.dispatchEvent(new Event(PROGRESS_EVENT));
-        notifyLocalSync();
-      } catch (err) {
-        console.error('Failed to save reading activity:', err);
-      }
-      return updated;
-    });
-  }, [notifyLocalSync]);
+    const prevActivity = readStoredActivity();
+    const updatedActivity = { ...prevActivity, [todayKey]: (prevActivity[todayKey] || 0) + 1 };
+    setReadingActivity(updatedActivity);
+    try {
+      localStorage.setItem(READING_ACTIVITY_KEY, JSON.stringify(updatedActivity));
+      emitProgressEvents();
+    } catch (err) {
+      console.error('Failed to save reading activity:', err);
+    }
+  }, [emitProgressEvents]);
 
   const markSurahAsRead = useCallback((surahNumber: number, estimatedPages: number = 1) => {
     if (!Number.isInteger(surahNumber) || surahNumber < 1 || surahNumber > TOTAL_QURAN_SURAHS) return;
     const todayKey = getLocalDateKey();
 
-    setReadSurahs((prev) => {
-      const updated = prev.includes(surahNumber)
-        ? prev
-        : [...prev, surahNumber].sort((a, b) => a - b);
-      try {
-        localStorage.setItem(SURAHS_READ_KEY, JSON.stringify(updated));
-      } catch (err) {
-        console.error('Failed to save read surahs:', err);
-      }
-      return updated;
-    });
+    const prevSurahs = readStoredSurahs();
+    const updatedSurahs = prevSurahs.includes(surahNumber)
+      ? prevSurahs
+      : [...prevSurahs, surahNumber].sort((a, b) => a - b);
+    setReadSurahs(updatedSurahs);
+    try {
+      localStorage.setItem(SURAHS_READ_KEY, JSON.stringify(updatedSurahs));
+    } catch (err) {
+      console.error('Failed to save read surahs:', err);
+    }
 
-    setDailyStats((prev) => {
-      const curr = prev[todayKey] || { surahs: [], pages: 0 };
-      const alreadyCountedToday = curr.surahs.includes(surahNumber);
-      const updated = {
-        ...prev,
-        [todayKey]: {
-          surahs: alreadyCountedToday ? curr.surahs : [...curr.surahs, surahNumber],
-          pages: alreadyCountedToday ? curr.pages : curr.pages + Math.max(1, Math.round(estimatedPages)),
-        },
-      };
-      try {
-        localStorage.setItem(DAILY_STATS_KEY, JSON.stringify(updated));
-      } catch (err) {
-        console.error('Failed to save daily stats:', err);
-      }
-      return updated;
-    });
+    const prevStats = readStoredDailyStats();
+    const currStats = prevStats[todayKey] || { surahs: [], pages: 0 };
+    const alreadyCountedToday = currStats.surahs.includes(surahNumber);
+    const updatedStats = {
+      ...prevStats,
+      [todayKey]: {
+        surahs: alreadyCountedToday ? currStats.surahs : [...currStats.surahs, surahNumber],
+        pages: alreadyCountedToday ? currStats.pages : currStats.pages + Math.max(1, Math.round(estimatedPages)),
+      },
+    };
+    setDailyStats(updatedStats);
+    try {
+      localStorage.setItem(DAILY_STATS_KEY, JSON.stringify(updatedStats));
+    } catch (err) {
+      console.error('Failed to save daily stats:', err);
+    }
 
-    setReadingActivity((prev) => {
-      const updated = { ...prev, [todayKey]: (prev[todayKey] || 0) + 1 };
-      try {
-        localStorage.setItem(READING_ACTIVITY_KEY, JSON.stringify(updated));
-        window.dispatchEvent(new Event(PROGRESS_EVENT));
-        notifyLocalSync();
-      } catch (err) {
-        console.error('Failed to save reading activity:', err);
-      }
-      return updated;
-    });
-  }, [notifyLocalSync]);
+    const prevActivity = readStoredActivity();
+    const updatedActivity = { ...prevActivity, [todayKey]: (prevActivity[todayKey] || 0) + 1 };
+    setReadingActivity(updatedActivity);
+    try {
+      localStorage.setItem(READING_ACTIVITY_KEY, JSON.stringify(updatedActivity));
+      emitProgressEvents();
+    } catch (err) {
+      console.error('Failed to save reading activity:', err);
+    }
+  }, [emitProgressEvents]);
 
   const toggleSurahRead = useCallback((surahNumber: number) => {
     if (!Number.isInteger(surahNumber) || surahNumber < 1 || surahNumber > TOTAL_QURAN_SURAHS) return;
-    setReadSurahs((prev) => {
-      const updated = prev.includes(surahNumber)
-        ? prev.filter((n) => n !== surahNumber)
-        : [...prev, surahNumber].sort((a, b) => a - b);
-      try {
-        localStorage.setItem(SURAHS_READ_KEY, JSON.stringify(updated));
-        window.dispatchEvent(new Event(PROGRESS_EVENT));
-        notifyLocalSync();
-      } catch (err) {
-        console.error('Failed to save read surahs:', err);
-      }
-      return updated;
-    });
-  }, [notifyLocalSync]);
+    const prevSurahs = readStoredSurahs();
+    const updatedSurahs = prevSurahs.includes(surahNumber)
+      ? prevSurahs.filter((n) => n !== surahNumber)
+      : [...prevSurahs, surahNumber].sort((a, b) => a - b);
+    setReadSurahs(updatedSurahs);
+    try {
+      localStorage.setItem(SURAHS_READ_KEY, JSON.stringify(updatedSurahs));
+      emitProgressEvents();
+    } catch (err) {
+      console.error('Failed to save read surahs:', err);
+    }
+  }, [emitProgressEvents]);
 
   const { currentStreak, longestStreak, totalActiveDays, todayLogged } = useMemo(() => {
     const todayKey = getLocalDateKey();
