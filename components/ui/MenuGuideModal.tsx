@@ -42,6 +42,8 @@ interface GuideEntry {
   descKey: TranslationKeys;
 }
 
+const MENU_GUIDE_AUTO_SHOW_KEY = 'iqro_menu_guide_auto_show';
+
 const MenuGuideModal: React.FC<MenuGuideModalProps> = ({
   isOpen,
   onClose,
@@ -49,10 +51,15 @@ const MenuGuideModal: React.FC<MenuGuideModalProps> = ({
 }) => {
   const { t, isRTL } = useTranslation();
   const [activeTab, setActiveTab] = useState<MenuGuideTab>(initialTab);
+  const [showAgainNextTime, setShowAgainNextTime] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    return localStorage.getItem(MENU_GUIDE_AUTO_SHOW_KEY) !== 'false';
+  });
 
   useEffect(() => {
     if (isOpen) {
       setActiveTab(initialTab);
+      setShowAgainNextTime(localStorage.getItem(MENU_GUIDE_AUTO_SHOW_KEY) !== 'false');
     }
   }, [isOpen, initialTab]);
 
@@ -66,6 +73,20 @@ const MenuGuideModal: React.FC<MenuGuideModalProps> = ({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
+
+  const handleToggleShowAgain = (checked: boolean) => {
+    setShowAgainNextTime(checked);
+    try {
+      localStorage.setItem(MENU_GUIDE_AUTO_SHOW_KEY, checked ? 'true' : 'false');
+    } catch {
+      // Ignore storage error
+    }
+  };
+
+  const handleDontShowAgainClick = () => {
+    handleToggleShowAgain(false);
+    onClose();
+  };
 
   if (!isOpen) return null;
 
@@ -121,7 +142,7 @@ const MenuGuideModal: React.FC<MenuGuideModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-6 bg-black/60 backdrop-blur-sm"
+      className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-6 bg-black/60"
       style={{ zoom: 1 }}
       onClick={onClose}
       role="dialog"
@@ -134,9 +155,9 @@ const MenuGuideModal: React.FC<MenuGuideModalProps> = ({
         className="w-full max-w-3xl max-h-[88vh] flex flex-col bg-white dark:bg-dark-blue-card rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden"
       >
         {/* Header */}
-        <div className="px-5 py-4 sm:px-6 sm:py-5 bg-gradient-to-r from-emerald-dark to-[#055757] text-white flex items-start justify-between gap-3 shrink-0">
+        <div className="px-5 py-4 sm:px-6 sm:py-5 bg-emerald-dark text-white flex items-start justify-between gap-3 shrink-0">
           <div className="flex items-start gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0 mt-0.5">
+            <div className="w-10 h-10 rounded-xl bg-[#024d4d] flex items-center justify-center shrink-0 mt-0.5">
               <HelpCircle size={22} className="text-amber-300" />
             </div>
             <div className="min-w-0">
@@ -146,7 +167,7 @@ const MenuGuideModal: React.FC<MenuGuideModalProps> = ({
               >
                 {t('menuGuideTitle' as TranslationKeys)}
               </h2>
-              <p className="text-xs sm:text-sm text-emerald-100/90 mt-0.5 leading-relaxed">
+              <p className="text-xs sm:text-sm text-emerald-100 mt-0.5 leading-relaxed">
                 {t('menuGuideSubtitle' as TranslationKeys)}
               </p>
             </div>
@@ -155,7 +176,7 @@ const MenuGuideModal: React.FC<MenuGuideModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label={t('close' as TranslationKeys)}
-            className="p-2 rounded-full bg-white/15 hover:bg-white/25 text-white transition min-h-[40px] min-w-[40px] flex items-center justify-center shrink-0"
+            className="p-2 rounded-full bg-[#024d4d] hover:bg-[#013b3b] text-white transition min-h-[40px] min-w-[40px] flex items-center justify-center shrink-0"
           >
             <X size={20} />
           </button>
@@ -194,9 +215,9 @@ const MenuGuideModal: React.FC<MenuGuideModalProps> = ({
               return (
                 <div
                   key={`${activeTab}-${idx}`}
-                  className="p-4 rounded-2xl bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 flex items-start gap-3"
+                  className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex items-start gap-3"
                 >
-                  <div className="w-9 h-9 rounded-xl bg-emerald-dark/10 dark:bg-emerald-light/15 text-emerald-dark dark:text-emerald-light flex items-center justify-center shrink-0 mt-0.5">
+                  <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-slate-700 text-emerald-dark dark:text-emerald-light flex items-center justify-center shrink-0 mt-0.5">
                     <EntryIcon size={18} />
                   </div>
                   <div className="min-w-0 flex-1 space-y-1">
@@ -210,6 +231,39 @@ const MenuGuideModal: React.FC<MenuGuideModalProps> = ({
                 </div>
               );
             })}
+          </div>
+        </div>
+
+        {/* Persistent Auto-Show Preference Footer */}
+        <div className="px-4 sm:px-6 py-3.5 bg-slate-50 dark:bg-slate-900/70 border-t border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
+          <label className="inline-flex items-center gap-2.5 cursor-pointer select-none min-h-[40px]">
+            <input
+              type="checkbox"
+              checked={showAgainNextTime}
+              onChange={(e) => handleToggleShowAgain(e.target.checked)}
+              className="w-4 h-4 accent-emerald-600 rounded cursor-pointer shrink-0"
+            />
+            <span className="text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200">
+              {t('menuGuideShowAgainLabel' as TranslationKeys)}
+            </span>
+          </label>
+
+          <div className="flex items-center gap-2 justify-end shrink-0">
+            <button
+              type="button"
+              onClick={handleDontShowAgainClick}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-rose-300 dark:border-rose-700 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-200 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-xs font-bold transition min-h-[40px]"
+            >
+              <X size={14} className="shrink-0" />
+              <span>{t('menuGuideDontShowAgainBtn' as TranslationKeys)}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex items-center justify-center px-4 py-2 rounded-xl bg-emerald-dark hover:bg-emerald-800 text-white text-xs font-bold transition min-h-[40px]"
+            >
+              {t('close' as TranslationKeys)}
+            </button>
           </div>
         </div>
       </div>
