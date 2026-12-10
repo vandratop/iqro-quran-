@@ -194,6 +194,124 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "AppReview": {
+      "title": "App Review Submission",
+      "description": "Write-once user review and survey submission for IQRO QURAN.",
+      "type": "object",
+      "properties": {
+        "reviewerName": {
+          "type": "string",
+          "description": "Submitted reviewer name or alias.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "devices": {
+          "type": "array",
+          "description": "Selected device categories (smartphone, tablet, desktop, laptop)."
+        },
+        "otherDevice": {
+          "type": "string",
+          "description": "Optional custom device description.",
+          "maxLength": 120
+        },
+        "osList": {
+          "type": "array",
+          "description": "Selected operating systems (android, iOS, windows, Linux, other)."
+        },
+        "otherOs": {
+          "type": "string",
+          "description": "Optional custom OS name.",
+          "maxLength": 120
+        },
+        "browsers": {
+          "type": "array",
+          "description": "Selected browsers (chrome, Firefox, safari, other)."
+        },
+        "otherBrowser": {
+          "type": "string",
+          "description": "Optional custom browser name.",
+          "maxLength": 120
+        },
+        "designRatings": {
+          "type": "array",
+          "description": "Selected UI design rating labels."
+        },
+        "materialRatings": {
+          "type": "array",
+          "description": "Selected learning material rating labels."
+        },
+        "surveyTopics": {
+          "type": "array",
+          "description": "Selected additional survey suggestions."
+        },
+        "otherSurveyTopic": {
+          "type": "string",
+          "description": "Optional custom survey topic suggestion.",
+          "maxLength": 200
+        },
+        "starRating": {
+          "type": "integer",
+          "description": "User star rating from 1 to 5."
+        },
+        "feedback": {
+          "type": "string",
+          "description": "Optional written review suggestions and feedback.",
+          "maxLength": 2000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the review was submitted."
+        }
+      },
+      "required": [
+        "reviewerName",
+        "devices",
+        "otherDevice",
+        "osList",
+        "otherOs",
+        "browsers",
+        "otherBrowser",
+        "designRatings",
+        "materialRatings",
+        "surveyTopics",
+        "otherSurveyTopic",
+        "starRating",
+        "feedback",
+        "createdAt"
+      ]
+    },
+    "ReviewStats": {
+      "title": "Public Aggregate Review Stats",
+      "description": "Accumulated public star rating summary for SEO AggregateRating metadata.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["reviewStats"],
+          "description": "Constant document kind identifier.",
+          "maxLength": 20
+        },
+        "totalStars": {
+          "type": "integer",
+          "description": "Cumulative sum of all submitted star ratings."
+        },
+        "reviewCount": {
+          "type": "integer",
+          "description": "Total number of submitted reviews."
+        },
+        "averageRating": {
+          "type": "number",
+          "description": "Computed average star rating (1.0 to 5.0)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest review aggregation."
+        }
+      },
+      "required": ["kind", "totalStars", "reviewCount", "averageRating", "updatedAt"]
     }
   },
   "firestore": {
@@ -214,6 +332,18 @@
         "$ref": "#/entities/UserBookmark"
       },
       "description": "Per-user Quran ayah bookmarks collection."
+    },
+    "/reviews/{reviewId}": {
+      "schema": {
+        "$ref": "#/entities/AppReview"
+      },
+      "description": "Write-once user feedback and rating submissions."
+    },
+    "/appMeta/reviewStats": {
+      "schema": {
+        "$ref": "#/entities/ReviewStats"
+      },
+      "description": "Public aggregate star rating statistics embedded into page SEO metadata."
     }
   }
 }

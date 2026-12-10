@@ -7,6 +7,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import { GoogleGenAI, Modality, ThinkingLevel, Type } from "@google/genai";
 import type { LiveServerMessage } from "@google/genai";
 import { registerAccountAndAdminRoutes } from "./server/accountAuth.ts";
+import { getSharedSessionSecret } from "./api/_accountCore.ts";
 
 dotenv.config();
 
@@ -17,8 +18,7 @@ const PI_SESSION_COOKIE_NAME = "iqro_pi_session";
 const PI_ID_REGEX = /^[a-zA-Z0-9_-]{4,128}$/;
 const PI_TXID_REGEX = /^[a-zA-Z0-9_-]{8,256}$/;
 
-const SESSION_SECRET =
-  process.env.SESSION_SECRET || crypto.randomBytes(32).toString("hex");
+const SESSION_SECRET = getSharedSessionSecret();
 
 interface VerifiedPiSession {
   uid: string;

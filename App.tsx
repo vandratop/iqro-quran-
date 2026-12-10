@@ -2,7 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { HashRouter, Routes, Route, useLocation, Link, Navigate, Outlet } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { HomeIcon, BookOpen, Mic, BrainCircuit, Headphones, BookHeart, Menu, X, Cog, Sun, Moon, Bookmark, Mail, Heart, ShieldCheck, FileText, HelpCircle, Users, Accessibility, Award, Server, Download, Coins, BarChart3, GraduationCap, ChevronDown, Music, Tv } from 'lucide-react'; // Import icons
+import { HomeIcon, BookOpen, Mic, Headphones, BookHeart, Menu, X, Cog, Bookmark, Mail, Heart, HeartHandshake, ShieldCheck, FileText, HelpCircle, Users, Accessibility, Award, Download, BarChart3, GraduationCap, ChevronDown, Music, Tv, Globe } from 'lucide-react'; // Import icons
 
 import { ThemeProvider, useTheme } from './contexts/ThemeContext';
 import { BookmarkProvider } from './contexts/BookmarkContext';
@@ -44,7 +44,7 @@ import ProgresBelajar from './pages/ProgresBelajar';
 import GuruNgaji from './pages/GuruNgaji';
 import IqroSignIn from './pages/IqroSignIn';
 import IqroAdminUsers from './pages/IqroAdminUsers';
-import { triggerHaptic } from './utils/haptics';
+import Review from './pages/Review';
 import OfflineIndicator from './components/ui/OfflineIndicator';
 import MenuGuideModal, { MenuGuideTab } from './components/ui/MenuGuideModal';
 
@@ -277,6 +277,7 @@ const AppRoutes: React.FC = () => {
               <Route path="/faq" element={<FAQ />} />
               <Route path="/donation" element={<Donation />} />
               <Route path="/donation/socialbuzz" element={<Donation />} />
+              <Route path="/review" element={<Review />} />
               <Route path="/doa-keluarga" element={<PopupEntry />} />
               <Route path="/admin/login" element={<AdminLogin />} />
               <Route 
@@ -485,15 +486,6 @@ const Header: React.FC<HeaderProps> = ({ onMenuClick, onSettingsClick, onOpenGui
                         {t('appSlogan' as TranslationKeys)}
                       </p>
                     </div>
-                    <Link
-                      to="/donation"
-                      onClick={() => triggerHaptic('tap')}
-                      className="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 sm:py-1.5 rounded-full bg-gradient-to-r from-[#7030A0] to-emerald-dark hover:opacity-90 text-white text-[11px] sm:text-xs font-semibold shadow-sm transition shrink-0 max-w-[125px] sm:max-w-none"
-                      aria-label={t('donation' as TranslationKeys)}
-                    >
-                      <Coins className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                      <span className="truncate">{t('donation' as TranslationKeys)}</span>
-                    </Link>
                 </div>
             </div>
             <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
@@ -571,11 +563,7 @@ const Sidebar: React.FC<{ isSidebarOpen: boolean; setSidebarOpen: (isOpen: boole
     }, [location.pathname]);
 
     const currentMurotalTab = new URLSearchParams(location.search).get('tab') === 'video' ? 'video' : 'audio';
-    const currentDonationTab =
-      location.pathname === '/donation/socialbuzz' ||
-      new URLSearchParams(location.search).get('tab') === 'socialbuzz'
-        ? 'socialbuzz'
-        : 'pi';
+    const currentDonationTab = 'socialbuzz';
 
     const navItems = [
         { path: '/', icon: HomeIcon, label: t('dashboard' as TranslationKeys) },
@@ -598,7 +586,7 @@ const Sidebar: React.FC<{ isSidebarOpen: boolean; setSidebarOpen: (isOpen: boole
         { path: '/privacy', icon: ShieldCheck, label: t('privacyPolicy' as TranslationKeys) },
         { path: '/terms', icon: FileText, label: t('termsOfService' as TranslationKeys) },
         { path: '/faq', icon: HelpCircle, label: t('faq' as TranslationKeys) },
-        { path: '/donation', icon: Coins, label: t('donation' as TranslationKeys), isDonationDropdown: true },
+        { path: '/donation', icon: HeartHandshake, label: t('donation' as TranslationKeys), isDonationDropdown: true },
     ];
 
     const drawerPositionClass = isRTL
@@ -739,20 +727,6 @@ const Sidebar: React.FC<{ isSidebarOpen: boolean; setSidebarOpen: (isOpen: boole
                                 <ul className={`mt-1 space-y-1 ${isRTL ? 'pr-7' : 'pl-7'}`}>
                                   <li>
                                     <Link
-                                      to="/donation?tab=pi"
-                                      onClick={() => setSidebarOpen(false)}
-                                      className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors min-h-[40px] ${
-                                        isDonationActive && currentDonationTab === 'pi'
-                                          ? 'bg-emerald-dark text-white font-bold shadow-sm'
-                                          : 'text-slate-700 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-gray-700 font-medium'
-                                      }`}
-                                    >
-                                      <Coins className="h-4 w-4 shrink-0" />
-                                      <span className="truncate">{t('donationSubPiCoin' as TranslationKeys)}</span>
-                                    </Link>
-                                  </li>
-                                  <li>
-                                    <Link
                                       to="/donation?tab=socialbuzz"
                                       onClick={() => setSidebarOpen(false)}
                                       className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors min-h-[40px] ${
@@ -788,9 +762,94 @@ const Sidebar: React.FC<{ isSidebarOpen: boolean; setSidebarOpen: (isOpen: boole
                     })}
                 </ul>
               </nav>
-               <div className="text-center text-xs text-gray-400 p-4 border-t border-gray-200 dark:border-gray-700">
-                  <p className="mb-1 font-mono">System V.2.0</p>
-                  <p>Te_eR™ Inovative @2026</p>
+               <div className="text-center text-xs text-gray-400 p-4 border-t border-gray-200 dark:border-gray-700 space-y-2.5">
+                  <div className="space-y-2">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                      {t('findUsLabel' as TranslationKeys)}
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      {/* WhatsApp */}
+                      <a
+                        href="https://iqroalquran.vercel.app"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label="WhatsApp"
+                        title="WhatsApp"
+                        className="w-8 h-8 rounded-full bg-emerald-50 dark:bg-slate-800 hover:bg-emerald-100 dark:hover:bg-slate-700 text-emerald-700 dark:text-emerald-300 flex items-center justify-center transition"
+                      >
+                        <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current" aria-hidden="true">
+                          <path d="M12.03 2a9.94 9.94 0 0 0-8.49 15.13L2 22l5.02-1.48A9.95 9.95 0 1 0 12.03 2Zm5.8 14.08c-.25.7-1.44 1.34-2 1.42-.52.08-1.18.11-1.91-.12-.44-.14-1-.33-1.72-.64-3.03-1.31-5-4.37-5.15-4.57-.15-.2-1.23-1.64-1.23-3.13s.78-2.22 1.06-2.52c.28-.3.6-.38.8-.38h.58c.18 0 .43-.07.68.52.25.6.85 2.08.92 2.23.08.15.13.33.03.53-.1.2-.15.33-.3.5-.15.18-.32.4-.45.53-.15.15-.3.32-.13.62.18.3.78 1.29 1.67 2.09 1.15 1.02 2.12 1.34 2.42 1.49.3.15.48.13.65-.08.18-.2.75-.88.95-1.18.2-.3.4-.25.68-.15.28.1 1.77.84 2.07.99.3.15.5.22.58.35.07.12.07.72-.18 1.42Z" />
+                        </svg>
+                      </a>
+                      {/* YouTube */}
+                      <a
+                        href="https://iqroalquran.vercel.app"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label="YouTube"
+                        title="YouTube"
+                        className="w-8 h-8 rounded-full bg-rose-50 dark:bg-slate-800 hover:bg-rose-100 dark:hover:bg-slate-700 text-rose-600 dark:text-rose-400 flex items-center justify-center transition"
+                      >
+                        <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current" aria-hidden="true">
+                          <path d="M23.5 6.19a3.02 3.02 0 0 0-2.12-2.14C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.38.55A3.02 3.02 0 0 0 .5 6.19C0 8.07 0 12 0 12s0 3.93.5 5.81a3.02 3.02 0 0 0 2.12 2.14c1.88.55 9.38.55 9.38.55s7.5 0 9.38-.55a3.02 3.02 0 0 0 2.12-2.14C24 15.93 24 12 24 12s0-3.93-.5-5.81ZM9.54 15.57V8.43L15.82 12l-6.28 3.57Z" />
+                        </svg>
+                      </a>
+                      {/* Instagram */}
+                      <a
+                        href="https://iqroalquran.vercel.app"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label="Instagram"
+                        title="Instagram"
+                        className="w-8 h-8 rounded-full bg-pink-50 dark:bg-slate-800 hover:bg-pink-100 dark:hover:bg-slate-700 text-pink-600 dark:text-pink-400 flex items-center justify-center transition"
+                      >
+                        <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current" aria-hidden="true">
+                          <path d="M7.8 2h8.4C19.4 2 22 4.6 22 7.8v8.4a5.8 5.8 0 0 1-5.8 5.8H7.8C4.6 22 2 19.4 2 16.2V7.8A5.8 5.8 0 0 1 7.8 2Zm-.2 2A3.6 3.6 0 0 0 4 7.6v8.8C4 18.39 5.61 20 7.6 20h8.8a3.6 3.6 0 0 0 3.6-3.6V7.6C20 5.61 18.39 4 16.4 4H7.6Zm9.65 1.5a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5ZM12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10Zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z" />
+                        </svg>
+                      </a>
+                      {/* Threads */}
+                      <a
+                        href="https://iqroalquran.vercel.app"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label="Threads"
+                        title="Threads"
+                        className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 flex items-center justify-center transition"
+                      >
+                        <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current" aria-hidden="true">
+                          <path d="M12.186 24h-.007c-3.581-.024-6.334-1.205-8.184-3.509C2.35 18.44 1.5 15.586 1.472 12.01v-.017c.03-3.579.879-6.43 2.525-8.482C5.845 1.205 8.6.024 12.18 0h.014c2.746.02 5.043.725 6.826 2.098 1.677 1.29 2.858 3.13 3.509 5.467l-2.04.569c-1.104-3.96-3.898-5.984-8.304-6.015-2.91.022-5.11.936-6.54 2.717C4.307 6.504 3.616 8.914 3.589 12c.027 3.086.718 5.496 2.057 7.164 1.43 1.783 3.631 2.698 6.54 2.717 2.623-.02 4.358-.631 5.8-2.045 1.647-1.613 1.618-3.593 1.09-4.798-.31-.71-.873-1.3-1.634-1.75-.192 1.352-.622 2.446-1.284 3.272-.886 1.102-2.14 1.704-3.73 1.79-1.202.065-2.361-.218-3.259-.801-1.063-.689-1.685-1.74-1.752-2.964-.065-1.19.408-2.285 1.33-3.082.88-.76 2.119-1.207 3.583-1.291a13.853 13.853 0 0 1 3.02.142c-.126-.742-.375-1.332-.75-1.757-.513-.586-1.308-.883-2.359-.89h-.029c-.844 0-1.992.232-2.721 1.32l-1.757-1.182c.98-1.454 2.513-2.259 4.488-2.259h.044c3.192.02 5.063 1.984 5.265 5.468.09.04.181.08.271.124 1.175.573 2.094 1.473 2.589 2.603.758 1.733.839 4.585-1.484 6.86C17.855 23.164 15.533 23.978 12.186 24Zm.14-8.338c-.197 0-.396.006-.593.018-1.976.113-3.116 1.07-3.057 2.148.037.684.644 1.416 2.11 1.337 1.309-.071 2.752-.568 3.237-3.285a10.45 10.45 0 0 0-1.7-.218Z" />
+                        </svg>
+                      </a>
+                      {/* TikTok */}
+                      <a
+                        href="https://iqroalquran.vercel.app"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label="TikTok"
+                        title="TikTok"
+                        className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-white flex items-center justify-center transition"
+                      >
+                        <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current" aria-hidden="true">
+                          <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-2.88 2.5 2.89 2.89 0 0 1-2.89-2.89 2.89 2.89 0 0 1 2.89-2.89c.28 0 .54.04.79.1V9.01a6.34 6.34 0 0 0-.79-.05 6.34 6.34 0 0 0-6.34 6.34 6.34 6.34 0 0 0 6.34 6.34 6.34 6.34 0 0 0 6.33-6.34V8.69a8.18 8.18 0 0 0 4.78 1.52V6.76a4.85 4.85 0 0 1-1.01-.07Z" />
+                        </svg>
+                      </a>
+                      {/* Website */}
+                      <a
+                        href="https://iqroalquran.vercel.app"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label="Website"
+                        title="Website"
+                        className="w-8 h-8 rounded-full bg-blue-50 dark:bg-slate-800 hover:bg-blue-100 dark:hover:bg-slate-700 text-blue-700 dark:text-blue-300 flex items-center justify-center transition"
+                      >
+                        <Globe className="w-4 h-4" />
+                      </a>
+                    </div>
+                  </div>
+                  <div className="pt-1 border-t border-gray-100 dark:border-gray-700/60">
+                    <p className="mb-1 font-mono">System V.2.0</p>
+                    <p>Te_eR™ Inovative @2026</p>
+                  </div>
               </div>
           </aside>
         </>
