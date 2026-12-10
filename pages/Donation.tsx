@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   HeartHandshake,
   CheckCircle2,
@@ -9,6 +10,10 @@ import {
   BookOpen,
   Clock,
   Server,
+  ChevronDown,
+  Coins,
+  Heart,
+  ExternalLink,
 } from 'lucide-react';
 import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
 import { usePiAuth } from '../contexts/PiAuthContext';
@@ -16,6 +21,9 @@ import { PiAuthError } from '../services/piService';
 import { triggerHaptic } from '../utils/haptics';
 
 const PRESET_AMOUNTS = [1, 3, 5, 10];
+const SOCIALBUZZ_URL = 'https://sociabuzz.com/syukrankatsiron/tribe';
+
+type DonationTab = 'pi' | 'socialbuzz';
 
 type PaymentUiPhase =
   | 'idle'
@@ -27,7 +35,9 @@ type PaymentUiPhase =
   | 'error';
 
 const Donation: React.FC = () => {
-  const { t } = useTranslation();
+  const { t, isRTL } = useTranslation();
+  const location = useLocation();
+  const navigate = useNavigate();
   const {
     piUser,
     isAuthenticating,
@@ -36,6 +46,15 @@ const Donation: React.FC = () => {
     donateWithPi,
   } = usePiAuth();
 
+  const resolvedTab: DonationTab =
+    location.pathname === '/donation/socialbuzz' ||
+    new URLSearchParams(location.search).get('tab') === 'socialbuzz'
+      ? 'socialbuzz'
+      : 'pi';
+
+  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement | null>(null);
+
   const [selectedPreset, setSelectedPreset] = useState<number | null>(3);
   const [customAmount, setCustomAmount] = useState<string>('');
   const [memo, setMemo] = useState<string>('');
@@ -43,6 +62,22 @@ const Donation: React.FC = () => {
   const [statusMessage, setStatusMessage] = useState<string>('');
   const [completedAmount, setCompletedAmount] = useState<number>(0);
   const [completedTxId, setCompletedTxId] = useState<string>('');
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+        setIsDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
+
+  const handleSelectDonationTab = (tab: DonationTab) => {
+    triggerHaptic('tap');
+    setIsDropdownOpen(false);
+    navigate(`/donation?tab=${tab}`);
+  };
 
   const parsedCustom = Number(customAmount.replace(',', '.'));
   const activeAmount =
@@ -157,87 +192,256 @@ const Donation: React.FC = () => {
   };
 
   return (
-    <div className="max-w-3xl mx-auto space-y-6 pb-8">
-      {/* Header Banner */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#4f1d7a] via-[#6b21a8] to-emerald-dark text-white p-5 sm:p-7 shadow-lg">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-2 min-w-0">
-            <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-amber-300">
-              <HeartHandshake className="w-4 h-4 shrink-0" />
-              <span>{t('piNetworkEcosystem' as TranslationKeys)}</span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-bold leading-tight">
-              {t('donationTitle' as TranslationKeys)}
-            </h1>
-            <p className="text-sm text-purple-100/90 leading-relaxed max-w-xl">
-              {t('donationSubtitle' as TranslationKeys)}
+    <div dir={isRTL ? 'rtl' : 'ltr'} className="max-w-3xl mx-auto space-y-6 pb-8">
+      {/* Donation Channel Dropdown Selector */}
+      <div
+        ref={dropdownRef}
+        className="relative bg-white dark:bg-dark-blue-card rounded-2xl p-4 sm:p-5 shadow-md border border-gray-200/80 dark:border-gray-700"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs font-bold uppercase tracking-wider text-emerald-dark dark:text-emerald-light">
+              {t('donationChannelMenuLabel' as TranslationKeys)}
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              {t('donationChannelMenuHint' as TranslationKeys)}
             </p>
           </div>
-          <div className="shrink-0 self-start sm:self-center flex items-center justify-center w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-white/15 backdrop-blur-sm border border-white/25 shadow-inner">
-            <span className="text-4xl sm:text-5xl font-bold text-amber-300 leading-none">
-              π
-            </span>
-          </div>
-        </div>
 
-        {/* Account Badge */}
-        <div className="mt-5 pt-4 border-t border-white/15 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
-          {piUser ? (
-            <div className="inline-flex items-center gap-2 font-medium text-emerald-100">
-              <ShieldCheck className="w-4 h-4 text-amber-300 shrink-0" />
-              <span>
-                {t('signedInAsPi' as TranslationKeys)}:{' '}
-                <strong className="text-white">@{piUser.username}</strong>
+          <div className="relative w-full sm:w-64 shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsDropdownOpen((prev) => !prev)}
+              aria-expanded={isDropdownOpen}
+              aria-haspopup="listbox"
+              className="w-full flex items-center justify-between gap-2 px-4 py-3 rounded-xl bg-slate-50 dark:bg-dark-blue border-2 border-emerald-dark/25 dark:border-emerald-light/30 text-sm font-bold text-slate-900 dark:text-white hover:border-emerald-dark transition min-h-[46px]"
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                {resolvedTab === 'socialbuzz' ? (
+                  <Heart className="w-4 h-4 text-rose-500 shrink-0" />
+                ) : (
+                  <Coins className="w-4 h-4 text-amber-500 shrink-0" />
+                )}
+                <span className="truncate">
+                  {resolvedTab === 'socialbuzz'
+                    ? t('donationSubSocialBuzz' as TranslationKeys)
+                    : t('donationSubPiCoin' as TranslationKeys)}
+                </span>
               </span>
-            </div>
-          ) : (
-            <div className="inline-flex items-center gap-2 text-amber-200 font-medium">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{t('guestModeLabel' as TranslationKeys)}</span>
-            </div>
-          )}
+              <ChevronDown
+                className={`w-4 h-4 shrink-0 transition-transform duration-200 ${
+                  isDropdownOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {isDropdownOpen && (
+              <div
+                role="listbox"
+                aria-label={t('donationChannelMenuLabel' as TranslationKeys)}
+                className="absolute left-0 right-0 mt-2 bg-white dark:bg-dark-blue-card rounded-2xl shadow-xl border border-slate-200 dark:border-slate-700 py-1.5 z-30"
+              >
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={resolvedTab === 'pi'}
+                  onClick={() => handleSelectDonationTab('pi')}
+                  className={`w-full flex items-center justify-between gap-2 px-4 py-3 text-sm font-bold transition text-start min-h-[44px] ${
+                    resolvedTab === 'pi'
+                      ? 'bg-emerald-dark text-white'
+                      : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Coins className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{t('donationSubPiCoin' as TranslationKeys)}</span>
+                  </span>
+                  {resolvedTab === 'pi' && <CheckCircle2 className="w-4 h-4 shrink-0" />}
+                </button>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={resolvedTab === 'socialbuzz'}
+                  onClick={() => handleSelectDonationTab('socialbuzz')}
+                  className={`w-full flex items-center justify-between gap-2 px-4 py-3 text-sm font-bold transition text-start min-h-[44px] ${
+                    resolvedTab === 'socialbuzz'
+                      ? 'bg-emerald-dark text-white'
+                      : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Heart className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{t('donationSubSocialBuzz' as TranslationKeys)}</span>
+                  </span>
+                  {resolvedTab === 'socialbuzz' && <CheckCircle2 className="w-4 h-4 shrink-0" />}
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Guest prompt to link Pi Network account */}
-      {!piUser && (
-        <div className="bg-white dark:bg-dark-blue-card rounded-2xl p-5 sm:p-6 shadow-md border border-purple-200 dark:border-purple-800/40 space-y-4">
-          <div className="flex items-start gap-3">
-            <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-purple-100 dark:bg-purple-900/40 text-[#7030A0] dark:text-purple-300 font-bold text-xl shrink-0">
-              π
-            </span>
-            <div className="space-y-1 min-w-0">
-              <h2 className="text-base sm:text-lg font-bold text-gray-800 dark:text-white">
-                {t('donationRequirePiAuthTitle' as TranslationKeys)}
-              </h2>
-              <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-300 leading-relaxed">
-                {t('donationRequirePiAuthDesc' as TranslationKeys)}
-              </p>
+      {resolvedTab === 'socialbuzz' ? (
+        <>
+          {/* SocialBuzz Sub-page Banner */}
+          <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-emerald-dark via-[#045252] to-slate-900 text-white p-5 sm:p-7 shadow-lg">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-2 min-w-0">
+                <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-amber-300">
+                  <Heart className="w-4 h-4 shrink-0" />
+                  <span>{t('donationSubSocialBuzz' as TranslationKeys)}</span>
+                </div>
+                <h1 className="text-2xl sm:text-3xl font-bold leading-tight">
+                  {t('donationSocialBuzzTitle' as TranslationKeys)}
+                </h1>
+                <p className="text-sm text-emerald-100/90 leading-relaxed max-w-xl">
+                  {t('donationSocialBuzzSubtitle' as TranslationKeys)}
+                </p>
+              </div>
+              <div className="shrink-0 self-start sm:self-center flex items-center justify-center w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-[#024d4d] border border-emerald-400/30 shadow-inner">
+                <HeartHandshake className="w-9 h-9 text-amber-300" />
+              </div>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={handleConnectPi}
-            disabled={isAuthenticating}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 bg-[#7030A0] hover:bg-[#5b2484] disabled:opacity-70 text-white font-semibold py-3 px-5 rounded-xl shadow transition min-h-[44px]"
-          >
-            {isAuthenticating ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>{t('authenticatingPi' as TranslationKeys)}</span>
-              </>
-            ) : (
-              <>
-                <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-amber-400 text-[#4a1870] font-bold text-sm">
+          {/* SocialBuzz Donation Action Card */}
+          <div className="bg-white dark:bg-dark-blue-card rounded-2xl p-5 sm:p-7 shadow-md border border-gray-200/80 dark:border-gray-700 space-y-5">
+            <div className="space-y-2">
+              <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+                {t('donationSocialBuzzCardTitle' as TranslationKeys)}
+              </h2>
+              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                {t('donationSocialBuzzCardDesc' as TranslationKeys)}
+              </p>
+            </div>
+
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-dark-blue border border-slate-200 dark:border-slate-700 text-xs sm:text-sm text-slate-600 dark:text-slate-300 break-all font-mono">
+              {SOCIALBUZZ_URL}
+            </div>
+
+            <a
+              href={SOCIALBUZZ_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => triggerHaptic('tap')}
+              className="w-full flex items-center justify-center gap-2.5 bg-gradient-to-r from-emerald-dark to-[#0d9488] hover:opacity-95 text-white font-bold py-3.5 px-5 rounded-xl shadow-md transition min-h-[50px]"
+            >
+              <Heart className="w-5 h-5 text-amber-300 shrink-0" />
+              <span>{t('donationSocialBuzzBtn' as TranslationKeys)}</span>
+              <ExternalLink className="w-4 h-4 shrink-0" />
+            </a>
+          </div>
+
+          {/* Impact Cards */}
+          <div className="bg-white dark:bg-dark-blue-card rounded-2xl p-5 sm:p-6 shadow-sm border border-gray-200/80 dark:border-gray-700 space-y-4">
+            <h2 className="text-base sm:text-lg font-bold text-gray-800 dark:text-white flex items-center gap-2">
+              <Sparkles className="w-5 h-5 text-gold-dark shrink-0" />
+              <span>{t('donationImpactTitle' as TranslationKeys)}</span>
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="p-3.5 rounded-xl bg-soft-white dark:bg-dark-blue border border-gray-100 dark:border-gray-700/60 space-y-1.5">
+                <Server className="w-5 h-5 text-emerald-dark dark:text-emerald-light" />
+                <p className="text-xs sm:text-sm text-gray-700 dark:text-gray-200 leading-relaxed">
+                  {t('donationImpact1' as TranslationKeys)}
+                </p>
+              </div>
+              <div className="p-3.5 rounded-xl bg-soft-white dark:bg-dark-blue border border-gray-100 dark:border-gray-700/60 space-y-1.5">
+                <BookOpen className="w-5 h-5 text-emerald-dark dark:text-emerald-light" />
+                <p className="text-xs sm:text-sm text-gray-700 dark:text-gray-200 leading-relaxed">
+                  {t('donationImpact2' as TranslationKeys)}
+                </p>
+              </div>
+              <div className="p-3.5 rounded-xl bg-soft-white dark:bg-dark-blue border border-gray-100 dark:border-gray-700/60 space-y-1.5">
+                <HeartHandshake className="w-5 h-5 text-emerald-dark dark:text-emerald-light" />
+                <p className="text-xs sm:text-sm text-gray-700 dark:text-gray-200 leading-relaxed">
+                  {t('donationImpact3' as TranslationKeys)}
+                </p>
+              </div>
+            </div>
+          </div>
+        </>
+      ) : (
+        <>
+          {/* Header Banner */}
+          <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#4f1d7a] via-[#6b21a8] to-emerald-dark text-white p-5 sm:p-7 shadow-lg">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-2 min-w-0">
+                <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-amber-300">
+                  <HeartHandshake className="w-4 h-4 shrink-0" />
+                  <span>{t('piNetworkEcosystem' as TranslationKeys)}</span>
+                </div>
+                <h1 className="text-2xl sm:text-3xl font-bold leading-tight">
+                  {t('donationTitle' as TranslationKeys)}
+                </h1>
+                <p className="text-sm text-purple-100/90 leading-relaxed max-w-xl">
+                  {t('donationSubtitle' as TranslationKeys)}
+                </p>
+              </div>
+              <div className="shrink-0 self-start sm:self-center flex items-center justify-center w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-[#3d1860] border border-white/25 shadow-inner">
+                <span className="text-4xl sm:text-5xl font-bold text-amber-300 leading-none">
                   π
                 </span>
-                <span>{t('donationSignInWithPiBtn' as TranslationKeys)}</span>
-              </>
-            )}
-          </button>
-        </div>
-      )}
+              </div>
+            </div>
+
+            {/* Account Badge */}
+            <div className="mt-5 pt-4 border-t border-white/15 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+              {piUser ? (
+                <div className="inline-flex items-center gap-2 font-medium text-emerald-100">
+                  <ShieldCheck className="w-4 h-4 text-amber-300 shrink-0" />
+                  <span>
+                    {t('signedInAsPi' as TranslationKeys)}:{' '}
+                    <strong className="text-white">@{piUser.username}</strong>
+                  </span>
+                </div>
+              ) : (
+                <div className="inline-flex items-center gap-2 text-amber-200 font-medium">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{t('guestModeLabel' as TranslationKeys)}</span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Guest prompt to link Pi Network account */}
+          {!piUser && (
+            <div className="bg-white dark:bg-dark-blue-card rounded-2xl p-5 sm:p-6 shadow-md border border-purple-200 dark:border-purple-800/40 space-y-4">
+              <div className="flex items-start gap-3">
+                <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-purple-100 dark:bg-purple-900/40 text-[#7030A0] dark:text-purple-300 font-bold text-xl shrink-0">
+                  π
+                </span>
+                <div className="space-y-1 min-w-0">
+                  <h2 className="text-base sm:text-lg font-bold text-gray-800 dark:text-white">
+                    {t('donationRequirePiAuthTitle' as TranslationKeys)}
+                  </h2>
+                  <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-300 leading-relaxed">
+                    {t('donationRequirePiAuthDesc' as TranslationKeys)}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleConnectPi}
+                disabled={isAuthenticating}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 bg-[#7030A0] hover:bg-[#5b2484] disabled:opacity-70 text-white font-semibold py-3 px-5 rounded-xl shadow transition min-h-[44px]"
+              >
+                {isAuthenticating ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>{t('authenticatingPi' as TranslationKeys)}</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-amber-400 text-[#4a1870] font-bold text-sm">
+                      π
+                    </span>
+                    <span>{t('donationSignInWithPiBtn' as TranslationKeys)}</span>
+                  </>
+                )}
+              </button>
+            </div>
+          )}
 
       {/* Main Donation Form */}
       <form
@@ -436,6 +640,8 @@ const Donation: React.FC = () => {
           </ul>
         )}
       </div>
+        </>
+      )}
     </div>
   );
 };

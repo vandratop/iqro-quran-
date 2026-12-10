@@ -20,6 +20,11 @@ import {
     Volume2,
     RotateCcw,
     Check,
+    FileText,
+    Share2,
+    HardDrive,
+    ExternalLink,
+    ClipboardList,
 } from 'lucide-react';
 import {
     useTranslation,
@@ -57,6 +62,7 @@ import {
 import {
     downloadRecordingToDevice,
     buildIqroQuranFileName,
+    saveRecordingOffline,
 } from '../utils/offlineRecordingStore';
 import SystemStatusStrip from '../components/ui/SystemStatusStrip';
 import RecordingTipsButton from '../components/ui/RecordingTipsButton';
@@ -65,6 +71,16 @@ import {
     startAutoSpeak,
     stopWebSpeech,
 } from '../utils/webSpeech';
+import { renderElementToPdf } from '../services/progressReportService';
+import {
+    getWorkspaceAccessToken,
+    googleWorkspaceSignIn,
+} from '../services/googleWorkspaceAuth';
+import {
+    findOrCreateDriveFolder,
+    uploadDriveMultipartFile,
+    safeHttpsUrl,
+} from '../services/googleWorkspaceApi';
 
 interface AyahForQuiz {
     number: number;
@@ -129,13 +145,26 @@ const SetoranBerhadiah: React.FC = () => {
     const [certBlockedNotice, setCertBlockedNotice] = useState<string | null>(null);
     const [pendingRecitationResult, setPendingRecitationResult] =
         useState<PendingRecitationResult | null>(null);
-    const [showScoreConfirmModal, setShowScoreConfirmModal] = useState(false);
     const [ayahLoadError, setAyahLoadError] = useState(false);
     const [ayahLoadAttempt, setAyahLoadAttempt] = useState(0);
     const [showSurahCompleteModal, setShowSurahCompleteModal] = useState(false);
     const [completedSurahPopupName, setCompletedSurahPopupName] = useState('');
     const surahCompleteSpeakStopRef = useRef<(() => void) | null>(null);
     const micCardRef = useRef<HTMLDivElement | null>(null);
+
+    const [activeSubTab, setActiveSubTab] = useState<'setoran' | 'recap'>('setoran');
+    const [recapSurahNumber, setRecapSurahNumber] = useState<number | null>(null);
+    const [isExportingPdf, setIsExportingPdf] = useState(false);
+    const [isUploadingDrivePdf, setIsUploadingDrivePdf] = useState(false);
+    const [isSharingRecapImage, setIsSharingRecapImage] = useState(false);
+    const [showPdfChoiceMenu, setShowPdfChoiceMenu] = useState(false);
+    const [recapActionStatus, setRecapActionStatus] = useState<{
+        type: 'success' | 'error';
+        text: string;
+        linkUrl?: string;
+    } | null>(null);
+    const recapExportRef = useRef<HTMLDivElement | null>(null);
+    const pdfChoiceMenuRef = useRef<HTMLDivElement | null>(null);
 
     const activeLanguageName = useMemo(() => {
         const matched = languages.find((l) => l.code === currentLanguage);
@@ -180,7 +209,6 @@ const SetoranBerhadiah: React.FC = () => {
         setScore(null);
         setBadge(null);
         setPendingRecitationResult(null);
-        setShowScoreConfirmModal(false);
         for (const source of sourcesRef.current.values()) {
             source.stop();
         }
@@ -456,8 +484,10 @@ const SetoranBerhadiah: React.FC = () => {
                         computedScore,
                         computedBadge,
                     });
+                    setAnalysisResult(analysis);
+                    setScore(computedScore);
+                    setBadge(computedBadge);
                     setFeedback('');
-                    setShowScoreConfirmModal(true);
                     startHapticFeedback([50, 50]);
                 } catch (error) {
                     console.warn('Error analyzing recording:', error);
@@ -479,7 +509,6 @@ const SetoranBerhadiah: React.FC = () => {
 
     const handleConfirmPendingScore = useCallback(() => {
         if (!pendingRecitationResult) {
-            setShowScoreConfirmModal(false);
             return;
         }
         const { analysis, localizedText, ayahObj, computedScore, computedBadge } =
@@ -521,6 +550,24 @@ const SetoranBerhadiah: React.FC = () => {
                 feedbackPreview: localizedText.slice(0, 140),
             });
 
+            if (localAudioBlobRef.current && localAudioBlobRef.current.size > 0) {
+                void saveRecordingOffline({
+                    blob: localAudioBlobRef.current,
+                    level: 0,
+                    pageIndex: 0,
+                    itemId: `setoran_s${ayahObj.surahNumber}_a${ayahObj.numberInSurah}_${Date.now()}`,
+                    arabicText: ayahObj.text,
+                    latinText: ayahObj.latin,
+                    score: computedScore,
+                    durationSec: analysis.durationSec,
+                    source: 'setoran',
+                    title: ayahObj.surahName,
+                    surahNumber: ayahObj.surahNumber,
+                    surahName: ayahObj.surahName,
+                    ayahNumber: ayahObj.numberInSurah,
+                });
+            }
+
             const nextSummary = computeSurahScoringSummary(
                 ayahObj.surahNumber,
                 ayahsForQuiz.length,
@@ -539,13 +586,11 @@ const SetoranBerhadiah: React.FC = () => {
         }
 
         setPendingRecitationResult(null);
-        setShowScoreConfirmModal(false);
         startHapticFeedback([50, 50, 50]);
     }, [pendingRecitationResult, ayahsForQuiz.length, surahScoresMap, t]);
 
     const handleReRecordPendingScore = useCallback(() => {
         setPendingRecitationResult(null);
-        setShowScoreConfirmModal(false);
         resetRecordingState();
         startHapticFeedback([40]);
         window.requestAnimationFrame(() => {
@@ -754,6 +799,234 @@ const SetoranBerhadiah: React.FC = () => {
         }
     };
 
+    useEffect(() => {
+        const handleOutsideClick = (e: MouseEvent) => {
+            if (pdfChoiceMenuRef.current && !pdfChoiceMenuRef.current.contains(e.target as Node)) {
+                setShowPdfChoiceMenu(false);
+            }
+        };
+        document.addEventListener('mousedown', handleOutsideClick);
+        return () => document.removeEventListener('mousedown', handleOutsideClick);
+    }, []);
+
+    const recordedSurahSummaries = useMemo(() => {
+        return Object.entries(surahScoresMap)
+            .map(([surahKey, ayahMap]) => {
+                const surahNum = Number(surahKey);
+                if (Number.isNaN(surahNum) || !ayahMap) return null;
+                const entries = (Object.entries(ayahMap) as [string, SetoranAyahScore][])
+                    .map(([ayahKey, val]) => ({
+                        ayahNumber: Number(ayahKey),
+                        ...val,
+                    }))
+                    .filter((item) => !Number.isNaN(item.ayahNumber) && typeof item.score === 'number')
+                    .sort((a, b) => a.ayahNumber - b.ayahNumber);
+
+                if (entries.length === 0) return null;
+
+                const meta = surahs.find((s) => s.number === surahNum);
+                const totalAyahs = meta?.numberOfAyahs || entries.length;
+                const avgScore = Math.round(
+                    entries.reduce((acc, item) => acc + item.score, 0) / entries.length
+                );
+                const avgMakhraj = Math.round(
+                    entries.reduce((acc, item) => acc + (item.makhraj ?? item.score), 0) / entries.length
+                );
+                const avgIntonation = Math.round(
+                    entries.reduce((acc, item) => acc + (item.intonation ?? item.score), 0) / entries.length
+                );
+                const avgFluency = Math.round(
+                    entries.reduce((acc, item) => acc + (item.fluency ?? item.score), 0) / entries.length
+                );
+
+                return {
+                    surahNumber: surahNum,
+                    surahName: meta?.englishName || `Surah ${surahNum}`,
+                    arabicName: meta?.name || '',
+                    totalAyahs,
+                    completedAyahs: entries.length,
+                    avgScore,
+                    avgMakhraj,
+                    avgIntonation,
+                    avgFluency,
+                    entries,
+                };
+            })
+            .filter((item): item is NonNullable<typeof item> => item !== null)
+            .sort((a, b) => a.surahNumber - b.surahNumber);
+    }, [surahScoresMap, surahs]);
+
+    useEffect(() => {
+        if (recordedSurahSummaries.length === 0) {
+            setRecapSurahNumber(null);
+            return;
+        }
+        const exists = recordedSurahSummaries.some((s) => s.surahNumber === recapSurahNumber);
+        if (!exists) {
+            setRecapSurahNumber(recordedSurahSummaries[0].surahNumber);
+        }
+    }, [recordedSurahSummaries, recapSurahNumber]);
+
+    const selectedRecapSurah = useMemo(
+        () =>
+            recordedSurahSummaries.find((s) => s.surahNumber === recapSurahNumber) ||
+            recordedSurahSummaries[0] ||
+            null,
+        [recordedSurahSummaries, recapSurahNumber]
+    );
+
+    const handleDownloadRecapPdfDevice = async () => {
+        if (!recapExportRef.current || !selectedRecapSurah) return;
+        setShowPdfChoiceMenu(false);
+        setRecapActionStatus(null);
+        setIsExportingPdf(true);
+        try {
+            const safeSurah = selectedRecapSurah.surahName.replace(/[^a-zA-Z0-9_-]+/g, '_');
+            const dateSlug = new Date().toISOString().slice(0, 10);
+            const filename = `IQRO_QURAN_Rekap_${safeSurah}_${dateSlug}.pdf`;
+            const { pdf } = await renderElementToPdf({
+                element: recapExportRef.current,
+                filename,
+            });
+            pdf.save(filename);
+            triggerHaptic('success');
+            setRecapActionStatus({
+                type: 'success',
+                text: t('setoranPdfSavedDeviceMsg' as TranslationKeys),
+            });
+        } catch (err) {
+            console.error('Failed to export Rekap Nilai PDF:', err);
+            triggerHaptic('error');
+            setRecapActionStatus({
+                type: 'error',
+                text: t('setoranPdfExportErrorMsg' as TranslationKeys),
+            });
+        } finally {
+            setIsExportingPdf(false);
+        }
+    };
+
+    const handleUploadRecapPdfDrive = async () => {
+        if (!recapExportRef.current || !selectedRecapSurah) return;
+        setShowPdfChoiceMenu(false);
+        setRecapActionStatus(null);
+        setIsUploadingDrivePdf(true);
+        try {
+            let token = getWorkspaceAccessToken();
+            if (!token) {
+                const authRes = await googleWorkspaceSignIn();
+                token = authRes.accessToken;
+            }
+            const safeSurah = selectedRecapSurah.surahName.replace(/[^a-zA-Z0-9_-]+/g, '_');
+            const dateSlug = new Date().toISOString().slice(0, 10);
+            const filename = `IQRO_QURAN_Rekap_${safeSurah}_${dateSlug}.pdf`;
+            const { blob } = await renderElementToPdf({
+                element: recapExportRef.current,
+                filename,
+            });
+
+            const folder = await findOrCreateDriveFolder(token, 'IQRO QURAN');
+            const uploaded = await uploadDriveMultipartFile(token, {
+                name: filename,
+                mimeType: 'application/pdf',
+                data: blob,
+                folderId: folder.id,
+                description: `IQRO QURAN Rekap Nilai Surah ${selectedRecapSurah.surahName}`,
+            });
+            triggerHaptic('success');
+            setRecapActionStatus({
+                type: 'success',
+                text: t('setoranPdfSavedDriveMsg' as TranslationKeys, { file: uploaded.name }),
+                linkUrl: safeHttpsUrl(uploaded.webViewLink) || undefined,
+            });
+        } catch (err: any) {
+            console.error('Failed to upload Rekap Nilai PDF to Google Drive:', err);
+            triggerHaptic('error');
+            setRecapActionStatus({
+                type: 'error',
+                text: err?.message || t('setoranPdfExportErrorMsg' as TranslationKeys),
+            });
+        } finally {
+            setIsUploadingDrivePdf(false);
+        }
+    };
+
+    const handleShareRecapImageAndText = async () => {
+        if (!recapExportRef.current || !selectedRecapSurah) return;
+        setRecapActionStatus(null);
+        setIsSharingRecapImage(true);
+        try {
+            const canvas = await html2canvas(recapExportRef.current, {
+                scale: 2,
+                useCORS: true,
+                allowTaint: false,
+                backgroundColor: '#ffffff',
+                logging: false,
+            });
+            const blob = await new Promise<Blob | null>((resolve) =>
+                canvas.toBlob((b) => resolve(b), 'image/png')
+            );
+            if (!blob) {
+                throw new Error('Could not generate image blob.');
+            }
+
+            const safeSurah = selectedRecapSurah.surahName.replace(/[^a-zA-Z0-9_-]+/g, '_');
+            const fileName = `IQRO_QURAN_Rekap_${safeSurah}.png`;
+            const imageFile = new File([blob], fileName, { type: 'image/png' });
+            const shareText = t('setoranShareRecapText' as TranslationKeys, {
+                surah: selectedRecapSurah.surahName,
+            });
+
+            if (
+                typeof navigator !== 'undefined' &&
+                typeof navigator.share === 'function' &&
+                (!navigator.canShare || navigator.canShare({ files: [imageFile] }))
+            ) {
+                await navigator.share({
+                    title: `IQRO QURAN · ${selectedRecapSurah.surahName}`,
+                    text: shareText,
+                    files: [imageFile],
+                });
+                triggerHaptic('success');
+                setRecapActionStatus({
+                    type: 'success',
+                    text: t('setoranShareRecapDoneMsg' as TranslationKeys),
+                });
+            } else {
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = fileName;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                URL.revokeObjectURL(url);
+                if (navigator.clipboard?.writeText) {
+                    await navigator.clipboard.writeText(shareText).catch(() => {});
+                }
+                triggerHaptic('success');
+                setRecapActionStatus({
+                    type: 'success',
+                    text: t('setoranShareRecapFallbackMsg' as TranslationKeys),
+                });
+            }
+        } catch (err: any) {
+            if (err?.name === 'AbortError') {
+                return;
+            }
+            console.error('Failed to share recap image:', err);
+            triggerHaptic('error');
+            setRecapActionStatus({
+                type: 'error',
+                text: err?.message || t('setoranPdfExportErrorMsg' as TranslationKeys),
+            });
+        } finally {
+            setIsSharingRecapImage(false);
+        }
+    };
+
+    const currentYear = new Date().getFullYear();
+
     return (
         <div className="max-w-4xl mx-auto space-y-6 sm:space-y-8 animate-in fade-in duration-500 pb-12 min-w-0">
             <div className="flex items-center justify-between gap-3">
@@ -772,6 +1045,55 @@ const SetoranBerhadiah: React.FC = () => {
             <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 text-center">
                 {t('setoranBerhadiahInstruction' as TranslationKeys)}
             </p>
+
+            {/* Sub-page Tabs: Setoran vs Rekap Nilai */}
+            <div className="grid grid-cols-2 gap-2.5 p-1.5 rounded-2xl bg-white dark:bg-dark-blue-card border border-slate-200 dark:border-slate-700 shadow-sm">
+                <button
+                    type="button"
+                    onClick={() => {
+                        triggerHaptic('tap');
+                        setActiveSubTab('setoran');
+                    }}
+                    className={`flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-sm font-black transition min-h-[46px] ${
+                        activeSubTab === 'setoran'
+                            ? 'bg-emerald-dark text-white shadow-md'
+                            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                >
+                    <Mic size={17} className="shrink-0" />
+                    <span className="truncate">{t('setoranTabDeposit' as TranslationKeys)}</span>
+                </button>
+                <button
+                    type="button"
+                    onClick={() => {
+                        triggerHaptic('tap');
+                        setActiveSubTab('recap');
+                        setRecapActionStatus(null);
+                    }}
+                    className={`flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-sm font-black transition min-h-[46px] ${
+                        activeSubTab === 'recap'
+                            ? 'bg-emerald-dark text-white shadow-md'
+                            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                >
+                    <ClipboardList size={17} className="shrink-0" />
+                    <span className="truncate">{t('setoranTabScoreRecap' as TranslationKeys)}</span>
+                    {recordedSurahSummaries.length > 0 && (
+                        <span
+                            className={`px-2 py-0.5 rounded-full text-[11px] font-black tabular-nums ${
+                                activeSubTab === 'recap'
+                                    ? 'bg-amber-400 text-slate-950'
+                                    : 'bg-emerald-100 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-200'
+                            }`}
+                        >
+                            {recordedSurahSummaries.length}
+                        </span>
+                    )}
+                </button>
+            </div>
+
+            {activeSubTab === 'setoran' ? (
+            <>
 
             {/* 1. Surah & Ayah Selector + Arabic Reader Box */}
             <div className="bg-white dark:bg-dark-blue-card p-5 sm:p-6 rounded-3xl shadow-xl border border-slate-100 dark:border-slate-700 space-y-5">
@@ -1177,6 +1499,50 @@ const SetoranBerhadiah: React.FC = () => {
                             </p>
                         </div>
                     )}
+
+                    {/* Inline Score Confirmation & Audio Save Warning (at bottom of temporary analysis result) */}
+                    {pendingRecitationResult && (
+                        <div className="pt-4 mt-2 border-t border-emerald-200 dark:border-emerald-800/70 space-y-3.5">
+                            <p className="text-sm sm:text-base font-bold text-slate-900 dark:text-white leading-relaxed">
+                                {t('setoranConfirmScoreQuestion' as TranslationKeys)}
+                            </p>
+
+                            <div className="grid grid-cols-2 gap-3">
+                                <button
+                                    type="button"
+                                    onClick={handleConfirmPendingScore}
+                                    className="w-full min-h-[46px] px-4 py-3 rounded-2xl font-black text-sm bg-emerald-600 hover:bg-emerald-700 text-white shadow-md flex items-center justify-center gap-2 transition"
+                                >
+                                    <Check size={18} className="shrink-0" />
+                                    <span className="truncate">{t('setoranConfirmOkBtn' as TranslationKeys)}</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={handleReRecordPendingScore}
+                                    className="w-full min-h-[46px] px-4 py-3 rounded-2xl font-bold text-sm bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-slate-600 flex items-center justify-center gap-2 transition"
+                                >
+                                    <RotateCcw size={17} className="shrink-0" />
+                                    <span className="truncate">{t('setoranReRecordBtn' as TranslationKeys)}</span>
+                                </button>
+                            </div>
+                        </div>
+                    )}
+
+                    <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200 leading-relaxed flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <span className="font-medium">
+                            {t('setoranSaveAudioWarning' as TranslationKeys)}
+                        </span>
+                        {recordedBlobState && (
+                            <button
+                                type="button"
+                                onClick={() => void handleDownloadMyRecording()}
+                                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shrink-0 min-h-[38px]"
+                            >
+                                <Download size={14} />
+                                <span>{t('practiceDownloadBtn' as TranslationKeys)}</span>
+                            </button>
+                        )}
+                    </div>
                 </div>
             )}
 
@@ -1352,12 +1718,15 @@ const SetoranBerhadiah: React.FC = () => {
                         <div className="p-2.5 rounded-2xl bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300 shrink-0 mt-0.5">
                             <AlertTriangle size={22} />
                         </div>
-                        <div className="space-y-1.5 min-w-0">
+                        <div className="space-y-2 min-w-0">
                             <p className="text-xs sm:text-sm font-black uppercase tracking-wide text-amber-900 dark:text-amber-200">
                                 {t('setoranAiDisclaimerTitle' as TranslationKeys)}
                             </p>
                             <p className="text-xs sm:text-sm text-amber-950 dark:text-amber-100 leading-relaxed font-medium break-words">
                                 {t('setoranAiDisclaimerText' as TranslationKeys)}
+                            </p>
+                            <p className="text-xs sm:text-sm text-amber-900 dark:text-amber-200 leading-relaxed font-bold break-words pt-1 border-t border-amber-200/80 dark:border-amber-800/60">
+                                {t('setoranAiRetryNotice' as TranslationKeys)}
                             </p>
                         </div>
                     </div>
@@ -1450,50 +1819,286 @@ const SetoranBerhadiah: React.FC = () => {
                 />
             </div>
 
-            {/* Post-Analysis Confirmation Pop-up (OK vs Rekam Ulang) */}
-            {showScoreConfirmModal && (
-                <div
-                    className="fixed inset-0 z-[75] flex items-center justify-center bg-slate-950/65 backdrop-blur-sm p-4"
-                    role="dialog"
-                    aria-modal="true"
-                    aria-labelledby="setoran-confirm-score-title"
-                >
-                    <div className="w-full max-w-md bg-white dark:bg-dark-blue-card rounded-3xl shadow-2xl border border-emerald-200 dark:border-emerald-800/70 p-6 sm:p-7 space-y-5">
-                        <div className="flex items-center gap-3">
-                            <div className="w-11 h-11 rounded-2xl bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
-                                <Mic size={22} />
+            </>
+            ) : (
+                /* Rekap Nilai Sub-Page */
+                <div className="space-y-6">
+                    <div className="bg-white dark:bg-dark-blue-card p-5 sm:p-6 rounded-3xl shadow-md border border-slate-200 dark:border-slate-700 space-y-4">
+                        <div className="space-y-1">
+                            <h2 className="text-lg sm:text-xl font-black text-emerald-dark dark:text-white flex items-center gap-2">
+                                <ClipboardList size={22} className="shrink-0" />
+                                <span>{t('setoranTabScoreRecap' as TranslationKeys)}</span>
+                            </h2>
+                            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+                                {t('setoranRecapDesc' as TranslationKeys)}
+                            </p>
+                        </div>
+
+                        {recordedSurahSummaries.length === 0 ? (
+                            <div className="p-6 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-center space-y-3">
+                                <Mic size={32} className="mx-auto text-slate-400" />
+                                <p className="text-sm font-semibold text-slate-600 dark:text-slate-300">
+                                    {t('setoranRecapEmptyMsg' as TranslationKeys)}
+                                </p>
+                                <button
+                                    type="button"
+                                    onClick={() => setActiveSubTab('setoran')}
+                                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-dark text-white text-xs sm:text-sm font-bold hover:opacity-95 min-h-[44px]"
+                                >
+                                    <Mic size={16} />
+                                    <span>{t('setoranTabDeposit' as TranslationKeys)}</span>
+                                </button>
                             </div>
-                            <h3
-                                id="setoran-confirm-score-title"
-                                className="text-lg font-extrabold text-slate-900 dark:text-white leading-snug"
-                            >
-                                {t('setoranConfirmScoreTitle' as TranslationKeys)}
-                            </h3>
-                        </div>
-
-                        <p className="text-sm sm:text-base text-slate-700 dark:text-slate-200 leading-relaxed font-medium text-center sm:text-left">
-                            {t('setoranConfirmScoreQuestion' as TranslationKeys)}
-                        </p>
-
-                        <div className="grid grid-cols-2 gap-3 pt-1">
-                            <button
-                                type="button"
-                                onClick={handleConfirmPendingScore}
-                                className="w-full min-h-[46px] px-4 py-3 rounded-2xl font-black text-sm bg-emerald-600 hover:bg-emerald-700 text-white shadow-md shadow-emerald-600/20 flex items-center justify-center gap-2 transition"
-                            >
-                                <Check size={18} className="shrink-0" />
-                                <span className="truncate">{t('setoranConfirmOkBtn' as TranslationKeys)}</span>
-                            </button>
-                            <button
-                                type="button"
-                                onClick={handleReRecordPendingScore}
-                                className="w-full min-h-[46px] px-4 py-3 rounded-2xl font-bold text-sm bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 flex items-center justify-center gap-2 transition"
-                            >
-                                <RotateCcw size={17} className="shrink-0" />
-                                <span className="truncate">{t('setoranReRecordBtn' as TranslationKeys)}</span>
-                            </button>
-                        </div>
+                        ) : (
+                            <div className="space-y-2">
+                                <label
+                                    htmlFor="recap-surah-dropdown"
+                                    className="block text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300 flex items-center gap-1.5"
+                                >
+                                    <ChevronDown size={15} />
+                                    <span>{t('setoranSelectRecordedSurahLabel' as TranslationKeys)}</span>
+                                </label>
+                                <select
+                                    id="recap-surah-dropdown"
+                                    value={selectedRecapSurah?.surahNumber ?? ''}
+                                    onChange={(e) => {
+                                        setRecapSurahNumber(parseInt(e.target.value, 10));
+                                        setRecapActionStatus(null);
+                                    }}
+                                    className="w-full p-3.5 bg-slate-50 dark:bg-dark-blue border-2 border-slate-200 dark:border-slate-700 rounded-xl font-bold text-sm focus:ring-2 focus:ring-emerald-600 min-h-[46px]"
+                                >
+                                    {recordedSurahSummaries.map((item) => (
+                                        <option key={item.surahNumber} value={item.surahNumber}>
+                                            {item.surahNumber}. {item.surahName}
+                                            {item.arabicName ? ` (${item.arabicName})` : ''} — {item.completedAyahs}/{item.totalAyahs} {t('ayah' as TranslationKeys)} · {item.avgScore}%
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                        )}
                     </div>
+
+                    {selectedRecapSurah && (
+                        <>
+                            {/* Exportable / Shareable Per-Surah Report Card */}
+                            <div
+                                ref={recapExportRef}
+                                className="bg-white text-slate-900 rounded-3xl border-2 border-emerald-200 shadow-lg overflow-hidden"
+                            >
+                                {/* Official Header: Logo IQRO QURAN + Slogan */}
+                                <div className="bg-[#036666] text-white px-5 py-4 sm:px-7 sm:py-5 flex flex-wrap items-center justify-between gap-4 border-b-4 border-[#D4AF37]">
+                                    <div className="flex items-center gap-3 min-w-0">
+                                        <img
+                                            src="/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg"
+                                            alt="IQRO QURAN Logo"
+                                            className="w-12 h-12 rounded-full object-cover border-2 border-[#D4AF37] bg-white shrink-0"
+                                        />
+                                        <div className="min-w-0">
+                                            <h3 className="text-lg sm:text-xl font-black tracking-tight text-white leading-tight">
+                                                IQRO QURAN
+                                            </h3>
+                                            <p className="text-xs sm:text-sm text-[#99D5C9] font-semibold">
+                                                {t('appSlogan' as TranslationKeys)}
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <div className="text-right">
+                                        <p className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                                            {t('setoranTabScoreRecap' as TranslationKeys)}
+                                        </p>
+                                        <p className="text-xs text-emerald-100">
+                                            {new Date().toLocaleDateString()}
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <div className="p-5 sm:p-7 space-y-5">
+                                    {/* Surah & Score Overview */}
+                                    <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
+                                        <div>
+                                            <p className="text-xs font-bold uppercase tracking-wider text-emerald-700">
+                                                {t('surah' as TranslationKeys)} #{selectedRecapSurah.surahNumber}
+                                            </p>
+                                            <h4 className="text-xl sm:text-2xl font-black text-slate-900">
+                                                {selectedRecapSurah.surahName}
+                                                {selectedRecapSurah.arabicName ? ` · ${selectedRecapSurah.arabicName}` : ''}
+                                            </h4>
+                                            {userName.trim() && (
+                                                <p className="text-xs font-semibold text-slate-600 mt-0.5">
+                                                    {t('yourName' as TranslationKeys)}: {userName.trim()}
+                                                </p>
+                                            )}
+                                        </div>
+
+                                        <div className="px-4 py-2.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-right">
+                                            <p className="text-[11px] font-bold uppercase text-emerald-700">
+                                                {t('scoringTotalLabel' as TranslationKeys)}
+                                            </p>
+                                            <p className="text-2xl font-black text-emerald-900 tabular-nums">
+                                                {selectedRecapSurah.avgScore}%
+                                            </p>
+                                        </div>
+                                    </div>
+
+                                    {/* Metrics Summary Grid */}
+                                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                                        <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-center">
+                                            <p className="text-[11px] font-bold text-slate-500 uppercase">
+                                                {t('setoranCompletedAyahsLabel' as TranslationKeys)}
+                                            </p>
+                                            <p className="text-lg font-black text-slate-900 tabular-nums mt-0.5">
+                                                {selectedRecapSurah.completedAyahs} / {selectedRecapSurah.totalAyahs}
+                                            </p>
+                                        </div>
+                                        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-center">
+                                            <p className="text-[11px] font-bold text-emerald-700 uppercase">
+                                                {t('setoranMakhrajLabel' as TranslationKeys)}
+                                            </p>
+                                            <p className="text-lg font-black text-emerald-900 tabular-nums mt-0.5">
+                                                {selectedRecapSurah.avgMakhraj}%
+                                            </p>
+                                        </div>
+                                        <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-center">
+                                            <p className="text-[11px] font-bold text-blue-700 uppercase">
+                                                {t('setoranIntonationLabel' as TranslationKeys)}
+                                            </p>
+                                            <p className="text-lg font-black text-blue-900 tabular-nums mt-0.5">
+                                                {selectedRecapSurah.avgIntonation}%
+                                            </p>
+                                        </div>
+                                        <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-center">
+                                            <p className="text-[11px] font-bold text-amber-700 uppercase">
+                                                {t('setoranFluencyLabel' as TranslationKeys)}
+                                            </p>
+                                            <p className="text-lg font-black text-amber-900 tabular-nums mt-0.5">
+                                                {selectedRecapSurah.avgFluency}%
+                                            </p>
+                                        </div>
+                                    </div>
+
+                                    {/* Per-Ayah Breakdown List */}
+                                    <div className="space-y-2.5">
+                                        {selectedRecapSurah.entries.map((entry) => (
+                                            <div
+                                                key={entry.ayahNumber}
+                                                className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5"
+                                            >
+                                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                                    <span className="font-extrabold text-sm text-emerald-900">
+                                                        {t('ayah' as TranslationKeys)} {entry.ayahNumber}
+                                                    </span>
+                                                    <div className="flex flex-wrap items-center gap-2 text-xs font-bold tabular-nums">
+                                                        <span className="px-2.5 py-0.5 rounded-full bg-emerald-600 text-white">
+                                                            {entry.score}%
+                                                        </span>
+                                                        <span className="text-slate-600">
+                                                            {t('setoranMakhrajLabel' as TranslationKeys)}: {entry.makhraj ?? entry.score}%
+                                                        </span>
+                                                        <span className="text-slate-600">
+                                                            {t('setoranIntonationLabel' as TranslationKeys)}: {entry.intonation ?? entry.score}%
+                                                        </span>
+                                                        <span className="text-slate-600">
+                                                            {t('setoranFluencyLabel' as TranslationKeys)}: {entry.fluency ?? entry.score}%
+                                                        </span>
+                                                    </div>
+                                                </div>
+                                                {entry.feedback && (
+                                                    <p className="text-xs text-slate-600 leading-relaxed">
+                                                        {entry.feedback}
+                                                    </p>
+                                                )}
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+
+                                {/* Official Footer */}
+                                <div className="bg-slate-100 border-t border-slate-200 px-5 py-3 text-center text-xs font-bold text-slate-600">
+                                    by Te_eR Innovative@{currentYear}
+                                </div>
+                            </div>
+
+                            {/* PDF Download (Device / Google Drive) + Share as Image + Text */}
+                            <div className="bg-white dark:bg-dark-blue-card p-5 sm:p-6 rounded-3xl shadow-md border border-slate-200 dark:border-slate-700 space-y-4">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <div ref={pdfChoiceMenuRef} className="relative">
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowPdfChoiceMenu((prev) => !prev)}
+                                            disabled={isExportingPdf || isUploadingDrivePdf}
+                                            className="w-full min-h-[48px] px-4 py-3 rounded-2xl bg-emerald-dark hover:bg-emerald-800 text-white font-black text-sm flex items-center justify-center gap-2 shadow-md transition disabled:opacity-60"
+                                        >
+                                            {isExportingPdf || isUploadingDrivePdf ? (
+                                                <Loader2 size={18} className="animate-spin shrink-0" />
+                                            ) : (
+                                                <FileText size={18} className="shrink-0" />
+                                            )}
+                                            <span className="truncate">{t('setoranDownloadPdfBtn' as TranslationKeys)}</span>
+                                            <ChevronDown size={16} className="shrink-0" />
+                                        </button>
+
+                                        {showPdfChoiceMenu && (
+                                            <div className="absolute left-0 right-0 mt-2 bg-white dark:bg-dark-blue-card rounded-2xl shadow-xl border border-slate-200 dark:border-slate-700 py-1.5 z-30">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => void handleDownloadRecapPdfDevice()}
+                                                    className="w-full flex items-center gap-2.5 px-4 py-3 text-sm font-bold text-slate-800 dark:text-white hover:bg-slate-100 dark:hover:bg-slate-800 text-start min-h-[44px]"
+                                                >
+                                                    <Download size={16} className="text-emerald-600 shrink-0" />
+                                                    <span>{t('setoranSavePdfDeviceBtn' as TranslationKeys)}</span>
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => void handleUploadRecapPdfDrive()}
+                                                    className="w-full flex items-center gap-2.5 px-4 py-3 text-sm font-bold text-slate-800 dark:text-white hover:bg-slate-100 dark:hover:bg-slate-800 text-start min-h-[44px]"
+                                                >
+                                                    <HardDrive size={16} className="text-blue-600 shrink-0" />
+                                                    <span>{t('setoranSavePdfDriveBtn' as TranslationKeys)}</span>
+                                                </button>
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => void handleShareRecapImageAndText()}
+                                        disabled={isSharingRecapImage}
+                                        className="w-full min-h-[48px] px-4 py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm flex items-center justify-center gap-2 shadow-md transition disabled:opacity-60"
+                                    >
+                                        {isSharingRecapImage ? (
+                                            <Loader2 size={18} className="animate-spin shrink-0" />
+                                        ) : (
+                                            <Share2 size={18} className="shrink-0" />
+                                        )}
+                                        <span className="truncate">{t('setoranShareRecapBtn' as TranslationKeys)}</span>
+                                    </button>
+                                </div>
+
+                                {recapActionStatus && (
+                                    <div
+                                        className={`p-3.5 rounded-xl text-xs sm:text-sm font-semibold border flex flex-wrap items-center justify-between gap-2 ${
+                                            recapActionStatus.type === 'success'
+                                                ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                                                : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
+                                        }`}
+                                    >
+                                        <span>{recapActionStatus.text}</span>
+                                        {recapActionStatus.linkUrl && (
+                                            <a
+                                                href={recapActionStatus.linkUrl}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="inline-flex items-center gap-1 underline font-bold"
+                                            >
+                                                <span>{t('wsOpenExternal' as TranslationKeys)}</span>
+                                                <ExternalLink size={14} />
+                                            </a>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+                        </>
+                    )}
                 </div>
             )}
 

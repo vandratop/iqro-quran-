@@ -12,6 +12,7 @@ import { safePlayMedia } from '../utils/mediaPlayback';
 import { addSetoranHistoryEntry } from '../utils/setoranHistory';
 import SystemStatusStrip from '../components/ui/SystemStatusStrip';
 import RecordingTipsButton from '../components/ui/RecordingTipsButton';
+import { saveRecordingOffline } from '../utils/offlineRecordingStore';
 
 const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for consistency with pages
   const { t, currentLanguage } = useTranslation();
@@ -405,6 +406,20 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
               mode: analysis.isFallback ? 'local' : 'ai',
               feedbackPreview: localizedFb.slice(0, 140),
             });
+            if (blob.size > 0) {
+              void saveRecordingOffline({
+                blob,
+                level: 0,
+                pageIndex: 0,
+                itemId: `rekam_${Date.now()}`,
+                arabicText: '',
+                latinText: '',
+                score: computedScore,
+                durationSec: analysis.durationSec,
+                source: 'rekam',
+                title: t('recordingStudio' as TranslationKeys),
+              });
+            }
           }
 
           startHapticFeedback([50, 50, 50]);
@@ -412,6 +427,18 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
           console.warn("Error analyzing local recording:", error);
           setFeedback(t('failedToAnalyzeRecording' as TranslationKeys));
           setVocalStudioApiHealthy(false);
+          if (blob.size > 0) {
+            void saveRecordingOffline({
+              blob,
+              level: 0,
+              pageIndex: 0,
+              itemId: `rekam_${Date.now()}`,
+              arabicText: '',
+              latinText: '',
+              source: 'rekam',
+              title: t('recordingStudio' as TranslationKeys),
+            });
+          }
         } finally {
           setIsProcessing(false);
         }

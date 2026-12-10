@@ -7,11 +7,13 @@ import {
   Calendar,
   CheckCircle2,
   ClipboardList,
+  Clock,
   Copy,
   Crown,
   ExternalLink,
   FileText,
   GraduationCap,
+  HardDrive,
   LogOut,
   MessageSquare,
   Plus,
@@ -56,6 +58,7 @@ import {
   deleteClassroomCourse,
   DriveFormFile,
   DrivePresentationFile,
+  extractMeetUriFromEvent,
   getGoogleForm,
   getMeetSpace,
   getPresentation,
@@ -75,10 +78,12 @@ import {
   listStudentSubmissions,
   MeetAccessType,
   MeetSpace,
+  safeHttpsUrl,
   updateMeetSpaceConfig,
 } from '../services/googleWorkspaceApi';
+import GoogleDriveSyncPanel from '../components/drive/GoogleDriveSyncPanel';
 
-type WorkspaceTab = 'classroom' | 'meet' | 'forms' | 'calendar' | 'slides';
+type WorkspaceTab = 'classroom' | 'meet' | 'forms' | 'calendar' | 'slides' | 'drive';
 
 interface PendingConfirm {
   title: string;
@@ -167,13 +172,28 @@ const GuruNgaji: React.FC = () => {
   const [newAssignmentTitle, setNewAssignmentTitle] = useState('');
   const [newAssignmentDesc, setNewAssignmentDesc] = useState('');
 
-  // Meet State
+  // Meet & Live Mentoring Scheduler State
   const [meetAccessType, setMeetAccessType] = useState<MeetAccessType>('OPEN');
   const [activeMeetSpace, setActiveMeetSpace] = useState<MeetSpace | null>(null);
   const [meetLookupInput, setMeetLookupInput] = useState('');
   const [meetEditAccess, setMeetEditAccess] = useState<MeetAccessType>('OPEN');
   const [meetLoading, setMeetLoading] = useState(false);
   const [copiedMeetUrl, setCopiedMeetUrl] = useState(false);
+  const [meetScheduleTitle, setMeetScheduleTitle] = useState('');
+  const [meetScheduleNotes, setMeetScheduleNotes] = useState('');
+  const [meetScheduleStart, setMeetScheduleStart] = useState(() => {
+    const d = new Date(Date.now() + 60 * 60 * 1000);
+    d.setMinutes(0, 0, 0);
+    return new Date(d.getTime() - d.getTimezoneOffset() * 60000)
+      .toISOString()
+      .slice(0, 16);
+  });
+  const [meetScheduleDuration, setMeetScheduleDuration] = useState<number>(45);
+  const [meetScheduleAttendees, setMeetScheduleAttendees] = useState('');
+  const [lastScheduledMeetEvent, setLastScheduledMeetEvent] =
+    useState<CalendarEvent | null>(null);
+  const [meetScheduleFilter, setMeetScheduleFilter] = useState<'meet' | 'all'>('meet');
+  const [copiedInviteId, setCopiedInviteId] = useState<string | null>(null);
 
   // Forms State
   const [driveForms, setDriveForms] = useState<DriveFormFile[]>([]);
@@ -197,6 +217,7 @@ const GuruNgaji: React.FC = () => {
   const [newEventSummary, setNewEventSummary] = useState('');
   const [newEventDescription, setNewEventDescription] = useState('');
   const [newEventLocation, setNewEventLocation] = useState('');
+  const [newEventAttachMeet, setNewEventAttachMeet] = useState(false);
   const [newEventStart, setNewEventStart] = useState(() => {
     const d = new Date(Date.now() + 60 * 60 * 1000);
     d.setMinutes(0, 0, 0);
@@ -445,7 +466,11 @@ const GuruNgaji: React.FC = () => {
       loadCourses(accessToken);
     } else if (activeTab === 'forms' && driveForms.length === 0 && !formsLoading) {
       loadDriveForms(accessToken);
-    } else if (activeTab === 'calendar' && calendars.length === 0 && !calendarLoading) {
+    } else if (
+      (activeTab === 'calendar' || activeTab === 'meet') &&
+      calendars.length === 0 &&
+      !calendarLoading
+    ) {
       loadCalendarWorkspace(accessToken);
     } else if (activeTab === 'slides' && drivePresentations.length === 0 && !slidesLoading) {
       loadDrivePresentations(accessToken);
@@ -503,6 +528,7 @@ const GuruNgaji: React.FC = () => {
     setCourseWorkList([]);
     setStudents([]);
     setActiveMeetSpace(null);
+    setLastScheduledMeetEvent(null);
     setDriveForms([]);
     setSelectedForm(null);
     setFormResponses([]);
@@ -731,6 +757,77 @@ const GuruNgaji: React.FC = () => {
     }
   };
 
+  const applyMeetPreset = (preset: 'tahsin' | 'iqro' | 'setoran') => {
+    if (preset === 'tahsin') {
+      setMeetScheduleTitle(tr('wsMeetPresetTahsin'));
+      setMeetScheduleNotes('Fokus makhraj huruf, sifat huruf, dan hukum tajwid.');
+    } else if (preset === 'iqro') {
+      setMeetScheduleTitle(tr('wsMeetPresetIqro'));
+      setMeetScheduleNotes('Simak bacaan Iqro Jilid 1–6 dan evaluasi halaman.');
+    } else {
+      setMeetScheduleTitle(tr('wsMeetPresetSetoran'));
+      setMeetScheduleNotes('Setoran hafalan Al-Qur’an langsung via Google Meet.');
+    }
+  };
+
+  const requestScheduleMeetSession = (e: React.FormEvent) => {
+    e.preventDefault();
+    const summary = meetScheduleTitle.trim();
+    if (!summary || !meetScheduleStart) return;
+
+    const startDate = new Date(meetScheduleStart);
+    if (Number.isNaN(startDate.getTime())) return;
+    const endDate = new Date(startDate.getTime() + meetScheduleDuration * 60 * 1000);
+    const attendees = meetScheduleAttendees
+      .split(/[\s,;]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    setPendingConfirm({
+      title: tr('wsConfirmActionTitle'),
+      description: tr('wsConfirmScheduleMeet', { summary }),
+      confirmLabel: tr('wsMeetScheduleBtn'),
+      onConfirm: async () => {
+        const token = accessToken || getWorkspaceAccessToken();
+        if (!token) {
+          setNeedsAuth(true);
+          return;
+        }
+        const created = await createCalendarEvent(token, selectedCalendarId, {
+          summary,
+          description: meetScheduleNotes.trim() || undefined,
+          startDateTime: startDate.toISOString(),
+          endDateTime: endDate.toISOString(),
+          attachGoogleMeet: true,
+          attendees,
+        });
+        setLastScheduledMeetEvent(created);
+        setMeetScheduleTitle('');
+        setMeetScheduleNotes('');
+        setMeetScheduleAttendees('');
+        await loadCalendarWorkspace(token, selectedCalendarId);
+      },
+    });
+  };
+
+  const handleCopyMeetInvitation = async (ev: CalendarEvent) => {
+    const meetUri = extractMeetUriFromEvent(ev);
+    const when = formatEventDateTime(ev.start, ev.end);
+    const parts = [
+      `IQRO QURAN · ${ev.summary || tr('wsMeetHeading')}`,
+      when ? `Time: ${when}` : '',
+      meetUri ? `Google Meet: ${meetUri}` : '',
+      ev.description ? `Notes: ${ev.description}` : '',
+    ].filter(Boolean);
+    try {
+      await navigator.clipboard.writeText(parts.join('\n'));
+      setCopiedInviteId(ev.id);
+      setTimeout(() => setCopiedInviteId(null), 2200);
+    } catch {
+      // Fallback ignored if clipboard blocked
+    }
+  };
+
   // Forms actions
   const requestCreateGoogleForm = (e: React.FormEvent) => {
     e.preventDefault();
@@ -814,10 +911,12 @@ const GuruNgaji: React.FC = () => {
           location: newEventLocation.trim() || undefined,
           startDateTime: newEventStart,
           endDateTime: newEventEnd,
+          attachGoogleMeet: newEventAttachMeet,
         });
         setNewEventSummary('');
         setNewEventDescription('');
         setNewEventLocation('');
+        setNewEventAttachMeet(false);
         await loadCalendarWorkspace(token, selectedCalendarId);
       },
     });
@@ -1145,13 +1244,14 @@ const GuruNgaji: React.FC = () => {
       ) : (
         <>
           {/* Workspace Segmented Tabs */}
-          <div className="bg-white dark:bg-dark-blue-card rounded-2xl p-1.5 border border-slate-200 dark:border-slate-700 grid grid-cols-2 sm:grid-cols-5 gap-1.5 shadow-sm">
+          <div className="bg-white dark:bg-dark-blue-card rounded-2xl p-1.5 border border-slate-200 dark:border-slate-700 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5 shadow-sm">
             {[
               { id: 'classroom' as WorkspaceTab, icon: GraduationCap, label: tr('wsTabClassroom') },
               { id: 'meet' as WorkspaceTab, icon: Video, label: tr('wsTabMeet') },
               { id: 'forms' as WorkspaceTab, icon: ClipboardList, label: tr('wsTabForms') },
               { id: 'calendar' as WorkspaceTab, icon: Calendar, label: tr('wsTabCalendar') },
               { id: 'slides' as WorkspaceTab, icon: Presentation, label: tr('wsTabSlides') },
+              { id: 'drive' as WorkspaceTab, icon: HardDrive, label: tr('wsTabDrive') },
             ].map((tab) => {
               const Icon = tab.icon;
               const selected = activeTab === tab.id;
@@ -1508,142 +1608,473 @@ const GuruNgaji: React.FC = () => {
             </div>
           )}
 
-          {/* TAB 2: GOOGLE MEET */}
+          {/* TAB 2: GOOGLE MEET & LIVE QURAN MENTORING SCHEDULER */}
           {activeTab === 'meet' && (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
-              {/* Create Meet Room */}
-              <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-5 sm:p-6 space-y-4 shadow-sm">
-                <h2 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-                  <Video size={18} className="text-emerald-dark dark:text-emerald-light" />
-                  <span>{tr('wsMeetCreateTitle')}</span>
-                </h2>
-
-                <div className="space-y-2">
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                    {tr('wsMeetAccessLabel')}
-                  </label>
-                  <select
-                    value={meetAccessType}
-                    onChange={(e) => setMeetAccessType(e.target.value as MeetAccessType)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-dark min-h-[44px]"
-                  >
-                    <option value="OPEN">{tr('wsMeetAccessOpen')}</option>
-                    <option value="TRUSTED">{tr('wsMeetAccessTrusted')}</option>
-                    <option value="RESTRICTED">{tr('wsMeetAccessRestricted')}</option>
-                  </select>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={requestCreateMeetSpace}
-                  className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-sm font-bold shadow-sm transition min-h-[46px]"
-                >
-                  <Video size={17} />
-                  <span>{tr('wsCreateMeetBtn')}</span>
-                </button>
-
-                {/* Lookup Existing Meet Space */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              {/* Left Column: Mentoring Scheduler + Instant Meet Room */}
+              <div className="lg:col-span-5 space-y-4">
                 <form
-                  onSubmit={handleLookupMeetSpace}
-                  className="pt-4 border-t border-slate-200 dark:border-slate-700 space-y-2.5"
+                  onSubmit={requestScheduleMeetSession}
+                  className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-5 space-y-3.5 shadow-sm"
                 >
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-200">
-                    {tr('wsMeetLookupTitle')}
-                  </label>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={meetLookupInput}
-                      onChange={(e) => setMeetLookupInput(e.target.value)}
-                      placeholder={tr('wsMeetLookupPlaceholder')}
-                      className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-dark"
-                    />
-                    <button
-                      type="submit"
-                      disabled={meetLoading}
-                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-800 dark:bg-slate-700 text-white text-xs sm:text-sm font-bold hover:opacity-90 transition min-h-[44px] shrink-0"
-                    >
-                      <Search size={15} />
-                      <span>{tr('wsMeetLookupBtn')}</span>
-                    </button>
+                  <div className="space-y-1">
+                    <h2 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                      <Video size={18} className="text-emerald-dark dark:text-emerald-light shrink-0" />
+                      <span>{tr('wsMeetSchedulerTitle')}</span>
+                    </h2>
+                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                      {tr('wsMeetSchedulerDesc')}
+                    </p>
                   </div>
-                </form>
-              </div>
 
-              {/* Active Meet Space Card */}
-              <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-5 sm:p-6 space-y-4 shadow-sm">
-                <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
-                  {tr('wsMeetHeading')}
-                </h2>
+                  {/* Quick Mentoring Presets */}
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        { id: 'tahsin', label: tr('wsMeetPresetTahsin') },
+                        { id: 'iqro', label: tr('wsMeetPresetIqro') },
+                        { id: 'setoran', label: tr('wsMeetPresetSetoran') },
+                      ] as const
+                    ).map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => applyMeetPreset(preset.id)}
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:border-emerald-dark dark:hover:border-emerald-light text-xs font-semibold text-slate-700 dark:text-slate-200 transition"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
 
-                {!activeMeetSpace ? (
-                  <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed py-4">
-                    {tr('wsMeetCreateTitle')} / {tr('wsMeetLookupTitle')}
-                  </p>
-                ) : (
-                  <div className="space-y-4">
-                    <div className="p-4 rounded-xl bg-emerald-50/70 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 space-y-2">
-                      <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                        {tr('wsMeetCodeLabel')}
-                      </p>
-                      <p className="text-lg font-mono font-extrabold text-emerald-dark dark:text-emerald-light">
-                        {activeMeetSpace.meetingCode || activeMeetSpace.name}
-                      </p>
-                      {activeMeetSpace.meetingUri && (
-                        <p className="text-xs text-slate-600 dark:text-slate-300 break-all">
-                          {activeMeetSpace.meetingUri}
-                        </p>
-                      )}
+                  <div className="space-y-2.5">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                        {tr('wsEventTitleLabel')}
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={meetScheduleTitle}
+                        onChange={(e) => setMeetScheduleTitle(e.target.value)}
+                        placeholder={tr('wsEventTitlePlaceholder')}
+                        className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-dark"
+                      />
                     </div>
 
-                    {activeMeetSpace.meetingUri && (
-                      <div className="flex flex-wrap gap-2.5">
-                        <a
-                          href={activeMeetSpace.meetingUri}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-sm font-bold transition min-h-[44px]"
+                    {calendars.length > 0 && (
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                          {tr('wsCalendarsHeading')}
+                        </label>
+                        <select
+                          value={selectedCalendarId}
+                          onChange={(e) => {
+                            const calId = e.target.value;
+                            setSelectedCalendarId(calId);
+                            loadCalendarWorkspace(undefined, calId);
+                          }}
+                          className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white min-h-[42px]"
                         >
-                          <ExternalLink size={16} />
-                          <span>{tr('wsJoinMeetBtn')}</span>
-                        </a>
-                        <button
-                          type="button"
-                          onClick={() => handleCopyMeetLink(activeMeetSpace.meetingUri!)}
-                          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 text-sm font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition min-h-[44px]"
-                        >
-                          <Copy size={15} />
-                          <span>{copiedMeetUrl ? tr('wsCopiedLabel') : tr('wsCopyMeetLinkBtn')}</span>
-                        </button>
+                          {calendars.map((cal) => (
+                            <option key={cal.id} value={cal.id}>
+                              {cal.summary}
+                            </option>
+                          ))}
+                        </select>
                       </div>
                     )}
 
-                    {/* Update Space Access Level */}
-                    <div className="pt-3 border-t border-slate-200 dark:border-slate-700 space-y-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                      <div className="sm:col-span-7">
+                        <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                          {tr('wsEventStartLabel')}
+                        </label>
+                        <input
+                          type="datetime-local"
+                          required
+                          value={meetScheduleStart}
+                          onChange={(e) => setMeetScheduleStart(e.target.value)}
+                          className="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm text-slate-900 dark:text-white min-h-[42px]"
+                        />
+                      </div>
+                      <div className="sm:col-span-5">
+                        <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                          {tr('wsMeetDurationLabel')}
+                        </label>
+                        <select
+                          value={meetScheduleDuration}
+                          onChange={(e) => setMeetScheduleDuration(Number(e.target.value))}
+                          className="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm text-slate-900 dark:text-white min-h-[42px] tabular-nums"
+                        >
+                          {[15, 30, 45, 60, 90].map((mins) => (
+                            <option key={mins} value={mins}>
+                              {mins} {tr('wsMeetMinutesSuffix')}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                        {tr('wsMeetAttendeesLabel')}
+                      </label>
+                      <input
+                        type="text"
+                        value={meetScheduleAttendees}
+                        onChange={(e) => setMeetScheduleAttendees(e.target.value)}
+                        placeholder={tr('wsMeetAttendeesPlaceholder')}
+                        className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                        {tr('wsEventDescLabel')}
+                      </label>
+                      <input
+                        type="text"
+                        value={meetScheduleNotes}
+                        onChange={(e) => setMeetScheduleNotes(e.target.value)}
+                        placeholder={tr('wsEventDescPlaceholder')}
+                        className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
+                      />
+                    </div>
+
+                    <button
+                      type="submit"
+                      className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-sm font-bold shadow-sm transition min-h-[46px]"
+                    >
+                      <Calendar size={16} />
+                      <span>{tr('wsMeetScheduleBtn')}</span>
+                    </button>
+                  </div>
+
+                  {lastScheduledMeetEvent && (() => {
+                    const quickUri = extractMeetUriFromEvent(lastScheduledMeetEvent);
+                    return (
+                      <div className="p-3.5 rounded-xl bg-emerald-50/80 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 space-y-2.5">
+                        <p className="text-xs font-bold text-emerald-900 dark:text-emerald-200">
+                          {tr('wsMeetScheduledSuccess')}
+                        </p>
+                        <p className="text-xs text-slate-700 dark:text-slate-300 font-semibold">
+                          {lastScheduledMeetEvent.summary} ·{' '}
+                          {formatEventDateTime(
+                            lastScheduledMeetEvent.start,
+                            lastScheduledMeetEvent.end
+                          )}
+                        </p>
+                        {quickUri && (
+                          <div className="flex flex-wrap gap-2">
+                            <a
+                              href={quickUri}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-dark text-white text-xs font-bold hover:bg-opacity-90 transition min-h-[38px]"
+                            >
+                              <Video size={14} />
+                              <span>{tr('wsMeetLaunchBtn')}</span>
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyMeetInvitation(lastScheduledMeetEvent)}
+                              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-dark-blue-card text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition min-h-[38px]"
+                            >
+                              <Copy size={13} />
+                              <span>
+                                {copiedInviteId === lastScheduledMeetEvent.id
+                                  ? tr('wsMeetInviteCopied')
+                                  : tr('wsMeetCopyInviteBtn')}
+                              </span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+                </form>
+
+                {/* Instant Meet Room (Meet API v2) */}
+                <details className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-4 shadow-sm group">
+                  <summary className="cursor-pointer list-none flex items-center justify-between gap-2 text-xs sm:text-sm font-extrabold text-slate-800 dark:text-slate-100 min-h-[36px]">
+                    <span className="flex items-center gap-2">
+                      <Video size={16} className="text-emerald-dark dark:text-emerald-light" />
+                      <span>{tr('wsMeetInstantRoomToggle')}</span>
+                    </span>
+                  </summary>
+                  <div className="pt-4 space-y-4">
+                    <div className="space-y-2">
                       <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
                         {tr('wsMeetAccessLabel')}
                       </label>
-                      <div className="flex flex-col sm:flex-row gap-2">
-                        <select
-                          value={meetEditAccess}
-                          onChange={(e) => setMeetEditAccess(e.target.value as MeetAccessType)}
-                          className="flex-1 px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white min-h-[44px]"
-                        >
-                          <option value="OPEN">{tr('wsMeetAccessOpen')}</option>
-                          <option value="TRUSTED">{tr('wsMeetAccessTrusted')}</option>
-                          <option value="RESTRICTED">{tr('wsMeetAccessRestricted')}</option>
-                        </select>
+                      <select
+                        value={meetAccessType}
+                        onChange={(e) => setMeetAccessType(e.target.value as MeetAccessType)}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-dark min-h-[44px]"
+                      >
+                        <option value="OPEN">{tr('wsMeetAccessOpen')}</option>
+                        <option value="TRUSTED">{tr('wsMeetAccessTrusted')}</option>
+                        <option value="RESTRICTED">{tr('wsMeetAccessRestricted')}</option>
+                      </select>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={requestCreateMeetSpace}
+                      className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-sm font-bold shadow-sm transition min-h-[44px]"
+                    >
+                      <Video size={16} />
+                      <span>{tr('wsCreateMeetBtn')}</span>
+                    </button>
+
+                    <form
+                      onSubmit={handleLookupMeetSpace}
+                      className="pt-3 border-t border-slate-200 dark:border-slate-700 space-y-2"
+                    >
+                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-200">
+                        {tr('wsMeetLookupTitle')}
+                      </label>
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={meetLookupInput}
+                          onChange={(e) => setMeetLookupInput(e.target.value)}
+                          placeholder={tr('wsMeetLookupPlaceholder')}
+                          className="flex-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-dark"
+                        />
                         <button
-                          type="button"
-                          onClick={requestUpdateMeetAccess}
-                          className="px-4 py-2.5 rounded-xl bg-slate-800 dark:bg-slate-700 text-white text-xs sm:text-sm font-bold hover:opacity-90 transition min-h-[44px]"
+                          type="submit"
+                          disabled={meetLoading}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 dark:bg-slate-700 text-white text-xs font-bold hover:opacity-90 transition min-h-[42px] shrink-0"
                         >
-                          {tr('wsMeetUpdateAccessBtn')}
+                          <Search size={14} />
+                          <span>{tr('wsMeetLookupBtn')}</span>
                         </button>
                       </div>
+                    </form>
+                  </div>
+                </details>
+              </div>
+
+              {/* Right Column: Scheduled Meet Sessions & Active Instant Room */}
+              <div className="lg:col-span-7 space-y-4">
+                {activeMeetSpace && (() => {
+                  const safeSpaceUri = safeHttpsUrl(activeMeetSpace.meetingUri);
+                  return (
+                    <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-5 space-y-4 shadow-sm">
+                      <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
+                        {tr('wsMeetHeading')}
+                      </h2>
+                      <div className="p-4 rounded-xl bg-emerald-50/70 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 space-y-1.5">
+                        <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                          {tr('wsMeetCodeLabel')}
+                        </p>
+                        <p className="text-lg font-mono font-extrabold text-emerald-dark dark:text-emerald-light">
+                          {activeMeetSpace.meetingCode || activeMeetSpace.name}
+                        </p>
+                        {safeSpaceUri && (
+                          <p className="text-xs text-slate-600 dark:text-slate-300 break-all">
+                            {safeSpaceUri}
+                          </p>
+                        )}
+                      </div>
+
+                      {safeSpaceUri && (
+                        <div className="flex flex-wrap gap-2.5">
+                          <a
+                            href={safeSpaceUri}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-sm font-bold transition min-h-[44px]"
+                          >
+                            <ExternalLink size={16} />
+                            <span>{tr('wsJoinMeetBtn')}</span>
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyMeetLink(safeSpaceUri)}
+                            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 text-sm font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition min-h-[44px]"
+                          >
+                            <Copy size={15} />
+                            <span>{copiedMeetUrl ? tr('wsCopiedLabel') : tr('wsCopyMeetLinkBtn')}</span>
+                          </button>
+                        </div>
+                      )}
+
+                      <div className="pt-3 border-t border-slate-200 dark:border-slate-700 space-y-2.5">
+                        <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                          {tr('wsMeetAccessLabel')}
+                        </label>
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <select
+                            value={meetEditAccess}
+                            onChange={(e) => setMeetEditAccess(e.target.value as MeetAccessType)}
+                            className="flex-1 px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white min-h-[44px]"
+                          >
+                            <option value="OPEN">{tr('wsMeetAccessOpen')}</option>
+                            <option value="TRUSTED">{tr('wsMeetAccessTrusted')}</option>
+                            <option value="RESTRICTED">{tr('wsMeetAccessRestricted')}</option>
+                          </select>
+                          <button
+                            type="button"
+                            onClick={requestUpdateMeetAccess}
+                            className="px-4 py-2.5 rounded-xl bg-slate-800 dark:bg-slate-700 text-white text-xs sm:text-sm font-bold hover:opacity-90 transition min-h-[44px]"
+                          >
+                            {tr('wsMeetUpdateAccessBtn')}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* Scheduled Live Mentoring Sessions List */}
+                <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-5 space-y-4 shadow-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    <h2 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                      <Clock size={17} className="text-emerald-dark dark:text-emerald-light shrink-0" />
+                      <span>{tr('wsMeetScheduledListTitle')}</span>
+                    </h2>
+
+                    <div className="flex items-center gap-1.5">
+                      <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-0.5 text-xs font-semibold">
+                        <button
+                          type="button"
+                          onClick={() => setMeetScheduleFilter('meet')}
+                          className={`px-2.5 py-1.5 rounded-lg transition ${
+                            meetScheduleFilter === 'meet'
+                              ? 'bg-emerald-dark text-white'
+                              : 'text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {tr('wsMeetFilterMeetOnly')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setMeetScheduleFilter('all')}
+                          className={`px-2.5 py-1.5 rounded-lg transition ${
+                            meetScheduleFilter === 'all'
+                              ? 'bg-emerald-dark text-white'
+                              : 'text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {tr('wsMeetFilterAllEvents')}
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => loadCalendarWorkspace()}
+                        disabled={calendarLoading}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition min-h-[36px]"
+                      >
+                        <RefreshCw size={13} className={calendarLoading ? 'animate-spin' : ''} />
+                      </button>
                     </div>
                   </div>
-                )}
+
+                  {(() => {
+                    const filteredEvents =
+                      meetScheduleFilter === 'meet'
+                        ? calendarEvents.filter((ev) => Boolean(extractMeetUriFromEvent(ev)))
+                        : calendarEvents;
+
+                    if (calendarLoading && calendarEvents.length === 0) {
+                      return <p className="text-xs text-slate-500">{tr('wsRefreshBtn')}...</p>;
+                    }
+                    if (filteredEvents.length === 0) {
+                      return (
+                        <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 py-4 leading-relaxed">
+                          {tr('wsMeetNoScheduledSessions')}
+                        </p>
+                      );
+                    }
+                    return (
+                      <div className="space-y-2.5 max-h-[540px] overflow-y-auto pr-1">
+                        {filteredEvents.map((ev) => {
+                          const meetUri = extractMeetUriFromEvent(ev);
+                          const calHtmlLink = safeHttpsUrl(ev.htmlLink);
+                          const attendeesCount = ev.attendees?.length || 0;
+                          return (
+                            <div
+                              key={ev.id}
+                              className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 space-y-2.5"
+                            >
+                              <div className="flex flex-wrap items-start justify-between gap-2">
+                                <div className="min-w-0 space-y-0.5">
+                                  <p className="text-sm font-bold text-slate-900 dark:text-white">
+                                    {ev.summary || '(Untitled Session)'}
+                                  </p>
+                                  <p className="text-xs text-emerald-dark dark:text-emerald-light font-semibold tabular-nums">
+                                    {formatEventDateTime(ev.start, ev.end)}
+                                    {attendeesCount > 0
+                                      ? ` · ${tr('wsMeetAttendeeCount', {
+                                          count: String(attendeesCount),
+                                        })}`
+                                      : ''}
+                                  </p>
+                                  {ev.description && (
+                                    <p className="text-xs text-slate-600 dark:text-slate-300 pt-1">
+                                      {ev.description}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-200/70 dark:border-slate-700/70 text-xs">
+                                {meetUri && (
+                                  <>
+                                    <a
+                                      href={meetUri}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white font-bold transition min-h-[38px]"
+                                    >
+                                      <Video size={14} />
+                                      <span>{tr('wsMeetLaunchBtn')}</span>
+                                    </a>
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleCopyMeetInvitation(ev)}
+                                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-dark-blue-card font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition min-h-[38px]"
+                                    >
+                                      <Copy size={13} />
+                                      <span>
+                                        {copiedInviteId === ev.id
+                                          ? tr('wsMeetInviteCopied')
+                                          : tr('wsMeetCopyInviteBtn')}
+                                      </span>
+                                    </button>
+                                  </>
+                                )}
+                                {calHtmlLink && (
+                                  <a
+                                    href={calHtmlLink}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-emerald-dark dark:text-emerald-light font-semibold hover:underline"
+                                  >
+                                    <ExternalLink size={12} />
+                                    <span>{tr('wsOpenExternal')}</span>
+                                  </a>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => requestDeleteCalendarEvent(ev)}
+                                  className="ml-auto inline-flex items-center gap-1 text-red-600 dark:text-red-400 hover:underline font-semibold px-2 py-1.5"
+                                >
+                                  <Trash2 size={12} />
+                                  <span>{tr('wsDeleteBtn')}</span>
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
+                </div>
               </div>
             </div>
           )}
@@ -2037,6 +2468,16 @@ const GuruNgaji: React.FC = () => {
                         className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
                       />
                     </div>
+                    <label className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 cursor-pointer text-xs font-semibold text-slate-700 dark:text-slate-200">
+                      <input
+                        type="checkbox"
+                        checked={newEventAttachMeet}
+                        onChange={(e) => setNewEventAttachMeet(e.target.checked)}
+                        className="w-4 h-4 accent-emerald-dark rounded"
+                      />
+                      <Video size={14} className="text-emerald-dark dark:text-emerald-light shrink-0" />
+                      <span>{tr('wsCalendarAttachMeetLabel')}</span>
+                    </label>
                     <button
                       type="submit"
                       className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-sm font-bold transition min-h-[44px]"
@@ -2067,55 +2508,70 @@ const GuruNgaji: React.FC = () => {
                     </p>
                   ) : (
                     <div className="space-y-2.5 max-h-[520px] overflow-y-auto pr-1">
-                      {calendarEvents.map((ev) => (
-                        <div
-                          key={ev.id}
-                          className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 space-y-2"
-                        >
-                          <div className="flex flex-wrap items-start justify-between gap-2">
-                            <div className="min-w-0 space-y-0.5">
-                              <p className="text-sm font-bold text-slate-900 dark:text-white">
-                                {ev.summary || '(Untitled Event)'}
-                              </p>
-                              <p className="text-xs text-emerald-dark dark:text-emerald-light font-semibold">
-                                {formatEventDateTime(ev.start, ev.end)}
-                              </p>
-                              {ev.location && (
-                                <p className="text-xs text-slate-500 dark:text-slate-400">
-                                  {ev.location}
+                      {calendarEvents.map((ev) => {
+                        const meetUri = extractMeetUriFromEvent(ev);
+                        const calHtmlLink = safeHttpsUrl(ev.htmlLink);
+                        return (
+                          <div
+                            key={ev.id}
+                            className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 space-y-2"
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div className="min-w-0 space-y-0.5">
+                                <p className="text-sm font-bold text-slate-900 dark:text-white">
+                                  {ev.summary || '(Untitled Event)'}
                                 </p>
-                              )}
-                              {ev.description && (
-                                <p className="text-xs text-slate-600 dark:text-slate-300 pt-1">
-                                  {ev.description}
+                                <p className="text-xs text-emerald-dark dark:text-emerald-light font-semibold tabular-nums">
+                                  {formatEventDateTime(ev.start, ev.end)}
                                 </p>
-                              )}
-                            </div>
+                                {ev.location && (
+                                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                                    {ev.location}
+                                  </p>
+                                )}
+                                {ev.description && (
+                                  <p className="text-xs text-slate-600 dark:text-slate-300 pt-1">
+                                    {ev.description}
+                                  </p>
+                                )}
+                              </div>
 
-                            <div className="flex items-center gap-2 shrink-0 text-xs">
-                              {ev.htmlLink && (
-                                <a
-                                  href={ev.htmlLink}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-emerald-dark dark:text-emerald-light font-semibold hover:underline"
+                              <div className="flex flex-wrap items-center gap-2 shrink-0 text-xs">
+                                {meetUri && (
+                                  <a
+                                    href={meetUri}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-dark text-white font-bold hover:bg-opacity-90 transition min-h-[34px]"
+                                  >
+                                    <Video size={12} />
+                                    <span>{tr('wsMeetLaunchBtn')}</span>
+                                  </a>
+                                )}
+                                {calHtmlLink && (
+                                  <a
+                                    href={calHtmlLink}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-emerald-dark dark:text-emerald-light font-semibold hover:underline"
+                                  >
+                                    <ExternalLink size={12} />
+                                    <span>{tr('wsOpenExternal')}</span>
+                                  </a>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => requestDeleteCalendarEvent(ev)}
+                                  className="inline-flex items-center gap-1 text-red-600 dark:text-red-400 hover:underline font-semibold px-2 py-1.5"
                                 >
-                                  <ExternalLink size={12} />
-                                  <span>{tr('wsOpenExternal')}</span>
-                                </a>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => requestDeleteCalendarEvent(ev)}
-                                className="inline-flex items-center gap-1 text-red-600 dark:text-red-400 hover:underline font-semibold px-2 py-1.5"
-                              >
-                                <Trash2 size={12} />
-                                <span>{tr('wsDeleteBtn')}</span>
-                              </button>
+                                  <Trash2 size={12} />
+                                  <span>{tr('wsDeleteBtn')}</span>
+                                </button>
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -2337,6 +2793,16 @@ const GuruNgaji: React.FC = () => {
                 )}
               </div>
             </div>
+          )}
+          {/* TAB 6: GOOGLE DRIVE SYNC (READING PROGRESS & VOICE RECORDINGS) */}
+          {activeTab === 'drive' && (
+            <GoogleDriveSyncPanel
+              externalAccessToken={accessToken}
+              externalUser={workspaceUser}
+              onRequireAuth={() => setNeedsAuth(true)}
+              onApiError={handleApiError}
+              onConfirmAction={(req) => setPendingConfirm(req)}
+            />
           )}
         </>
       )}

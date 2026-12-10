@@ -83,7 +83,7 @@ const Dashboard: React.FC = () => {
       <ReflectionOfTheDay />
 
       {/* 2. Statistik Al-Qur'an (directly under Refleksi Hari Ini) */}
-      <div className="bg-white dark:bg-dark-blue-card p-4 sm:p-6 rounded-2xl shadow-md overflow-hidden min-w-0">
+      <div className="bg-white dark:bg-dark-blue-card p-4 sm:p-6 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 min-w-0">
         <h2 className="text-lg sm:text-xl font-bold mb-4 text-emerald-dark dark:text-white">{t('quranStats' as TranslationKeys)}</h2>
         {loading ? (
           <div className="h-56 sm:h-64 flex items-center justify-center"><LoadingSpinner /></div>
@@ -132,7 +132,7 @@ const Dashboard: React.FC = () => {
       {/* 3. Primary Hero Action: Lanjutkan Belajar Terakhir + Akses Cepat Setoran & Analisis Suara */}
       <section
         aria-label={t('continueLastLearningBtn' as TranslationKeys)}
-        className="rounded-2xl bg-gradient-to-br from-emerald-dark via-[#045252] to-slate-900 text-white p-5 sm:p-7 shadow-xl border border-emerald-400/25 overflow-hidden min-w-0"
+        className="rounded-2xl bg-[#036666] dark:bg-[#024d4d] text-white p-5 sm:p-7 shadow-md border border-[#0d9488] min-w-0"
       >
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
           <div className="space-y-2 min-w-0 flex-1">
@@ -159,7 +159,7 @@ const Dashboard: React.FC = () => {
             <Link
               to={heroTarget.to}
               onClick={() => triggerHaptic('tap')}
-              className="inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm sm:text-base shadow-lg transition min-h-[48px]"
+              className="inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm sm:text-base shadow-sm transition-colors min-h-[48px]"
             >
               <BookOpen className="w-5 h-5 shrink-0" />
               <span>{t('continueLastLearningBtn' as TranslationKeys)}</span>
@@ -168,11 +168,11 @@ const Dashboard: React.FC = () => {
           </div>
         </div>
 
-        <div className="mt-5 pt-4 border-t border-white/15 grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="mt-5 pt-4 border-t border-[#0d9488] grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Link
             to="/setoran-berhadiah"
             onClick={() => triggerHaptic('tap')}
-            className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 transition min-h-[48px]"
+            className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-[#024d4d] dark:bg-[#013b3b] hover:bg-[#013b3b] border border-[#0d9488] transition-colors min-h-[48px]"
           >
             <div className="flex items-center gap-3 min-w-0">
               <Award className="w-5 h-5 text-amber-300 shrink-0" />
@@ -185,7 +185,7 @@ const Dashboard: React.FC = () => {
           <Link
             to="/rekam"
             onClick={() => triggerHaptic('tap')}
-            className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 transition min-h-[48px]"
+            className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-[#024d4d] dark:bg-[#013b3b] hover:bg-[#013b3b] border border-[#0d9488] transition-colors min-h-[48px]"
           >
             <div className="flex items-center gap-3 min-w-0">
               <Mic className="w-5 h-5 text-emerald-light shrink-0" />
@@ -202,11 +202,11 @@ const Dashboard: React.FC = () => {
       <Link
         to="/progres-belajar"
         onClick={() => triggerHaptic('tap')}
-        className="group block w-full bg-white dark:bg-dark-blue-card hover:border-emerald-dark dark:hover:border-emerald-light border-2 border-emerald-dark/20 dark:border-slate-700 rounded-2xl p-5 sm:p-6 shadow-md transition-all min-w-0"
+        className="group block w-full bg-white dark:bg-dark-blue-card hover:border-emerald-dark dark:hover:border-emerald-light border-2 border-slate-200 dark:border-slate-700 rounded-2xl p-5 sm:p-6 shadow-sm transition-colors min-w-0"
       >
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-4 min-w-0">
-            <div className="w-12 h-12 rounded-2xl bg-emerald-dark/10 dark:bg-emerald-light/15 text-emerald-dark dark:text-emerald-light flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+            <div className="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-slate-800 text-emerald-dark dark:text-emerald-light flex items-center justify-center shrink-0">
               <BarChart3 className="w-6 h-6" />
             </div>
             <div className="min-w-0">
@@ -218,7 +218,7 @@ const Dashboard: React.FC = () => {
               </p>
             </div>
           </div>
-          <div className="w-10 h-10 rounded-full bg-emerald-dark text-white flex items-center justify-center shrink-0 group-hover:translate-x-1 transition-transform shadow-sm">
+          <div className="w-10 h-10 rounded-full bg-emerald-dark text-white flex items-center justify-center shrink-0 shadow-sm">
             <ArrowRight className={`w-5 h-5 ${isRTL ? 'rotate-180' : ''}`} />
           </div>
         </div>
@@ -230,7 +230,7 @@ const Dashboard: React.FC = () => {
       {/* 8. Bottom Donation Banner for IQRO Quran WebApp Development */}
       <section
         aria-label={t('dashboardDonationBannerTitle' as TranslationKeys)}
-        className="rounded-2xl bg-gradient-to-br from-[#4f1d7a] via-[#6b21a8] to-emerald-dark text-white p-5 sm:p-6 shadow-lg border border-purple-400/20 overflow-hidden min-w-0"
+        className="rounded-2xl bg-[#4f1d7a] text-white p-5 sm:p-6 shadow-md border border-[#6b21a8] min-w-0"
       >
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6">
           <div className="space-y-2 min-w-0 flex-1">
@@ -241,7 +241,7 @@ const Dashboard: React.FC = () => {
             <h2 className="text-lg sm:text-xl font-bold leading-snug">
               {t('dashboardDonationBannerTitle' as TranslationKeys)}
             </h2>
-            <p className="text-xs sm:text-sm text-purple-100/90 leading-relaxed max-w-2xl">
+            <p className="text-xs sm:text-sm text-purple-100 leading-relaxed max-w-2xl">
               {t('dashboardDonationBannerDesc' as TranslationKeys)}
             </p>
           </div>
@@ -249,7 +249,7 @@ const Dashboard: React.FC = () => {
             <Link
               to="/donation"
               onClick={() => triggerHaptic('tap')}
-              className="w-full md:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#3b125c] font-bold text-sm shadow-md transition min-h-[44px]"
+              className="w-full md:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#3b125c] font-bold text-sm shadow-sm transition-colors min-h-[44px]"
             >
               <Coins className="w-4 h-4 shrink-0" />
               <span>{t('dashboardDonationBannerCta' as TranslationKeys)}</span>

@@ -19,6 +19,10 @@ const FAQ: React.FC = () => {
         { q: t('faq8_q' as TranslationKeys), a: t('faq8_a' as TranslationKeys) },
         { q: t('faq9_q' as TranslationKeys), a: t('faq9_a' as TranslationKeys) },
         { q: t('faq10_q' as TranslationKeys), a: t('faq10_a' as TranslationKeys) },
+        { q: t('faq11_q' as TranslationKeys), a: t('faq11_a' as TranslationKeys) },
+        { q: t('faq12_q' as TranslationKeys), a: t('faq12_a' as TranslationKeys) },
+        { q: t('faq13_q' as TranslationKeys), a: t('faq13_a' as TranslationKeys) },
+        { q: t('faq14_q' as TranslationKeys), a: t('faq14_a' as TranslationKeys) },
     ];
 
     return (
