@@ -88,12 +88,14 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
     translationError,
   } = useTranslation();
   const { signInAsGuest, clearAuthError } = usePiAuth();
-  const { signInWithGoogle, isSigningIn: isFirebaseGoogleSigningIn, cloudSyncError } =
-    useFirebase();
+  const {
+    signInWithGoogleWithResult,
+    isSigningIn: isFirebaseGoogleSigningIn,
+  } = useFirebase();
   const {
     loginWithUsername,
     registerAccount,
-    loginWithGoogleIdToken,
+    syncFirebaseGoogleUser,
     resetPassword,
   } = useUserAccount();
 
@@ -350,22 +352,39 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
     setAuthSuccess(null);
     setIsSubmittingAuth(true);
     try {
-      const user = await signInWithGoogle();
-      if (!user) {
-        if (cloudSyncError) {
-          setAuthError(cloudSyncError);
+      const result = await signInWithGoogleWithResult();
+      if (!result.user) {
+        if (
+          result.errorCode !== 'auth/popup-closed-by-user' &&
+          result.errorCode !== 'auth/cancelled-popup-request'
+        ) {
+          setAuthError(result.errorMessage || t('authErrGoogleFailed' as TranslationKeys));
         }
         return;
       }
-      const idToken = await user.getIdToken();
-      await loginWithGoogleIdToken(idToken);
+
+      try {
+        if (!localStorage.getItem('user_name_for_certificate')) {
+          const fallbackName =
+            result.user.displayName?.trim() ||
+            result.user.email?.split('@')[0]?.trim() ||
+            '';
+          if (fallbackName) {
+            localStorage.setItem('user_name_for_certificate', fallbackName.slice(0, 120));
+          }
+        }
+      } catch {
+        // Ignore storage errors
+      }
+
+      await syncFirebaseGoogleUser(result.user);
       triggerHaptic('success');
       completeSignIn();
     } catch (err) {
       setAuthError(
         err instanceof AccountApiError
           ? mapAccountError(err)
-          : cloudSyncError || t('authErrGoogleFailed' as TranslationKeys)
+          : t('authErrGoogleFailed' as TranslationKeys)
       );
     } finally {
       setIsSubmittingAuth(false);
@@ -702,27 +721,40 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
             </div>
           )}
 
-          {/* VIEW 1: LOGIN (Google Alternative + Username/Password + Forgot Password + Guest) */}
+          {/* VIEW 1: LOGIN (Guest + Google Alternative + Username/Password + Forgot Password) */}
           {authMode === 'login' && (
             <div className="space-y-4">
-              {/* Alternative Login with Google / Gmail */}
-              <button
-                type="button"
-                onClick={() => void handleGoogleSignIn()}
-                disabled={isSubmittingAuth || isFirebaseGoogleSigningIn}
-                className="w-full flex items-center justify-center gap-2.5 py-3 px-4 rounded-xl bg-white dark:bg-slate-800 text-slate-800 dark:text-white border border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 font-semibold text-sm shadow-sm transition min-h-[46px] disabled:opacity-60"
-              >
-                {isFirebaseGoogleSigningIn || isSubmittingAuth ? (
-                  <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                ) : (
-                  <GoogleLogoSvg />
-                )}
-                <span>
-                  {isFirebaseGoogleSigningIn
-                    ? t('authGoogleSigningIn' as TranslationKeys)
-                    : t('authGoogleLoginBtn' as TranslationKeys)}
-                </span>
-              </button>
+              <div className="space-y-2.5">
+                {/* Continue as Guest (Top Button) */}
+                <button
+                  type="button"
+                  onClick={handleGuestSignIn}
+                  disabled={isSubmittingAuth || isFirebaseGoogleSigningIn}
+                  className="w-full flex items-center justify-center gap-2 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 font-semibold py-2.5 px-4 rounded-xl hover:bg-slate-200 dark:hover:bg-slate-700 text-xs sm:text-sm shadow-sm transition min-h-[44px] disabled:opacity-60"
+                >
+                  <UserIcon className="w-4 h-4 shrink-0 text-slate-500 dark:text-slate-300" />
+                  <span>{t('authGuestContinueBtn' as TranslationKeys)}</span>
+                </button>
+
+                {/* Login with Google / Gmail (Firebase Auth) */}
+                <button
+                  type="button"
+                  onClick={() => void handleGoogleSignIn()}
+                  disabled={isSubmittingAuth || isFirebaseGoogleSigningIn}
+                  className="w-full flex items-center justify-center gap-2.5 py-3 px-4 rounded-xl bg-white dark:bg-slate-800 text-slate-800 dark:text-white border border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 font-semibold text-sm shadow-sm transition min-h-[46px] disabled:opacity-60"
+                >
+                  {isFirebaseGoogleSigningIn || isSubmittingAuth ? (
+                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                  ) : (
+                    <GoogleLogoSvg />
+                  )}
+                  <span>
+                    {isFirebaseGoogleSigningIn
+                      ? t('authGoogleSigningIn' as TranslationKeys)
+                      : t('authGoogleLoginBtn' as TranslationKeys)}
+                  </span>
+                </button>
+              </div>
 
               <div className="relative flex items-center justify-center">
                 <div className="border-t border-slate-200 dark:border-slate-700 w-full" />
@@ -824,16 +856,6 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
                 >
                   <UserPlus className="w-3.5 h-3.5 shrink-0" />
                   <span>{t('authNoAccountPrompt' as TranslationKeys)}</span>
-                </button>
-              </div>
-
-              <div className="border-t border-slate-200 dark:border-slate-700 pt-3">
-                <button
-                  type="button"
-                  onClick={handleGuestSignIn}
-                  className="w-full flex items-center justify-center gap-2 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold py-2.5 px-4 rounded-xl hover:bg-slate-200 dark:hover:bg-slate-700 text-xs sm:text-sm transition min-h-[42px]"
-                >
-                  <span>{t('authGuestContinueBtn' as TranslationKeys)}</span>
                 </button>
               </div>
             </div>

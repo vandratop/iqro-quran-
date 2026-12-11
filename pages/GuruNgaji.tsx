@@ -14,6 +14,7 @@ import {
   FileText,
   GraduationCap,
   HardDrive,
+  Loader2,
   LogOut,
   MessageSquare,
   Plus,
@@ -36,6 +37,8 @@ import {
   googleWorkspaceSignIn,
   initGoogleWorkspaceAuth,
   invalidateWorkspaceAccessToken,
+  isWorkspaceAuthCancelled,
+  sanitizeWorkspaceAuthMessage,
 } from '../services/googleWorkspaceAuth';
 import {
   addGoogleFormQuestion,
@@ -96,39 +99,44 @@ interface PendingConfirm {
 const GoogleSignInButton: React.FC<{
   label: string;
   disabled?: boolean;
+  loading?: boolean;
   onClick: () => void;
-}> = ({ label, disabled, onClick }) => (
+}> = ({ label, disabled, loading, onClick }) => (
   <button
     type="button"
     onClick={onClick}
-    disabled={disabled}
+    disabled={disabled || loading}
     className="gsi-material-button inline-flex items-center justify-center gap-2.5 px-4 sm:px-5 py-3 min-h-[46px] w-full sm:w-auto rounded-xl bg-white text-slate-800 border border-slate-300 hover:bg-slate-50 active:bg-slate-100 shadow-sm font-semibold text-sm whitespace-nowrap shrink-0 transition disabled:opacity-60 disabled:cursor-not-allowed"
   >
     <span className="gsi-material-button-icon w-5 h-5 shrink-0 block" aria-hidden="true">
-      <svg
-        version="1.1"
-        xmlns="http://www.w3.org/2000/svg"
-        viewBox="0 0 48 48"
-        style={{ display: 'block', width: '20px', height: '20px' }}
-      >
-        <path
-          fill="#EA4335"
-          d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
-        />
-        <path
-          fill="#4285F4"
-          d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
-        />
-        <path
-          fill="#FBBC05"
-          d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
-        />
-        <path
-          fill="#34A853"
-          d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
-        />
-        <path fill="none" d="M0 0h48v48H0z" />
-      </svg>
+      {loading ? (
+        <Loader2 size={18} className="animate-spin text-emerald-dark" />
+      ) : (
+        <svg
+          version="1.1"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 48 48"
+          style={{ display: 'block', width: '20px', height: '20px' }}
+        >
+          <path
+            fill="#EA4335"
+            d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+          />
+          <path
+            fill="#4285F4"
+            d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+          />
+          <path
+            fill="#FBBC05"
+            d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+          />
+          <path
+            fill="#34A853"
+            d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+          />
+          <path fill="none" d="M0 0h48v48H0z" />
+        </svg>
+      )}
     </span>
     <span className="gsi-material-button-contents whitespace-nowrap">{label}</span>
   </button>
@@ -266,8 +274,10 @@ const GuruNgaji: React.FC = () => {
         setStatusError(tr('wsReconnectPrompt'));
         return;
       }
-      const msg = err instanceof Error ? err.message : String(err);
-      setStatusError(msg);
+      const msg = sanitizeWorkspaceAuthMessage(err, tr('wsAuthFailed'));
+      if (msg) {
+        setStatusError(msg);
+      }
     },
     [tr]
   );
@@ -500,6 +510,7 @@ const GuruNgaji: React.FC = () => {
   }, [selectedCourseId, accessToken, needsAuth, loadCourseDetails]);
 
   const handleGoogleLogin = async () => {
+    if (isLoggingIn) return;
     setIsLoggingIn(true);
     setStatusError(null);
     setStatusSuccess(null);
@@ -510,8 +521,11 @@ const GuruNgaji: React.FC = () => {
       setNeedsAuth(false);
       await loadCourses(freshToken);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : tr('wsAuthFailed');
-      setStatusError(msg || tr('wsAuthFailed'));
+      if (isWorkspaceAuthCancelled(err)) {
+        setStatusError(null);
+      } else {
+        setStatusError(sanitizeWorkspaceAuthMessage(err, tr('wsAuthFailed')) || tr('wsAuthFailed'));
+      }
     } finally {
       setIsLoggingIn(false);
     }
@@ -1182,7 +1196,7 @@ const GuruNgaji: React.FC = () => {
               </p>
               <GoogleSignInButton
                 label={tr('wsSignInGoogleBtn')}
-                disabled={isLoggingIn}
+                loading={isLoggingIn}
                 onClick={handleGoogleLogin}
               />
             </div>
@@ -1194,7 +1208,7 @@ const GuruNgaji: React.FC = () => {
       {statusError && (
         <div
           role="alert"
-          className="flex items-start justify-between gap-3 p-4 rounded-2xl bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-800 dark:text-red-200 text-sm"
+          className="flex items-start justify-between gap-3 p-4 rounded-2xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-sm"
         >
           <div className="flex items-start gap-2.5 min-w-0">
             <ShieldAlert size={18} className="shrink-0 mt-0.5" />
@@ -1204,7 +1218,7 @@ const GuruNgaji: React.FC = () => {
             type="button"
             onClick={() => setStatusError(null)}
             aria-label={tr('close')}
-            className="p-1.5 rounded-lg hover:bg-red-100 dark:hover:bg-red-900/40 shrink-0"
+            className="p-1.5 rounded-lg hover:bg-amber-100 dark:hover:bg-amber-900/40 shrink-0"
           >
             <X size={16} />
           </button>
@@ -1233,24 +1247,39 @@ const GuruNgaji: React.FC = () => {
 
       {/* Auth Gate Card when disconnected or token unavailable */}
       {needsAuth || !accessToken ? (
-        <div className="bg-white dark:bg-dark-blue-card rounded-3xl border border-slate-200 dark:border-slate-700 p-6 sm:p-10 text-center space-y-5 shadow-sm">
-          <div className="mx-auto w-14 h-14 rounded-2xl bg-emerald-dark/10 dark:bg-emerald-light/15 text-emerald-dark dark:text-emerald-light flex items-center justify-center">
-            <GraduationCap size={28} />
-          </div>
-          <div className="space-y-2 max-w-lg mx-auto">
-            <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white">
-              {tr('wsConnectHeading')}
-            </h2>
-            <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-              {tr('wsConnectDesc')}
-            </p>
-          </div>
-          <div className="flex justify-center pt-1">
-            <GoogleSignInButton
-              label={tr('wsSignInGoogleBtn')}
-              disabled={isLoggingIn}
-              onClick={handleGoogleLogin}
+        <div className="bg-white dark:bg-dark-blue-card rounded-3xl border border-slate-200 dark:border-slate-700 overflow-hidden shadow-sm">
+          <div className="px-6 py-4 bg-slate-50/80 dark:bg-slate-900/40 border-b border-slate-200/80 dark:border-slate-700 flex items-center justify-center gap-2.5">
+            <img
+              src="/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg"
+              alt="IQRO QURAN"
+              onError={(e) => {
+                e.currentTarget.src = '/assets/iqro-quran-icon.svg';
+              }}
+              className="w-8 h-8 rounded-full object-cover border border-emerald-dark/25 dark:border-emerald-light/30 shadow-xs shrink-0"
             />
+            <span className="text-sm font-extrabold tracking-wide uppercase text-emerald-dark dark:text-emerald-light">
+              IQRO QURAN
+            </span>
+          </div>
+          <div className="p-6 sm:p-10 text-center space-y-5">
+            <div className="mx-auto w-14 h-14 rounded-2xl bg-emerald-dark/10 dark:bg-emerald-light/15 text-emerald-dark dark:text-emerald-light flex items-center justify-center">
+              <GraduationCap size={28} />
+            </div>
+            <div className="space-y-2 max-w-lg mx-auto">
+              <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white">
+                {tr('wsConnectHeading')}
+              </h2>
+              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                {tr('wsConnectDesc')}
+              </p>
+            </div>
+            <div className="flex justify-center pt-1">
+              <GoogleSignInButton
+                label={tr('wsSignInGoogleBtn')}
+                loading={isLoggingIn}
+                onClick={handleGoogleLogin}
+              />
+            </div>
           </div>
         </div>
       ) : (
