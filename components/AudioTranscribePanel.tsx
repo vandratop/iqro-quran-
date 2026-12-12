@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Mic, StopCircle, Loader2, Copy, Check, Trash2, FileText, AlertCircle, Play, Pause } from 'lucide-react';
-import { transcribeAudioWithStatus } from '../services/geminiService';
+import { Mic, StopCircle, Loader2, Copy, Check, Trash2, FileText, AlertCircle, Play, Pause, Upload, Radio } from 'lucide-react';
+import { encodeAudio, transcribeAudioWithStatus } from '../services/geminiService';
 import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
 import AudioWaveform from './AudioWaveform';
 import { safePlayMedia } from '../utils/mediaPlayback';
@@ -12,12 +12,20 @@ const HINT_TO_RECOGNITION_LANG: Record<string, string> = {
   English: 'en-US',
 };
 
+const HINT_TO_BCP47: Record<string, string[]> = {
+  Arabic: ['ar-SA'],
+  Indonesian: ['id-ID'],
+  English: ['en-US'],
+};
+
 const AudioTranscribePanel: React.FC = () => {
   const { t, currentLanguage } = useTranslation();
+  const [transcribeMode, setTranscribeMode] = useState<'recorded' | 'live'>('live');
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [languageHint, setLanguageHint] = useState<string>('');
   const [transcriptionText, setTranscriptionText] = useState<string>('');
+  const [interimText, setInterimText] = useState<string>('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [infoNotice, setInfoNotice] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -33,17 +41,50 @@ const AudioTranscribePanel: React.FC = () => {
   const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
   const speechRecognitionRef = useRef<any>(null);
   const localTranscriptRef = useRef<string>('');
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Live streaming refs (gemini-3.5-transcribe-live)
+  const liveWsRef = useRef<WebSocket | null>(null);
+  const liveAudioCtxRef = useRef<AudioContext | null>(null);
+  const liveSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
+  const liveProcessorRef = useRef<ScriptProcessorNode | null>(null);
+
+  const stopLiveAudioPipeline = () => {
+    if (liveProcessorRef.current) {
+      liveProcessorRef.current.disconnect();
+      liveProcessorRef.current = null;
+    }
+    if (liveSourceRef.current) {
+      liveSourceRef.current.disconnect();
+      liveSourceRef.current = null;
+    }
+    if (liveWsRef.current) {
+      try {
+        if (liveWsRef.current.readyState === WebSocket.OPEN) {
+          liveWsRef.current.send(JSON.stringify({ type: 'stop' }));
+        }
+        liveWsRef.current.close();
+      } catch {}
+      liveWsRef.current = null;
+    }
+    if (liveAudioCtxRef.current) {
+      liveAudioCtxRef.current.close().catch(() => {});
+      liveAudioCtxRef.current = null;
+    }
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+    setActiveMicStream(null);
+  };
 
   useEffect(() => {
     return () => {
-      setActiveMicStream(null);
+      stopLiveAudioPipeline();
       try {
         speechRecognitionRef.current?.stop();
       } catch {}
       if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
         mediaRecorderRef.current.stop();
       }
-      streamRef.current?.getTracks().forEach((track) => track.stop());
       if (recordedUrl) {
         URL.revokeObjectURL(recordedUrl);
       }
@@ -51,7 +92,7 @@ const AudioTranscribePanel: React.FC = () => {
     };
   }, [recordedUrl]);
 
-  const startLocalSpeechRecognition = () => {
+  const startLocalSpeechRecognition = (updateStateLive = false) => {
     localTranscriptRef.current = '';
     const SpeechRec =
       (window as unknown as { SpeechRecognition?: any; webkitSpeechRecognition?: any }).SpeechRecognition ||
@@ -78,6 +119,10 @@ const AudioTranscribePanel: React.FC = () => {
           }
         }
         localTranscriptRef.current = `${finalText}${interim}`.trim();
+        if (updateStateLive) {
+          if (finalText.trim()) setTranscriptionText(finalText.trim());
+          setInterimText(interim);
+        }
       };
       recognition.onerror = () => {
         // Silently ignore browser speech recognition permission/network quirks
@@ -95,6 +140,162 @@ const AudioTranscribePanel: React.FC = () => {
         speechRecognitionRef.current.stop();
       } catch {}
       speechRecognitionRef.current = null;
+    }
+  };
+
+  // --- Mode 1: Live Streaming Transcription (gemini-3.5-transcribe-live) ---
+  const startLiveStreaming = async () => {
+    setErrorMessage(null);
+    setInfoNotice(null);
+    setInterimText('');
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+      setActiveMicStream(stream);
+
+      const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)({
+        sampleRate: 16000,
+      });
+      liveAudioCtxRef.current = audioCtx;
+
+      const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const ws = new WebSocket(`${wsProtocol}//${window.location.host}/api/gemini/live-transcribe`);
+      liveWsRef.current = ws;
+
+      let pipelineStarted = false;
+      const startMicPipe = () => {
+        if (pipelineStarted || !liveAudioCtxRef.current || !streamRef.current) return;
+        pipelineStarted = true;
+        const source = liveAudioCtxRef.current.createMediaStreamSource(streamRef.current);
+        const processor = liveAudioCtxRef.current.createScriptProcessor(4096, 1, 1);
+        liveSourceRef.current = source;
+        liveProcessorRef.current = processor;
+
+        processor.onaudioprocess = (e) => {
+          if (ws.readyState !== WebSocket.OPEN) return;
+          const inputData = e.inputBuffer.getChannelData(0);
+          const int16 = new Int16Array(inputData.length);
+          for (let i = 0; i < inputData.length; i++) {
+            const clamped = Math.max(-1, Math.min(1, inputData[i]));
+            int16[i] = clamped * 32767;
+          }
+          const base64Audio = encodeAudio(new Uint8Array(int16.buffer));
+          ws.send(JSON.stringify({ type: 'audio', data: base64Audio }));
+        };
+
+        source.connect(processor);
+        processor.connect(liveAudioCtxRef.current.destination);
+      };
+
+      setIsTranscribing(true);
+      setIsRecording(true);
+
+      ws.onopen = () => {
+        ws.send(
+          JSON.stringify({
+            type: 'start',
+            languageCodes: languageHint ? HINT_TO_BCP47[languageHint] || [] : [],
+          })
+        );
+      };
+
+      ws.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data);
+          if (msg.type === 'ready') {
+            setIsTranscribing(false);
+            startMicPipe();
+          } else if (msg.type === 'interimTranscript' && typeof msg.text === 'string') {
+            setInterimText(msg.text);
+          } else if (msg.type === 'transcript' && typeof msg.text === 'string') {
+            setInterimText('');
+            setTranscriptionText((prev) => `${prev ? `${prev} ` : ''}${msg.text.trim()}`);
+          } else if (msg.type === 'fallback') {
+            setIsTranscribing(false);
+            stopLiveAudioPipeline();
+            setInfoNotice(t('usingLocalRecorder' as TranslationKeys));
+            startLocalSpeechRecognition(true);
+            setIsRecording(true);
+          } else if (msg.type === 'error') {
+            setIsTranscribing(false);
+            setErrorMessage(msg.message || t('transcriptionErrorMsg' as TranslationKeys));
+            stopLiveStreaming();
+          }
+        } catch (err) {
+          console.warn('Live transcribe message parse error:', err);
+        }
+      };
+
+      ws.onerror = () => {
+        setIsTranscribing(false);
+        stopLiveAudioPipeline();
+        setInfoNotice(t('usingLocalRecorder' as TranslationKeys));
+        startLocalSpeechRecognition(true);
+        setIsRecording(true);
+      };
+
+      ws.onclose = () => {
+        setIsTranscribing(false);
+        setInterimText('');
+      };
+    } catch (err: any) {
+      console.warn('Live microphone access error:', err?.message || err);
+      setErrorMessage(t('failedToAccessMic' as TranslationKeys));
+      setIsRecording(false);
+      setIsTranscribing(false);
+      stopLiveAudioPipeline();
+    }
+  };
+
+  const stopLiveStreaming = () => {
+    stopLocalSpeechRecognition();
+    stopLiveAudioPipeline();
+    setInterimText('');
+    setIsRecording(false);
+    setIsTranscribing(false);
+  };
+
+  // --- Mode 2: Pre-Recorded & Uploaded File Transcription (gemini-3.5-transcribe) ---
+  const transcribeBlob = async (blob: Blob, mimeType: string) => {
+    setIsTranscribing(true);
+    try {
+      const base64Audio = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          if (typeof reader.result === 'string') {
+            resolve(reader.result.split(',')[1]);
+          } else {
+            reject(new Error('Failed to encode audio.'));
+          }
+        };
+        reader.onerror = () => reject(new Error('Failed to read audio file.'));
+        reader.readAsDataURL(blob);
+      });
+
+      const result = await transcribeAudioWithStatus(base64Audio, mimeType, languageHint || undefined);
+      if (!result.unavailable) {
+        setTranscriptionText(result.transcription);
+      } else {
+        await new Promise((r) => setTimeout(r, 250));
+        const localText = localTranscriptRef.current.trim();
+        if (localText) {
+          setTranscriptionText(localText);
+          setInfoNotice(t('usingLocalRecorder' as TranslationKeys));
+        } else {
+          setInfoNotice(t('automaticallyUsingLocalRecorder' as TranslationKeys));
+        }
+      }
+    } catch (err: any) {
+      console.warn('Audio transcription error:', err?.message || err);
+      const localText = localTranscriptRef.current.trim();
+      if (localText) {
+        setTranscriptionText(localText);
+      } else {
+        setErrorMessage(err?.message || t('transcriptionErrorMsg' as TranslationKeys));
+      }
+    } finally {
+      setIsTranscribing(false);
     }
   };
 
@@ -133,50 +334,10 @@ const AudioTranscribePanel: React.FC = () => {
         const url = URL.createObjectURL(blob);
         setRecordedBlob(blob);
         setRecordedUrl(url);
-
-        setIsTranscribing(true);
-        try {
-          const base64Audio = await new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onloadend = () => {
-              if (typeof reader.result === 'string') {
-                resolve(reader.result.split(',')[1]);
-              } else {
-                reject(new Error('Failed to encode audio.'));
-              }
-            };
-            reader.onerror = () => reject(new Error('Failed to read recorded audio.'));
-            reader.readAsDataURL(blob);
-          });
-
-          const result = await transcribeAudioWithStatus(base64Audio, mimeType, languageHint || undefined);
-          if (!result.unavailable) {
-            setTranscriptionText(result.transcription);
-          } else {
-            // Brief wait so SpeechRecognition flushes any trailing final utterance
-            await new Promise((r) => setTimeout(r, 250));
-            const localText = localTranscriptRef.current.trim();
-            if (localText) {
-              setTranscriptionText(localText);
-              setInfoNotice(t('usingLocalRecorder' as TranslationKeys));
-            } else {
-              setInfoNotice(t('automaticallyUsingLocalRecorder' as TranslationKeys));
-            }
-          }
-        } catch (err: any) {
-          console.warn('Audio transcription fallback triggered:', err?.message || err);
-          const localText = localTranscriptRef.current.trim();
-          if (localText) {
-            setTranscriptionText(localText);
-          } else {
-            setErrorMessage(err?.message || t('transcriptionErrorMsg' as TranslationKeys));
-          }
-        } finally {
-          setIsTranscribing(false);
-        }
+        await transcribeBlob(blob, mimeType);
       };
 
-      startLocalSpeechRecognition();
+      startLocalSpeechRecognition(false);
       recorder.start();
       setIsRecording(true);
     } catch (err: any) {
@@ -196,10 +357,30 @@ const AudioTranscribePanel: React.FC = () => {
     setActiveMicStream(null);
   };
 
+  const handleAudioFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 18 * 1024 * 1024) {
+      setErrorMessage('Ukuran file audio maksimal 18 MB.');
+      return;
+    }
+    setErrorMessage(null);
+    setInfoNotice(null);
+    if (recordedUrl) {
+      URL.revokeObjectURL(recordedUrl);
+    }
+    const url = URL.createObjectURL(file);
+    setRecordedBlob(file);
+    setRecordedUrl(url);
+    await transcribeBlob(file, file.type || 'audio/mpeg');
+  };
+
   const handleCopy = async () => {
-    if (!transcriptionText) return;
+    const combined = `${transcriptionText}${interimText ? ` ${interimText}` : ''}`.trim();
+    if (!combined) return;
     try {
-      await navigator.clipboard.writeText(transcriptionText);
+      await navigator.clipboard.writeText(combined);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {}
@@ -207,6 +388,7 @@ const AudioTranscribePanel: React.FC = () => {
 
   const handleClear = () => {
     setTranscriptionText('');
+    setInterimText('');
     setErrorMessage(null);
     setInfoNotice(null);
     if (recordedUrl) {
@@ -234,13 +416,46 @@ const AudioTranscribePanel: React.FC = () => {
     }
   };
 
-  const containsArabic = /[\u0600-\u06FF]/.test(transcriptionText);
+  const displayFull = `${transcriptionText}${interimText ? ` ${interimText}` : ''}`.trim();
+  const containsArabic = /[\u0600-\u06FF]/.test(displayFull);
 
   return (
     <div className="space-y-6 min-w-0">
       <div className="bg-white dark:bg-slate-800 rounded-2xl sm:rounded-3xl p-5 sm:p-8 md:p-10 shadow-xl border border-slate-100 dark:border-slate-700 text-center space-y-5 sm:space-y-6 min-w-0 overflow-hidden">
+        {/* Sub-mode switch: Live Streaming vs Record / Upload File */}
+        <div className="inline-flex flex-wrap justify-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
+          <button
+            type="button"
+            disabled={isRecording || isTranscribing}
+            onClick={() => setTranscribeMode('live')}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition min-h-[38px] ${
+              transcribeMode === 'live'
+                ? 'bg-emerald-dark text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Radio size={14} />
+            <span>Live Streaming (Real-Time)</span>
+          </button>
+          <button
+            type="button"
+            disabled={isRecording || isTranscribing}
+            onClick={() => setTranscribeMode('recorded')}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition min-h-[38px] ${
+              transcribeMode === 'recorded'
+                ? 'bg-emerald-dark text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Upload size={14} />
+            <span>Rekam / Unggah Audio</span>
+          </button>
+        </div>
+
         <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-lg mx-auto">
-          {t('transcribeInstruction' as TranslationKeys)}
+          {transcribeMode === 'live'
+            ? 'Transkripsi ucapan Arab, Indonesia, atau Inggris secara langsung dan real-time saat Anda berbicara.'
+            : t('transcribeInstruction' as TranslationKeys)}
         </p>
 
         <div className="max-w-xs mx-auto text-left">
@@ -296,30 +511,76 @@ const AudioTranscribePanel: React.FC = () => {
           </p>
         )}
 
-        <button
-          type="button"
-          onClick={isRecording ? stopRecording : startRecording}
-          disabled={isTranscribing}
-          className={`px-5 sm:px-8 py-3.5 sm:py-4 rounded-2xl font-black text-sm sm:text-base max-w-full transition-all transform hover:scale-105 active:scale-95 flex items-center justify-center gap-3 mx-auto shadow-lg min-h-[44px] disabled:opacity-50 ${
-            isRecording
-              ? 'bg-slate-900 text-white'
-              : 'bg-emerald-600 text-white hover:bg-emerald-700'
-          }`}
-        >
-          {isTranscribing ? (
-            <Loader2 size={22} className="animate-spin shrink-0" />
-          ) : isRecording ? (
-            <>
-              <StopCircle size={22} fill="currentColor" className="shrink-0" />
-              <span>{t('stopAndTranscribe' as TranslationKeys)}</span>
-            </>
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          {transcribeMode === 'live' ? (
+            <button
+              type="button"
+              onClick={isRecording ? stopLiveStreaming : startLiveStreaming}
+              disabled={isTranscribing && !isRecording}
+              className={`px-5 sm:px-8 py-3.5 sm:py-4 rounded-2xl font-black text-sm sm:text-base max-w-full transition-all transform hover:scale-105 active:scale-95 flex items-center justify-center gap-3 shadow-lg min-h-[44px] disabled:opacity-50 ${
+                isRecording
+                  ? 'bg-slate-900 text-white'
+                  : 'bg-emerald-600 text-white hover:bg-emerald-700'
+              }`}
+            >
+              {isRecording ? (
+                <>
+                  <StopCircle size={22} fill="currentColor" className="shrink-0" />
+                  <span>Hentikan Live Transkrip</span>
+                </>
+              ) : (
+                <>
+                  <Radio size={22} className="shrink-0" />
+                  <span>Mulai Transkrip Live</span>
+                </>
+              )}
+            </button>
           ) : (
             <>
-              <Mic size={22} className="shrink-0" />
-              <span>{t('startTranscribeRecording' as TranslationKeys)}</span>
+              <button
+                type="button"
+                onClick={isRecording ? stopRecording : startRecording}
+                disabled={isTranscribing}
+                className={`px-5 sm:px-8 py-3.5 sm:py-4 rounded-2xl font-black text-sm sm:text-base max-w-full transition-all transform hover:scale-105 active:scale-95 flex items-center justify-center gap-3 shadow-lg min-h-[44px] disabled:opacity-50 ${
+                  isRecording
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                }`}
+              >
+                {isTranscribing ? (
+                  <Loader2 size={22} className="animate-spin shrink-0" />
+                ) : isRecording ? (
+                  <>
+                    <StopCircle size={22} fill="currentColor" className="shrink-0" />
+                    <span>{t('stopAndTranscribe' as TranslationKeys)}</span>
+                  </>
+                ) : (
+                  <>
+                    <Mic size={22} className="shrink-0" />
+                    <span>{t('startTranscribeRecording' as TranslationKeys)}</span>
+                  </>
+                )}
+              </button>
+
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="audio/*"
+                onChange={handleAudioFileUpload}
+                className="hidden"
+              />
+              <button
+                type="button"
+                disabled={isRecording || isTranscribing}
+                onClick={() => fileInputRef.current?.click()}
+                className="px-4 py-3.5 rounded-2xl font-bold text-sm border border-emerald-600/30 bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 flex items-center gap-2 min-h-[44px] disabled:opacity-50"
+              >
+                <Upload size={18} />
+                <span>Unggah File Audio</span>
+              </button>
             </>
           )}
-        </button>
+        </div>
 
         {infoNotice && (
           <div className="p-3 bg-amber-50 dark:bg-amber-900/20 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/40 rounded-xl flex items-center justify-center gap-2 text-xs sm:text-sm max-w-md mx-auto">
@@ -369,7 +630,7 @@ const AudioTranscribePanel: React.FC = () => {
               </>
             )}
 
-            {transcriptionText && (
+            {displayFull && (
               <>
                 <button
                   type="button"
@@ -407,14 +668,20 @@ const AudioTranscribePanel: React.FC = () => {
           />
         )}
 
-        {transcriptionText ? (
+        {displayFull ? (
           <div
             dir={containsArabic ? 'rtl' : 'ltr'}
             className={`p-4 rounded-xl bg-gray-50 dark:bg-slate-900/60 border border-gray-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 leading-relaxed whitespace-pre-wrap break-words ${
               containsArabic ? 'font-arabic text-xl sm:text-2xl text-right leading-[2.3]' : 'text-sm sm:text-base'
             }`}
           >
-            {transcriptionText}
+            <span>{transcriptionText}</span>
+            {interimText && (
+              <span className="text-emerald-600 dark:text-emerald-400 opacity-80">
+                {transcriptionText ? ' ' : ''}
+                {interimText}
+              </span>
+            )}
           </div>
         ) : (
           <p className="text-center py-8 text-slate-400 text-sm">
