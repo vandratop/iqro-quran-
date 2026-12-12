@@ -21,6 +21,8 @@ import {
 } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { TranslationKeys, useTranslation } from '../../contexts/LanguageContext';
+import { useFirebase } from '../../contexts/FirebaseContext';
+import { useUserAccount } from '../../contexts/UserAccountContext';
 import {
   getCurrentWorkspaceUser,
   getWorkspaceAccessToken,
@@ -121,14 +123,35 @@ const GoogleDriveSyncPanel: React.FC<GoogleDriveSyncPanelProps> = ({
     [t]
   );
 
+  const { firebaseUser, syncNowWithCloud, isSyncingCloud, lastCloudSyncAt } = useFirebase();
+  const { currentAccount } = useUserAccount();
+
   const [localToken, setLocalToken] = useState<string | null>(
     () => externalAccessToken || getWorkspaceAccessToken()
   );
   const [localUser, setLocalUser] = useState<User | null>(
-    () => externalUser || getCurrentWorkspaceUser()
+    () => externalUser || getCurrentWorkspaceUser() || firebaseUser
   );
+
+  useEffect(() => {
+    if (firebaseUser && !localUser) {
+      setLocalUser(firebaseUser);
+    }
+  }, [firebaseUser, localUser]);
+
   const effectiveToken = externalAccessToken ?? localToken;
-  const effectiveUser = externalUser ?? localUser;
+  const effectiveUser = externalUser ?? localUser ?? firebaseUser ?? null;
+  const signedInEmail =
+    effectiveUser?.email ||
+    effectiveUser?.providerData?.[0]?.email ||
+    (currentAccount?.email ? currentAccount.email : null);
+  const signedInDisplayName =
+    effectiveUser?.displayName ||
+    currentAccount?.displayName ||
+    currentAccount?.username ||
+    signedInEmail ||
+    null;
+  const isAppSignedIn = Boolean(effectiveUser || signedInEmail);
 
   const [isAuthorizing, setIsAuthorizing] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -235,7 +258,7 @@ const GoogleDriveSyncPanel: React.FC<GoogleDriveSyncPanelProps> = ({
     setPanelError(null);
     setPanelSuccess(null);
     try {
-      const { user, accessToken } = await googleWorkspaceSignIn();
+      const { user, accessToken } = await googleWorkspaceSignIn(signedInEmail);
       setLocalUser(user);
       setLocalToken(accessToken);
       await loadInventory(accessToken);
@@ -275,20 +298,46 @@ const GoogleDriveSyncPanel: React.FC<GoogleDriveSyncPanelProps> = ({
   };
 
   const requestSyncProgress = () => {
+    const token = effectiveToken || getWorkspaceAccessToken();
+    if (!token) {
+      if (firebaseUser) {
+        setBusyActionId('sync-progress');
+        setPanelError(null);
+        setPanelSuccess(null);
+        void syncNowWithCloud()
+          .then((ok) => {
+            if (ok) {
+              setPanelSuccess(tr('syncSuccessMsg'));
+            } else {
+              void handleAuthorizeDrive();
+            }
+          })
+          .finally(() => {
+            setBusyActionId(null);
+          });
+      } else {
+        void handleAuthorizeDrive();
+      }
+      return;
+    }
+
     askConfirmation({
       title: tr('wsConfirmActionTitle'),
       description: tr('driveConfirmSyncProgress', { file: DRIVE_PROGRESS_FILE_NAME }),
       confirmLabel: tr('driveSyncProgressBtn'),
       onConfirm: async () => {
-        const token = effectiveToken || getWorkspaceAccessToken();
-        if (!token) {
+        const activeToken = effectiveToken || getWorkspaceAccessToken();
+        if (!activeToken) {
           onRequireAuth?.();
           return;
         }
         setBusyActionId('sync-progress');
         try {
-          await syncReadingProgressToDrive(token, inventory?.rootFolder.id);
-          await loadInventory(token);
+          await syncReadingProgressToDrive(activeToken, inventory?.rootFolder.id);
+          if (firebaseUser) {
+            void syncNowWithCloud();
+          }
+          await loadInventory(activeToken);
           setPanelSuccess(tr('driveProgressSyncSuccess'));
         } finally {
           setBusyActionId(null);
@@ -326,6 +375,10 @@ const GoogleDriveSyncPanel: React.FC<GoogleDriveSyncPanelProps> = ({
   };
 
   const requestUploadSingleRecording = (rec: OfflineRecordingMeta) => {
+    if (!(effectiveToken || getWorkspaceAccessToken())) {
+      void handleAuthorizeDrive();
+      return;
+    }
     askConfirmation({
       title: tr('wsConfirmActionTitle'),
       description: tr('driveConfirmUploadRecording', { name: rec.fileName }),
@@ -351,6 +404,10 @@ const GoogleDriveSyncPanel: React.FC<GoogleDriveSyncPanelProps> = ({
   const requestSyncAllRecordings = () => {
     const unsyncedCount = inventory?.unsyncedLocalRecordings.length ?? localSummary.unsyncedRecordingsCount;
     if (unsyncedCount <= 0) return;
+    if (!(effectiveToken || getWorkspaceAccessToken())) {
+      void handleAuthorizeDrive();
+      return;
+    }
     askConfirmation({
       title: tr('wsConfirmActionTitle'),
       description: tr('driveConfirmUploadAllRecordings', { count: String(unsyncedCount) }),
@@ -494,12 +551,12 @@ const GoogleDriveSyncPanel: React.FC<GoogleDriveSyncPanelProps> = ({
   };
 
   const rootFolderUrl = safeHttpsUrl(inventory?.rootFolder.webViewLink);
-  const localRecordings = inventory?.localRecordings ?? [];
+  const localRecordings = inventory?.localRecordings ?? localSummary.localRecordings ?? [];
   const remoteRecordings = inventory?.remoteRecordings ?? [];
   const unsyncedCount =
     inventory?.unsyncedLocalRecordings.length ?? localSummary.unsyncedRecordingsCount;
 
-  if (!effectiveToken) {
+  if (!effectiveToken && !isAppSignedIn) {
     return (
       <div
         dir={isRTL ? 'rtl' : 'ltr'}
@@ -611,24 +668,70 @@ const GoogleDriveSyncPanel: React.FC<GoogleDriveSyncPanelProps> = ({
       <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-4 sm:p-5 space-y-3 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-start gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
-              <HardDrive size={20} />
-            </div>
+            <img
+              src="/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg"
+              alt="IQRO QURAN"
+              onError={(e) => {
+                e.currentTarget.src = '/assets/iqro-quran-icon.svg';
+              }}
+              className="w-10 h-10 rounded-full object-cover border border-emerald-dark/25 dark:border-emerald-light/30 shadow-xs shrink-0"
+            />
             <div className="min-w-0">
-              <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
-                {tr('driveSyncTitle')}
-              </h2>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
+                  {tr('driveSyncTitle')}
+                </h2>
+                {isAppSignedIn && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300">
+                    <CheckCircle2 size={11} />
+                    {tr('cloudSyncConnectedBadge')}
+                  </span>
+                )}
+              </div>
               <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-                {tr('driveSyncSubtitle')}
+                {signedInDisplayName ? `${signedInDisplayName}${signedInEmail && signedInDisplayName !== signedInEmail ? ` · ${signedInEmail}` : ''}` : tr('driveSyncSubtitle')}
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 truncate">
                 {tr('driveSyncFolderLabel')}: {DRIVE_ROOT_FOLDER_NAME} / {DRIVE_RECORDINGS_FOLDER_NAME}
-                {effectiveUser?.email ? ` · ${effectiveUser.email}` : ''}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 flex-wrap shrink-0">
+            {!effectiveToken && (
+              <button
+                type="button"
+                disabled={isAuthorizing}
+                onClick={handleAuthorizeDrive}
+                className="gsi-material-button inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl bg-white text-slate-800 border border-slate-300 hover:bg-slate-50 active:bg-slate-100 text-xs font-semibold shadow-sm transition min-h-[40px] disabled:opacity-60"
+              >
+                {isAuthorizing ? (
+                  <Loader2 size={14} className="animate-spin text-emerald-dark" />
+                ) : (
+                  <span className="w-4 h-4 shrink-0 block" aria-hidden="true">
+                    <svg viewBox="0 0 48 48" className="w-4 h-4 block">
+                      <path
+                        fill="#EA4335"
+                        d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+                      />
+                      <path
+                        fill="#4285F4"
+                        d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+                      />
+                      <path
+                        fill="#FBBC05"
+                        d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+                      />
+                      <path
+                        fill="#34A853"
+                        d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+                      />
+                    </svg>
+                  </span>
+                )}
+                <span>{tr('driveSyncAuthorizeBtn')}</span>
+              </button>
+            )}
             {rootFolderUrl && (
               <a
                 href={rootFolderUrl}
@@ -641,29 +744,57 @@ const GoogleDriveSyncPanel: React.FC<GoogleDriveSyncPanelProps> = ({
                 <ExternalLink size={12} />
               </a>
             )}
-            <button
-              type="button"
-              onClick={() => void loadInventory()}
-              disabled={loading}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition min-h-[40px]"
-            >
-              <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
-              <span>{tr('wsRefreshBtn')}</span>
-            </button>
+            {effectiveToken && (
+              <button
+                type="button"
+                onClick={() => void loadInventory()}
+                disabled={loading}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition min-h-[40px]"
+              >
+                <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
+                <span>{tr('wsRefreshBtn')}</span>
+              </button>
+            )}
           </div>
         </div>
 
         {panelError && (
-          <div className="flex items-start gap-2 p-3 rounded-xl bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-xs">
-            <AlertCircle size={15} className="shrink-0 mt-0.5" />
-            <span className="break-words">{panelError}</span>
+          <div
+            role="alert"
+            className="flex items-start justify-between gap-2 p-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-xs"
+          >
+            <div className="flex items-start gap-2 min-w-0">
+              <AlertCircle size={15} className="shrink-0 mt-0.5" />
+              <span className="break-words">{panelError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPanelError(null)}
+              aria-label={tr('close')}
+              className="p-1 rounded-lg hover:bg-amber-100 dark:hover:bg-amber-900/40 shrink-0"
+            >
+              <X size={14} />
+            </button>
           </div>
         )}
 
         {panelSuccess && (
-          <div className="flex items-start gap-2 p-3 rounded-xl bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs">
-            <CheckCircle2 size={15} className="shrink-0 mt-0.5" />
-            <span className="break-words">{panelSuccess}</span>
+          <div
+            role="status"
+            className="flex items-start justify-between gap-2 p-3 rounded-xl bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs"
+          >
+            <div className="flex items-start gap-2 min-w-0">
+              <CheckCircle2 size={15} className="shrink-0 mt-0.5" />
+              <span className="break-words">{panelSuccess}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPanelSuccess(null)}
+              aria-label={tr('close')}
+              className="p-1 rounded-lg hover:bg-emerald-100 dark:hover:bg-emerald-900/40 shrink-0"
+            >
+              <X size={14} />
+            </button>
           </div>
         )}
       </div>
@@ -700,6 +831,10 @@ const GoogleDriveSyncPanel: React.FC<GoogleDriveSyncPanelProps> = ({
                         inventory.progressFile.modifiedTime
                     ),
                   })
+                : lastCloudSyncAt
+                ? tr('driveProgressRemoteSynced', {
+                    date: formatShortDate(lastCloudSyncAt),
+                  })
                 : tr('driveProgressRemoteNone')}
             </p>
           </div>
@@ -708,10 +843,10 @@ const GoogleDriveSyncPanel: React.FC<GoogleDriveSyncPanelProps> = ({
             <button
               type="button"
               onClick={requestSyncProgress}
-              disabled={busyActionId === 'sync-progress' || loading}
+              disabled={busyActionId === 'sync-progress' || loading || isSyncingCloud}
               className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-xs sm:text-sm font-bold transition min-h-[44px] disabled:opacity-60"
             >
-              {busyActionId === 'sync-progress' ? (
+              {busyActionId === 'sync-progress' || isSyncingCloud ? (
                 <Loader2 size={15} className="animate-spin" />
               ) : (
                 <CloudUpload size={16} />
