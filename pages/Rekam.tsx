@@ -22,6 +22,9 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
   const [isProcessing, setIsProcessing] = useState(false);
   const [feedback, setFeedback] = useState<string>('');
   const [userTranscription, setUserTranscription] = useState<string>('');
+  const [modelTranscription, setModelTranscription] = useState<string>('');
+  const [voiceName, setVoiceName] = useState<string>('Kore');
+  const [liveThinkingLevel, setLiveThinkingLevel] = useState<'MINIMAL' | 'LOW' | 'HIGH'>('LOW');
   const [modelResponseAudio, setModelResponseAudio] = useState<HTMLAudioElement | null>(null);
   const [isPlayingModelAudio, setIsPlayingModelAudio] = useState(false);
 
@@ -115,6 +118,7 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
     setIsProcessing(false);
     setFeedback('');
     setUserTranscription('');
+    setModelTranscription('');
     setIsLocalRecordingFallback(false);
     setLocalAudioURL(null);
     setLocalAudioBlob(null);
@@ -206,7 +210,8 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
         ws.send(JSON.stringify({
           type: 'start',
           systemInstruction: t('recordingSystemInstruction' as TranslationKeys),
-          voiceName: 'Kore',
+          voiceName,
+          ...(liveThinkingLevel !== 'MINIMAL' ? { thinkingLevel: liveThinkingLevel } : {}),
         }));
       };
 
@@ -220,6 +225,8 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
             startAudioPipeline();
           } else if (msg.type === 'inputTranscription' && msg.text) {
             setUserTranscription(prev => prev + msg.text);
+          } else if (msg.type === 'outputTranscription' && msg.text) {
+            setModelTranscription(prev => prev + msg.text);
           } else if (msg.type === 'audio' && msg.data && outputAudioContextRef.current) {
             startHapticFeedback([50, 50, 50]);
             const outputAudioContext = outputAudioContextRef.current;
@@ -613,6 +620,34 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
              {isRecording ? t('listening' as TranslationKeys) : t('readyToRecord' as TranslationKeys)}
            </p>
            <p className="text-sm sm:text-base text-slate-500 italic max-w-sm mx-auto break-words">{feedback || t('pressToStartRecording' as TranslationKeys)}</p>
+           {!isLocalRecordingFallback && (
+             <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+               <select
+                 aria-label="Suara AI"
+                 value={voiceName}
+                 disabled={isRecording || isProcessing}
+                 onChange={(e) => setVoiceName(e.target.value)}
+                 className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
+               >
+                 <option value="Kore">Suara Kore</option>
+                 <option value="Zephyr">Suara Zephyr</option>
+                 <option value="Puck">Suara Puck</option>
+                 <option value="Charon">Suara Charon</option>
+                 <option value="Fenrir">Suara Fenrir</option>
+               </select>
+               <select
+                 aria-label="Mode Respons Live"
+                 value={liveThinkingLevel}
+                 disabled={isRecording || isProcessing}
+                 onChange={(e) => setLiveThinkingLevel(e.target.value as 'MINIMAL' | 'LOW' | 'HIGH')}
+                 className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
+               >
+                 <option value="MINIMAL">Cepat (Instan)</option>
+                 <option value="LOW">Seimbang (Tajwid)</option>
+                 <option value="HIGH">Mendalam (Detail)</option>
+               </select>
+             </div>
+           )}
         </div>
 
         {!isLocalRecordingFallback ? (
@@ -737,6 +772,14 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
                  <div className="w-2 h-2 rounded-full bg-amber-500 mt-1.5 shadow-lg shadow-amber-500/50 shrink-0"></div>
                  <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed break-words">{t('aiAnalysisPoint2' as TranslationKeys)}</p>
               </div>
+              {modelTranscription && (
+                <div className="p-3 rounded-xl bg-white/80 dark:bg-slate-900/60 border border-amber-200 dark:border-amber-700/40 text-xs sm:text-sm text-slate-800 dark:text-slate-200 leading-relaxed break-words">
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-amber-700 dark:text-amber-400 mb-1">
+                    Respons Suara Ustadz AI
+                  </p>
+                  <p>{modelTranscription}</p>
+                </div>
+              )}
               {analysisResult?.modelAudio && (
                 <div className="flex items-center gap-3 bg-slate-50 dark:bg-slate-700 p-3 rounded-lg mt-4 min-w-0">
                     <button 

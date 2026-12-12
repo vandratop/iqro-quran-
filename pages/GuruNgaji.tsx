@@ -30,6 +30,7 @@ import {
   X,
 } from 'lucide-react';
 import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
+import { useFirebase } from '../contexts/FirebaseContext';
 import { useUserAccount } from '../contexts/UserAccountContext';
 import {
   getWorkspaceAccessToken,
@@ -144,6 +145,7 @@ const GoogleSignInButton: React.FC<{
 
 const GuruNgaji: React.FC = () => {
   const { t, isRTL } = useTranslation();
+  const { firebaseUser } = useFirebase();
   const { currentAccount, refreshAccount } = useUserAccount();
 
   // Google Auth State (in-memory access token only)
@@ -153,6 +155,19 @@ const GuruNgaji: React.FC = () => {
   );
   const [needsAuth, setNeedsAuth] = useState<boolean>(() => !getWorkspaceAccessToken());
   const [isLoggingIn, setIsLoggingIn] = useState(false);
+
+  const activeGoogleUser = workspaceUser || firebaseUser;
+  const activeEmail =
+    activeGoogleUser?.email ||
+    activeGoogleUser?.providerData?.[0]?.email ||
+    (currentAccount?.email ? currentAccount.email : null);
+  const activeDisplayName =
+    activeGoogleUser?.displayName ||
+    currentAccount?.displayName ||
+    currentAccount?.username ||
+    activeEmail ||
+    null;
+  const isAppUserLoggedIn = Boolean(activeGoogleUser || activeEmail);
 
   // Navigation & Feedback State
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('classroom');
@@ -515,7 +530,7 @@ const GuruNgaji: React.FC = () => {
     setStatusError(null);
     setStatusSuccess(null);
     try {
-      const { user, accessToken: freshToken } = await googleWorkspaceSignIn();
+      const { user, accessToken: freshToken } = await googleWorkspaceSignIn(activeEmail);
       setWorkspaceUser(user);
       setAccessToken(freshToken);
       setNeedsAuth(false);
@@ -1152,18 +1167,18 @@ const GuruNgaji: React.FC = () => {
 
         {/* Account Status Strip */}
         <div className="px-5 py-3.5 sm:px-7 bg-slate-50/80 dark:bg-slate-900/40 border-t border-slate-200 dark:border-slate-700 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-          {workspaceUser && !needsAuth && accessToken ? (
+          {isAppUserLoggedIn || (workspaceUser && !needsAuth && accessToken) ? (
             <>
               <div className="flex items-center gap-3 min-w-0">
-                {workspaceUser.photoURL ? (
+                {activeGoogleUser?.photoURL ? (
                   <img
-                    src={workspaceUser.photoURL}
-                    alt={workspaceUser.displayName || 'Google'}
+                    src={activeGoogleUser.photoURL}
+                    alt={activeDisplayName || 'Google'}
                     className="w-9 h-9 rounded-full border border-slate-200 dark:border-slate-700 shrink-0"
                   />
                 ) : (
                   <div className="w-9 h-9 rounded-full bg-emerald-dark/15 text-emerald-dark dark:text-emerald-light flex items-center justify-center font-bold text-sm shrink-0">
-                    {(workspaceUser.displayName || workspaceUser.email || 'G')[0]}
+                    {(activeDisplayName || activeEmail || 'G')[0].toUpperCase()}
                   </div>
                 )}
                 <div className="min-w-0">
@@ -1171,23 +1186,31 @@ const GuruNgaji: React.FC = () => {
                     {tr('wsConnectedAs')}
                   </p>
                   <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                    {workspaceUser.displayName || workspaceUser.email}{' '}
-                    {workspaceUser.email && workspaceUser.displayName && (
+                    {activeDisplayName || activeEmail}{' '}
+                    {activeEmail && activeDisplayName && activeDisplayName !== activeEmail && (
                       <span className="font-normal text-slate-500 dark:text-slate-400">
-                        · {workspaceUser.email}
+                        · {activeEmail}
                       </span>
                     )}
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={handleGoogleLogout}
-                className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-dark-blue-card text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs sm:text-sm font-semibold transition min-h-[44px] w-full sm:w-auto shrink-0"
-              >
-                <LogOut size={15} />
-                <span>{tr('wsSignOutBtn')}</span>
-              </button>
+              {accessToken && !needsAuth ? (
+                <button
+                  type="button"
+                  onClick={handleGoogleLogout}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-dark-blue-card text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs sm:text-sm font-semibold transition min-h-[44px] w-full sm:w-auto shrink-0"
+                >
+                  <LogOut size={15} />
+                  <span>{tr('wsSignOutBtn')}</span>
+                </button>
+              ) : (
+                <GoogleSignInButton
+                  label={tr('wsSignInGoogleBtn')}
+                  loading={isLoggingIn}
+                  onClick={handleGoogleLogin}
+                />
+              )}
             </>
           ) : (
             <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 w-full">
@@ -1245,8 +1268,8 @@ const GuruNgaji: React.FC = () => {
         </div>
       )}
 
-      {/* Auth Gate Card when disconnected or token unavailable */}
-      {needsAuth || !accessToken ? (
+      {/* Auth Gate Card when user is a Guest without any Google/Gmail session */}
+      {!isAppUserLoggedIn && (needsAuth || !accessToken) ? (
         <div className="bg-white dark:bg-dark-blue-card rounded-3xl border border-slate-200 dark:border-slate-700 overflow-hidden shadow-sm">
           <div className="px-6 py-4 bg-slate-50/80 dark:bg-slate-900/40 border-b border-slate-200/80 dark:border-slate-700 flex items-center justify-center gap-2.5">
             <img
@@ -1314,8 +1337,60 @@ const GuruNgaji: React.FC = () => {
             })}
           </div>
 
-          {/* TAB 1: GOOGLE CLASSROOM */}
-          {activeTab === 'classroom' && (
+          {activeTab !== 'drive' && (needsAuth || !accessToken) && (
+            <div className="bg-white dark:bg-dark-blue-card rounded-3xl border border-slate-200 dark:border-slate-700 overflow-hidden shadow-sm">
+              <div className="px-6 py-4 bg-slate-50/80 dark:bg-slate-900/40 border-b border-slate-200/80 dark:border-slate-700 flex items-center justify-center gap-2.5">
+                <img
+                  src="/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg"
+                  alt="IQRO QURAN"
+                  onError={(e) => {
+                    e.currentTarget.src = '/assets/iqro-quran-icon.svg';
+                  }}
+                  className="w-8 h-8 rounded-full object-cover border border-emerald-dark/25 dark:border-emerald-light/30 shadow-xs shrink-0"
+                />
+                <span className="text-sm font-extrabold tracking-wide uppercase text-emerald-dark dark:text-emerald-light">
+                  IQRO QURAN
+                </span>
+              </div>
+              <div className="p-6 sm:p-9 text-center space-y-4">
+                <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-50 dark:bg-emerald-900/30 border border-emerald-200/80 dark:border-emerald-700/60 text-xs font-semibold text-emerald-dark dark:text-emerald-light">
+                  <CheckCircle2 size={14} className="shrink-0" />
+                  <span>
+                    {tr('wsConnectedAs')}: {activeDisplayName}
+                    {activeEmail && activeDisplayName !== activeEmail ? ` (${activeEmail})` : ''}
+                  </span>
+                </div>
+                <div className="space-y-2 max-w-lg mx-auto">
+                  <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white">
+                    {tr('wsConnectHeading')}
+                  </h2>
+                  <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                    {tr('wsConnectDesc')}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                  <GoogleSignInButton
+                    label={tr('wsSignInGoogleBtn')}
+                    loading={isLoggingIn}
+                    onClick={handleGoogleLogin}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('drive')}
+                    className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-dark-blue-card text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-semibold transition min-h-[46px]"
+                  >
+                    <HardDrive size={16} className="text-emerald-dark dark:text-emerald-light shrink-0" />
+                    <span>{tr('wsTabDrive')}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {!needsAuth && accessToken && (
+            <>
+              {/* TAB 1: GOOGLE CLASSROOM */}
+              {activeTab === 'classroom' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
               {/* Left Column: Courses List & Create Class */}
               <div className="lg:col-span-4 space-y-4">
@@ -2834,13 +2909,18 @@ const GuruNgaji: React.FC = () => {
                 )}
               </div>
             </div>
+              )}
+            </>
           )}
           {/* TAB 6: GOOGLE DRIVE SYNC (READING PROGRESS & VOICE RECORDINGS) */}
           {activeTab === 'drive' && (
             <GoogleDriveSyncPanel
               externalAccessToken={accessToken}
-              externalUser={workspaceUser}
-              onRequireAuth={() => setNeedsAuth(true)}
+              externalUser={activeGoogleUser}
+              onRequireAuth={() => {
+                setAccessToken(null);
+                setNeedsAuth(true);
+              }}
               onApiError={handleApiError}
               onConfirmAction={(req) => setPendingConfirm(req)}
             />
