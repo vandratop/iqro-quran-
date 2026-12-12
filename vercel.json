@@ -14,11 +14,15 @@
       ]
     },
     {
-      "source": "/sw.js",
+      "source": "/",
       "headers": [
         {
           "key": "Cache-Control",
           "value": "no-cache, no-store, must-revalidate"
+        },
+        {
+          "key": "CDN-Cache-Control",
+          "value": "no-store"
         }
       ]
     },
@@ -28,6 +32,58 @@
         {
           "key": "Cache-Control",
           "value": "no-cache, no-store, must-revalidate"
+        },
+        {
+          "key": "CDN-Cache-Control",
+          "value": "no-store"
+        }
+      ]
+    },
+    {
+      "source": "/sw.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        },
+        {
+          "key": "CDN-Cache-Control",
+          "value": "no-store"
+        }
+      ]
+    },
+    {
+      "source": "/manifest.json",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        },
+        {
+          "key": "CDN-Cache-Control",
+          "value": "no-store"
+        }
+      ]
+    },
+    {
+      "source": "/version.json",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        },
+        {
+          "key": "CDN-Cache-Control",
+          "value": "no-store"
+        }
+      ]
+    },
+    {
+      "source": "/assets/([^/]+\\.(?:js|css|mjs))",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
         }
       ]
     }
@@ -38,7 +94,7 @@
       "destination": "https://gen-lang-client-0034257006.firebaseapp.com/__/auth/:path*"
     },
     {
-      "source": "/((?!api/|assets/|__|manifest\\.json|sw\\.js|favicon\\.gif|robots\\.txt|sitemap\\.xml).*)",
+      "source": "/((?!api/|assets/|__|manifest\\.json|version\\.json|sw\\.js|favicon\\.gif|robots\\.txt|sitemap\\.xml).*)",
       "destination": "/index.html"
     }
   ]

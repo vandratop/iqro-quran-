@@ -220,7 +220,17 @@ function markGeminiKeyRejectedIfApplicable(parsed: { status: number; code?: stri
   return false;
 }
 
-function parseGeminiError(error: any, fallbackMessage: string): { status: number; message: string; code?: string } {
+function parseGeminiError(
+  error: any,
+  fallbackMessage: string,
+  isGoogleUser = false
+): {
+  status: number;
+  message: string;
+  code?: string;
+  isQuotaError: boolean;
+  requiresGoogleLogin: boolean;
+} {
   const rawMessage = typeof error?.message === "string" ? error.message.trim() : "";
   let parsedStatus: number | undefined =
     error?.status && Number.isInteger(error.status) ? error.status : undefined;
@@ -229,9 +239,11 @@ function parseGeminiError(error: any, fallbackMessage: string): { status: number
   let parsedMessage = rawMessage;
 
   // @google/genai ApiError often embeds raw JSON inside error.message
-  if (rawMessage.startsWith("{")) {
+  const firstBrace = rawMessage.indexOf("{");
+  const lastBrace = rawMessage.lastIndexOf("}");
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
     try {
-      const json = JSON.parse(rawMessage);
+      const json = JSON.parse(rawMessage.slice(firstBrace, lastBrace + 1));
       const inner = json?.error || json;
       if (typeof inner?.code === "number" && !parsedStatus) {
         parsedStatus = inner.code;
@@ -247,6 +259,28 @@ function parseGeminiError(error: any, fallbackMessage: string): { status: number
     }
   }
 
+  const combinedText = `${rawMessage}\n${parsedMessage}`;
+  const isQuotaError =
+    parsedStatus === 429 ||
+    parsedCode === "RESOURCE_EXHAUSTED" ||
+    parsedCode === "QUOTA_EXCEEDED" ||
+    parsedCode === "QUOTA_EXCEEDED_GUEST" ||
+    /(?:\b429\b|RESOURCE_EXHAUSTED|exceeded.*quota|rate[-_ ]?limit|QuotaFailure|generativelanguage\.googleapis\.com|check your plan and billing)/i.test(
+      combinedText
+    );
+
+  if (isQuotaError) {
+    return {
+      status: 429,
+      code: isGoogleUser ? "QUOTA_EXCEEDED" : "QUOTA_EXCEEDED_GUEST",
+      message: isGoogleUser
+        ? "AI quota is temporarily busy. Please try again shortly."
+        : "This feature can only be accessed if logged in using a Google account.",
+      isQuotaError: true,
+      requiresGoogleLogin: !isGoogleUser,
+    };
+  }
+
   const status = parsedStatus && parsedStatus >= 400 && parsedStatus < 600 ? parsedStatus : 500;
   const isKeyRejected =
     status === 403 ||
@@ -259,6 +293,8 @@ function parseGeminiError(error: any, fallbackMessage: string): { status: number
       status: status === 500 ? 403 : status,
       code: parsedCode || "PERMISSION_DENIED",
       message: `${parsedMessage || "Gemini API key was rejected."} Please update GEMINI_API_KEY in the Settings > Secrets panel.`,
+      isQuotaError: false,
+      requiresGoogleLogin: false,
     };
   }
 
@@ -266,6 +302,8 @@ function parseGeminiError(error: any, fallbackMessage: string): { status: number
     status,
     code: parsedCode,
     message: parsedMessage || fallbackMessage,
+    isQuotaError: false,
+    requiresGoogleLogin: false,
   };
 }
 
@@ -306,13 +344,17 @@ async function withRetry<T>(fn: () => Promise<T>, maxAttempts = 2): Promise<T> {
 
 async function generateWithFallback(
   ai: GoogleGenAI,
-  buildParams: (model: string, useLowThinking: boolean) => Parameters<GoogleGenAI["models"]["generateContent"]>[0]
+  buildParams: (model: string, useLowThinking: boolean) => Parameters<GoogleGenAI["models"]["generateContent"]>[0],
+  isGoogleUser = false
 ) {
   try {
     return await withRetry(() => ai.models.generateContent(buildParams("gemini-4-hydrogen", true)), 2);
   } catch (err: any) {
-    const status = err?.status;
-    if (status === 429 || status === 503) {
+    const parsed = parseGeminiError(err, "Generation error", isGoogleUser);
+    if (parsed.isQuotaError && !isGoogleUser) {
+      throw err;
+    }
+    if (parsed.isQuotaError || parsed.status === 503) {
       return await withRetry(() => ai.models.generateContent(buildParams("gemini-3.5-flash-lite", false)), 2);
     }
     throw err;
@@ -357,7 +399,7 @@ async function startServer() {
       res.setHeader("Access-Control-Allow-Origin", requestOrigin);
       res.setHeader("Access-Control-Allow-Credentials", "true");
       res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
-      res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Iqro-Auth-Type");
       res.setHeader("Vary", "Origin");
       if (req.method === "OPTIONS") {
         res.status(204).end();
@@ -374,7 +416,13 @@ async function startServer() {
         `connect-src 'self' ws: wss: https://socialchain.app https://sdk.minepi.com https://*.minepi.com https://*.pinet.com https://*.googleapis.com https://googleapis.com https://apis.google.com https://accounts.google.com https://www.google.com https://*.gstatic.com https://*.firebaseapp.com https://*.firebaseio.com https://*.firebase.com ${ALLOWED_APP_ORIGINS_STR} https://api.alquran.cloud https://cdn.islamic.network https://everyayah.com https://www.mp3quran.net https://mp3quran.net https://*.mp3quran.net https://win.holol.com https://esm.sh https://raw.githubusercontent.com https://github.com https://cdn.tailwindcss.com https://fonts.googleapis.com https://fonts.gstatic.com`,
       ].join("; ")
     );
-    if (req.path === "/sw.js" || req.path === "/" || req.path === "/index.html") {
+    if (
+      req.path === "/sw.js" ||
+      req.path === "/" ||
+      req.path === "/index.html" ||
+      req.path === "/manifest.json" ||
+      req.path === "/version.json"
+    ) {
       res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
     }
     next();
@@ -948,6 +996,8 @@ async function startServer() {
 
   // Server-side Gemini Translation
   app.post("/api/gemini/translate", async (req, res) => {
+    const isGoogleUser =
+      Boolean(req.body?.isGoogleUser) || req.headers["x-iqro-auth-type"] === "google";
     try {
       const { texts, targetLanguage } = req.body || {};
       if (!texts || typeof texts !== "object" || !targetLanguage || typeof targetLanguage !== "string") {
@@ -995,8 +1045,11 @@ async function startServer() {
       try {
         response = await runTranslate("gemini-3.5-flash-lite", false);
       } catch (primaryErr: any) {
-        const status = primaryErr?.status;
-        if (status === 429 || status === 503) {
+        const parsedPrimary = parseGeminiError(primaryErr, "Translation error.", isGoogleUser);
+        if (parsedPrimary.isQuotaError && !isGoogleUser) {
+          throw primaryErr;
+        }
+        if (parsedPrimary.status === 503) {
           response = await runTranslate("gemini-4-hydrogen", true);
         } else {
           throw primaryErr;
@@ -1020,7 +1073,7 @@ async function startServer() {
       const translations = JSON.parse(cleanedJsonString);
       res.json({ translations });
     } catch (error: any) {
-      const parsed = parseGeminiError(error, "Failed to translate texts.");
+      const parsed = parseGeminiError(error, "Failed to translate texts.", isGoogleUser);
       if (markGeminiKeyRejectedIfApplicable(parsed)) {
         res.json({
           unavailable: true,
@@ -1031,13 +1084,20 @@ async function startServer() {
         });
         return;
       }
-      console.error("Server Gemini translation error:", error);
-      res.status(parsed.status).json({ error: parsed.message, code: parsed.code });
+      console.error("Server Gemini translation error:", parsed.code || parsed.status, parsed.message);
+      res.status(parsed.status).json({
+        error: parsed.message,
+        code: parsed.code,
+        quotaExceeded: parsed.isQuotaError,
+        requiresGoogleLogin: parsed.requiresGoogleLogin,
+      });
     }
   });
 
   // Server-side Gemini Recitation Analysis (in-memory only; audio is never persisted on disk)
   app.post("/api/gemini/analyze-recitation", async (req, res) => {
+    const isGoogleUser =
+      Boolean(req.body?.isGoogleUser) || req.headers["x-iqro-auth-type"] === "google";
     try {
       const {
         audioBase64,
@@ -1073,62 +1133,66 @@ async function startServer() {
         ? `Listen carefully to the user's ${languageHint} recitation audio and compare it to the target text: "${textToAnalyze}". Evaluate pronunciation (makhraj), intonation (tartil tone, pitch & harakat/madd balance), tajwid accuracy, and fluency (pacing & smoothness). Provide constructive, encouraging feedback in ${safeLang}, and give fair integer scores (0 to 100) for overall accuracy, makhraj, intonation, and fluency, plus concise per-aspect notes in ${safeLang}.`
         : `Listen carefully to the user's ${languageHint} Quran recitation audio. Evaluate pronunciation (makhraj), intonation (tartil tone & madd balance), tajwid, and fluency (pacing & smoothness). Provide constructive, encouraging feedback in ${safeLang}, and give fair integer scores (0 to 100) for overall accuracy, makhraj, intonation, and fluency, plus concise per-aspect notes in ${safeLang}.`;
 
-      const analysisResponse = await generateWithFallback(ai, (model, useLowThinking) => ({
-        model,
-        contents: {
-          parts: [
-            {
-              inlineData: {
-                mimeType: cleanMimeType,
-                data: audioBase64,
+      const analysisResponse = await generateWithFallback(
+        ai,
+        (model, useLowThinking) => ({
+          model,
+          contents: {
+            parts: [
+              {
+                inlineData: {
+                  mimeType: cleanMimeType,
+                  data: audioBase64,
+                },
               },
-            },
-            { text: prompt },
-          ],
-        },
-        config: {
-          responseMimeType: "application/json",
-          ...(useLowThinking ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } } : {}),
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              feedback: {
-                type: Type.STRING,
-                description: `Constructive recitation feedback written in ${safeLang}.`,
-              },
-              score: {
-                type: Type.INTEGER,
-                description: "Overall recitation accuracy score from 0 to 100.",
-              },
-              makhrajScore: {
-                type: Type.INTEGER,
-                description: "Makhraj (letter articulation point) accuracy score from 0 to 100.",
-              },
-              intonationScore: {
-                type: Type.INTEGER,
-                description: "Intonation (tartil tone, pitch stability & madd balance) score from 0 to 100.",
-              },
-              fluencyScore: {
-                type: Type.INTEGER,
-                description: "Fluency (smoothness, rhythm & pacing) score from 0 to 100.",
-              },
-              makhrajFeedback: {
-                type: Type.STRING,
-                description: `Brief evaluation of makhraj articulation in ${safeLang}.`,
-              },
-              intonationFeedback: {
-                type: Type.STRING,
-                description: `Brief evaluation of intonation and madd in ${safeLang}.`,
-              },
-              fluencyFeedback: {
-                type: Type.STRING,
-                description: `Brief evaluation of fluency and rhythm in ${safeLang}.`,
-              },
-            },
-            required: ["feedback", "score", "makhrajScore", "intonationScore", "fluencyScore"],
+              { text: prompt },
+            ],
           },
-        },
-      }));
+          config: {
+            responseMimeType: "application/json",
+            ...(useLowThinking ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } } : {}),
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                feedback: {
+                  type: Type.STRING,
+                  description: `Constructive recitation feedback written in ${safeLang}.`,
+                },
+                score: {
+                  type: Type.INTEGER,
+                  description: "Overall recitation accuracy score from 0 to 100.",
+                },
+                makhrajScore: {
+                  type: Type.INTEGER,
+                  description: "Makhraj (letter articulation point) accuracy score from 0 to 100.",
+                },
+                intonationScore: {
+                  type: Type.INTEGER,
+                  description: "Intonation (tartil tone, pitch stability & madd balance) score from 0 to 100.",
+                },
+                fluencyScore: {
+                  type: Type.INTEGER,
+                  description: "Fluency (smoothness, rhythm & pacing) score from 0 to 100.",
+                },
+                makhrajFeedback: {
+                  type: Type.STRING,
+                  description: `Brief evaluation of makhraj articulation in ${safeLang}.`,
+                },
+                intonationFeedback: {
+                  type: Type.STRING,
+                  description: `Brief evaluation of intonation and madd in ${safeLang}.`,
+                },
+                fluencyFeedback: {
+                  type: Type.STRING,
+                  description: `Brief evaluation of fluency and rhythm in ${safeLang}.`,
+                },
+              },
+              required: ["feedback", "score", "makhrajScore", "intonationScore", "fluencyScore"],
+            },
+          },
+        }),
+        isGoogleUser
+      );
 
       const rawJson = (analysisResponse.text ?? "{}").replace(/^```json\s*|```\s*$/g, "").trim();
       const parsed = JSON.parse(rawJson);
@@ -1185,7 +1249,7 @@ async function startServer() {
         modelAudio,
       });
     } catch (error: any) {
-      const parsed = parseGeminiError(error, "Failed to analyze recitation.");
+      const parsed = parseGeminiError(error, "Failed to analyze recitation.", isGoogleUser);
       if (markGeminiKeyRejectedIfApplicable(parsed)) {
         res.json({
           unavailable: true,
@@ -1195,18 +1259,21 @@ async function startServer() {
         });
         return;
       }
-      console.error("Server Gemini recitation analysis error:", error);
+      console.error("Server Gemini recitation analysis error:", parsed.code || parsed.status, parsed.message);
       res.status(parsed.status).json({
-        feedback: `Unable to analyze recitation via cloud AI: ${parsed.message}`,
-        quotaExceeded: parsed.status === 429,
+        feedback: parsed.message,
+        quotaExceeded: parsed.isQuotaError,
+        requiresGoogleLogin: parsed.requiresGoogleLogin,
         error: parsed.message,
         code: parsed.code,
       });
     }
   });
 
-  // Server-side Gemini Audio Transcription using gemini-3.5-transcribe
+  // Server-side Gemini Audio Transcription using gemini-3.5-transcribe with free gemini-3.5-flash-lite fallback for Google users
   app.post("/api/gemini/transcribe", async (req, res) => {
+    const isGoogleUser =
+      Boolean(req.body?.isGoogleUser) || req.headers["x-iqro-auth-type"] === "google";
     try {
       const { audioBase64, mimeType, languageHint } = req.body || {};
       if (!audioBase64 || typeof audioBase64 !== "string" || !mimeType || typeof mimeType !== "string") {
@@ -1231,25 +1298,62 @@ async function startServer() {
         ? `Transcribe this ${languageHint} audio accurately. Output only the transcribed text.`
         : "Transcribe this audio accurately. Output only the transcribed text.";
 
-      const response = await withRetry(() => ai.models.generateContent({
-        model: "gemini-3.5-transcribe",
-        contents: {
-          parts: [
-            {
-              inlineData: {
-                mimeType: cleanMimeType,
-                data: audioBase64,
-              },
+      const runTranscribe = (model: string) =>
+        withRetry(() =>
+          ai.models.generateContent({
+            model,
+            contents: {
+              parts: [
+                {
+                  inlineData: {
+                    mimeType: cleanMimeType,
+                    data: audioBase64,
+                  },
+                },
+                { text: prompt },
+              ],
             },
-            { text: prompt },
-          ],
-        },
-      }));
+          })
+        );
+
+      let response;
+      let activeModel = "gemini-3.5-transcribe";
+      let switchedToFreeModel = false;
+
+      try {
+        response = await runTranscribe("gemini-3.5-transcribe");
+      } catch (primaryErr: any) {
+        const parsedPrimary = parseGeminiError(
+          primaryErr,
+          "Failed to transcribe audio.",
+          isGoogleUser
+        );
+        if (parsedPrimary.isQuotaError && !isGoogleUser) {
+          res.status(429).json({
+            error: parsedPrimary.message,
+            code: "QUOTA_EXCEEDED_GUEST",
+            quotaExceeded: true,
+            requiresGoogleLogin: true,
+          });
+          return;
+        }
+        if ((parsedPrimary.isQuotaError && isGoogleUser) || parsedPrimary.status === 503) {
+          activeModel = "gemini-3.5-flash-lite";
+          switchedToFreeModel = true;
+          response = await runTranscribe(activeModel);
+        } else {
+          throw primaryErr;
+        }
+      }
 
       const transcription = (response.text ?? "").trim();
-      res.json({ transcription });
+      res.json({
+        transcription,
+        model: activeModel,
+        switchedToFreeModel,
+      });
     } catch (error: any) {
-      const parsed = parseGeminiError(error, "Failed to transcribe audio.");
+      const parsed = parseGeminiError(error, "Failed to transcribe audio.", isGoogleUser);
       if (markGeminiKeyRejectedIfApplicable(parsed)) {
         res.json({
           unavailable: true,
@@ -1260,8 +1364,13 @@ async function startServer() {
         });
         return;
       }
-      console.error("Server Gemini transcription error:", error);
-      res.status(parsed.status).json({ error: parsed.message, code: parsed.code });
+      console.error("Server Gemini transcription error:", parsed.code || parsed.status, parsed.message);
+      res.status(parsed.status).json({
+        error: parsed.message,
+        code: parsed.code,
+        quotaExceeded: parsed.isQuotaError,
+        requiresGoogleLogin: parsed.requiresGoogleLogin,
+      });
     }
   });
 
@@ -1432,6 +1541,10 @@ async function startServer() {
 
   // Vite middleware for development or static serving for production
   if (process.env.NODE_ENV !== "production") {
+    app.get("/version.json", (_req, res) => {
+      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+      res.json({ buildId: "dev", builtAt: new Date().toISOString() });
+    });
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: { middlewareMode: true },
