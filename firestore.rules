@@ -262,9 +262,30 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidAiLabItem(data, userId) {
+      return data.keys().hasAll(['uid', 'kind', 'title', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'kind', 'title', 'summary', 'createdAt'])
+        && data.uid is string
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.kind is string
+        && data.kind.size() <= 20
+        && (data.kind == 'chat' || data.kind == 'decision' || data.kind == 'search' || data.kind == 'translation')
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 160
+        && data.summary is string
+        && data.summary.size() >= 1
+        && data.summary.size() <= 4000
+        && data.createdAt is timestamp;
+    }
+
     // PII Isolation: Private Profile Document
     match /users/{userId}/private/profile {
-      allow get: if isOwner(userId) && existing().uid == request.auth.uid;
+      allow get: if isOwner(userId) && (resource == null || existing().uid == request.auth.uid);
       allow list: if false;
       allow create: if isOwner(userId)
         && isValidUserPrivateProfile(incoming(), userId)
@@ -281,7 +302,7 @@ service cloud.firestore {
 
     // Cloud-Synced Learning Progress Summary
     match /users/{userId}/learningProgress/summary {
-      allow get: if isOwner(userId) && existing().uid == request.auth.uid;
+      allow get: if isOwner(userId) && (resource == null || existing().uid == request.auth.uid);
       allow list: if false;
       allow create: if isOwner(userId)
         && isValidLearningProgressSummary(incoming(), userId)
@@ -313,7 +334,7 @@ service cloud.firestore {
     match /users/{userId}/bookmarks/{bookmarkId} {
       allow get: if isOwner(userId)
         && isValidId(bookmarkId)
-        && existing().uid == request.auth.uid;
+        && (resource == null || existing().uid == request.auth.uid);
       allow list: if isOwner(userId)
         && existing().uid == request.auth.uid;
       allow create: if isOwner(userId)
@@ -341,6 +362,23 @@ service cloud.firestore {
         && existing().uid == request.auth.uid;
     }
 
+    // Per-User Saved AI Lab Records (Write-once per saved item, owner read/delete)
+    match /users/{userId}/aiLabItems/{itemId} {
+      allow get: if isOwner(userId)
+        && isValidId(itemId)
+        && (resource == null || existing().uid == request.auth.uid);
+      allow list: if isOwner(userId)
+        && existing().uid == request.auth.uid;
+      allow create: if isOwner(userId)
+        && isValidId(itemId)
+        && isValidAiLabItem(incoming(), userId)
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isOwner(userId)
+        && isValidId(itemId)
+        && existing().uid == request.auth.uid;
+    }
+
     // Write-once App Reviews (No client read/list/update/delete to protect user feedback privacy)
     match /reviews/{reviewId} {
       allow get, list, update, delete: if false;
@@ -352,7 +390,7 @@ service cloud.firestore {
 
     // Public Aggregate Star Rating Stats (Non-PII, incremental +1 review per submission)
     match /appMeta/reviewStats {
-      allow get: if existing().kind == 'reviewStats';
+      allow get: if resource == null || existing().kind == 'reviewStats';
       allow list, delete: if false;
       allow create: if isValidReviewStats(incoming())
         && incoming().reviewCount == 1

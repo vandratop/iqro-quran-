@@ -3,11 +3,15 @@ import http from "http";
 import path from "path";
 import crypto from "crypto";
 import dotenv from "dotenv";
-import { WebSocketServer, WebSocket } from "ws";
 import { GoogleGenAI, Modality, ThinkingLevel, Type } from "@google/genai";
-import type { LiveServerMessage } from "@google/genai";
 import { registerAccountAndAdminRoutes } from "./server/accountAuth.ts";
 import { getSharedSessionSecret } from "./api/_accountCore.ts";
+import {
+  handleChatRequest,
+  handleDecisionsRequest,
+  handleEmbedSearchRequest,
+  setupLiveAudioWebSockets,
+} from "./server/geminiFeatures.ts";
 
 dotenv.config();
 
@@ -309,7 +313,7 @@ async function generateWithFallback(
   } catch (err: any) {
     const status = err?.status;
     if (status === 429 || status === 503) {
-      return await withRetry(() => ai.models.generateContent(buildParams("gemini-3.1-flash-lite", false)), 2);
+      return await withRetry(() => ai.models.generateContent(buildParams("gemini-3.5-flash-lite", false)), 2);
     }
     throw err;
   }
@@ -331,12 +335,6 @@ function stripWavHeaderIfPresent(base64Audio: string): string {
     return buffer.subarray(44).toString("base64");
   }
   return base64Audio;
-}
-
-function sendWsJson(ws: WebSocket, payload: Record<string, unknown>) {
-  if (ws.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify(payload));
-  }
 }
 
 async function startServer() {
@@ -969,7 +967,7 @@ async function startServer() {
 
       const ai = getGeminiClient();
       const prompt = [
-        `Translate the JSON object string values from Indonesian to ${targetLanguage}.`,
+        `Translate the JSON object string values from their original language (typically Indonesian or English) into ${targetLanguage}.`,
         `Rules:`,
         `1. Maintain the exact JSON object structure and exact keys.`,
         `2. Keep any {{placeholder}} tokens intact without translating placeholder names.`,
@@ -995,7 +993,7 @@ async function startServer() {
 
       let response;
       try {
-        response = await runTranslate("gemini-3.1-flash-lite", false);
+        response = await runTranslate("gemini-3.5-flash-lite", false);
       } catch (primaryErr: any) {
         const status = primaryErr?.status;
         if (status === 429 || status === 503) {
@@ -1267,6 +1265,11 @@ async function startServer() {
     }
   });
 
+  // Server-side Gemini Decisions (gemini-decision-1), Semantic Search (gemini-embedding-2), & Chatbot (gemini-4-hydrogen)
+  app.post("/api/gemini/decisions", handleDecisionsRequest);
+  app.post("/api/gemini/embed-search", handleEmbedSearchRequest);
+  app.post("/api/gemini/chat", handleChatRequest);
+
   // Same-origin Quran ayah audio proxy with multi-CDN fallback and Range support
   app.get("/api/quran-audio/:ayahNum", async (req, res) => {
     const ayahNum = Number(req.params.ayahNum);
@@ -1447,176 +1450,11 @@ async function startServer() {
   }
 
   const server = http.createServer(app);
-  const wss = new WebSocketServer({ noServer: true });
-
-  server.on("upgrade", (request, socket, head) => {
-    const pathname = new URL(request.url || "", "http://localhost").pathname;
-    if (pathname === "/api/gemini/live") {
-      wss.handleUpgrade(request, socket, head, (ws) => {
-        wss.emit("connection", ws, request);
-      });
-    }
-  });
-
-  wss.on("connection", (clientWs) => {
-    let liveSession: Awaited<ReturnType<GoogleGenAI["live"]["connect"]>> | null = null;
-    let isConnecting = false;
-    let isClosed = false;
-
-    const cleanupSession = () => {
-      isClosed = true;
-      if (liveSession) {
-        try {
-          liveSession.close();
-        } catch (err) {
-          console.error("Error closing Gemini Live session:", err);
-        }
-        liveSession = null;
-      }
-    };
-
-    clientWs.on("message", async (rawData) => {
-      try {
-        const msg = JSON.parse(rawData.toString());
-
-        if (msg.type === "start") {
-          if (liveSession || isConnecting) return;
-          isConnecting = true;
-
-          if (!getGeminiApiKey() || isCurrentGeminiKeyRejected()) {
-            sendWsJson(clientWs, {
-              type: "fallback",
-              code: "GEMINI_KEY_UNAVAILABLE",
-              message: "Gemini Live API unavailable; switching to local recorder.",
-            });
-            isConnecting = false;
-            if (clientWs.readyState === WebSocket.OPEN) {
-              clientWs.close(1000, "Fallback to local recorder");
-            }
-            return;
-          }
-
-          try {
-            const ai = getGeminiClient();
-            const session = await ai.live.connect({
-              model: "gemini-3.8-live",
-              config: {
-                responseModalities: [Modality.AUDIO],
-                inputAudioTranscription: {},
-                speechConfig: {
-                  voiceConfig: {
-                    prebuiltVoiceConfig: { voiceName: msg.voiceName || "Kore" },
-                  },
-                },
-                ...(msg.systemInstruction ? { systemInstruction: msg.systemInstruction } : {}),
-              },
-              callbacks: {
-                onopen: () => {
-                  sendWsJson(clientWs, { type: "ready" });
-                },
-                onmessage: (message: LiveServerMessage) => {
-                  if (isClosed) return;
-                  if (message.serverContent?.inputTranscription?.text) {
-                    sendWsJson(clientWs, {
-                      type: "inputTranscription",
-                      text: message.serverContent.inputTranscription.text,
-                    });
-                  }
-                  for (const part of message.serverContent?.modelTurn?.parts ?? []) {
-                    if (part.inlineData?.data) {
-                      sendWsJson(clientWs, {
-                        type: "audio",
-                        data: part.inlineData.data,
-                      });
-                    }
-                  }
-                  if (message.serverContent?.interrupted) {
-                    sendWsJson(clientWs, { type: "interrupted" });
-                  }
-                  if (message.serverContent?.turnComplete) {
-                    sendWsJson(clientWs, { type: "turnComplete" });
-                  }
-                },
-                onerror: (err: any) => {
-                  const parsed = parseGeminiError(err, "Gemini Live API error.");
-                  if (markGeminiKeyRejectedIfApplicable(parsed)) {
-                    sendWsJson(clientWs, {
-                      type: "fallback",
-                      code: "GEMINI_KEY_UNAVAILABLE",
-                      message: parsed.message,
-                    });
-                  } else {
-                    console.error("Gemini Live session error:", err);
-                    sendWsJson(clientWs, {
-                      type: "error",
-                      message: parsed.message,
-                    });
-                  }
-                  cleanupSession();
-                  if (clientWs.readyState === WebSocket.OPEN) {
-                    clientWs.close(1000, "Session ended");
-                  }
-                },
-                onclose: () => {
-                  if (!isClosed) {
-                    sendWsJson(clientWs, { type: "closed" });
-                    if (clientWs.readyState === WebSocket.OPEN) {
-                      clientWs.close();
-                    }
-                  }
-                  liveSession = null;
-                },
-              },
-            });
-
-            if (isClosed) {
-              session.close();
-            } else {
-              liveSession = session;
-              sendWsJson(clientWs, { type: "ready" });
-            }
-          } catch (err: any) {
-            const parsed = parseGeminiError(err, "Failed to connect to Gemini Live API.");
-            if (markGeminiKeyRejectedIfApplicable(parsed)) {
-              sendWsJson(clientWs, {
-                type: "fallback",
-                code: "GEMINI_KEY_UNAVAILABLE",
-                message: parsed.message,
-              });
-            } else {
-              console.error("Failed to connect Gemini Live session:", err);
-              sendWsJson(clientWs, {
-                type: "error",
-                message: parsed.message,
-              });
-            }
-            if (clientWs.readyState === WebSocket.OPEN) {
-              clientWs.close(1000, "Session ended");
-            }
-          } finally {
-            isConnecting = false;
-          }
-        } else if (msg.type === "audio" && msg.data && liveSession) {
-          liveSession.sendRealtimeInput({
-            audio: {
-              data: msg.data,
-              mimeType: "audio/pcm;rate=16000",
-            },
-          });
-        } else if (msg.type === "stop") {
-          cleanupSession();
-          if (clientWs.readyState === WebSocket.OPEN) {
-            clientWs.close();
-          }
-        }
-      } catch (err: any) {
-        console.error("Error handling Live WebSocket message:", err);
-      }
-    });
-
-    clientWs.on("close", cleanupSession);
-    clientWs.on("error", cleanupSession);
-  });
+  setupLiveAudioWebSockets(
+    server,
+    isCurrentGeminiKeyRejected,
+    markGeminiKeyRejectedIfApplicable
+  );
 
   server.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);

@@ -2,7 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { HashRouter, Routes, Route, useLocation, Link, Navigate, Outlet } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { HomeIcon, BookOpen, Mic, Headphones, BookHeart, Menu, X, Cog, Bookmark, Mail, Heart, HeartHandshake, ShieldCheck, FileText, HelpCircle, Users, Accessibility, Award, Download, BarChart3, GraduationCap, ChevronDown, Music, Tv, Globe } from 'lucide-react'; // Import icons
+import { HomeIcon, BookOpen, Mic, Headphones, BookHeart, Menu, X, Cog, Bookmark, Mail, Heart, HeartHandshake, ShieldCheck, FileText, HelpCircle, Users, Accessibility, Award, Download, BarChart3, GraduationCap, ChevronDown, Music, Tv, Globe, Sparkles, Box } from 'lucide-react'; // Import icons
 
 import { ThemeProvider, useTheme } from './contexts/ThemeContext';
 import { BookmarkProvider } from './contexts/BookmarkContext';
@@ -45,6 +45,8 @@ import GuruNgaji from './pages/GuruNgaji';
 import IqroSignIn from './pages/IqroSignIn';
 import IqroAdminUsers from './pages/IqroAdminUsers';
 import Review from './pages/Review';
+import AiLab from './pages/AiLab';
+import Makhraj3D from './pages/Makhraj3D';
 import OfflineIndicator from './components/ui/OfflineIndicator';
 import MenuGuideModal, { MenuGuideTab } from './components/ui/MenuGuideModal';
 
@@ -182,38 +184,60 @@ const AppRoutes: React.FC = () => {
   const [isLoggedIn, setIsLoggedIn] = useState<boolean | null>(null);
   const [hasSeenWelcome, setHasSeenWelcome] = useState(sessionStorage.getItem('hasSeenWelcome') === 'true');
   const { piUser, signOut } = usePiAuth();
-  const { signOutFirebase } = useFirebase();
+  const { firebaseUser, signOutFirebase } = useFirebase();
   const { currentAccount, logoutAccount } = useUserAccount();
+  const isLoggingOutRef = React.useRef(false);
 
   const isPrivateAdminRoute =
     location.pathname === '/iqro-sign-in' || location.pathname === '/iqro-admin-users';
 
   useEffect(() => {
+    if (isLoggingOutRef.current) return;
+    const hasActiveAuthSession =
+      Boolean(piUser) || Boolean(currentAccount) || Boolean(firebaseUser);
+    if (hasActiveAuthSession) {
+      try {
+        if (localStorage.getItem('isLoggedIn') !== 'true') {
+          localStorage.setItem('isLoggedIn', 'true');
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    }
     const loggedIn =
-      localStorage.getItem('isLoggedIn') === 'true' ||
-      Boolean(piUser) ||
-      Boolean(currentAccount);
+      localStorage.getItem('isLoggedIn') === 'true' || hasActiveAuthSession;
     setIsLoggedIn(loggedIn);
-  }, [piUser, currentAccount]);
+  }, [piUser, currentAccount, firebaseUser]);
 
   const handleLogin = () => {
-    localStorage.setItem('isLoggedIn', 'true');
+    try {
+      localStorage.setItem('isLoggedIn', 'true');
+    } catch {
+      // Ignore storage errors
+    }
     setIsLoggedIn(true);
   };
 
   const handleLogout = async () => {
-    await signOut();
-    logoutAccount();
+    isLoggingOutRef.current = true;
     try {
-      await signOutFirebase();
-    } catch {
-      // Ignore if firebase was not active
+      try {
+        await signOutFirebase();
+      } catch {
+        // Ignore if firebase was not active
+      }
+      await signOut();
+      logoutAccount();
+      localStorage.removeItem('isLoggedIn');
+      sessionStorage.removeItem('hasSeenFamilyPrayerPopup');
+      sessionStorage.removeItem('hasSeenMenuGuidePopup');
+      sessionStorage.removeItem('hasSeenWelcome');
+      setIsLoggedIn(false);
+    } finally {
+      window.setTimeout(() => {
+        isLoggingOutRef.current = false;
+      }, 100);
     }
-    localStorage.removeItem('isLoggedIn');
-    sessionStorage.removeItem('hasSeenFamilyPrayerPopup');
-    sessionStorage.removeItem('hasSeenMenuGuidePopup');
-    sessionStorage.removeItem('hasSeenWelcome');
-    setIsLoggedIn(false);
   };
 
   if (isPrivateAdminRoute) {
@@ -268,6 +292,8 @@ const AppRoutes: React.FC = () => {
               <Route path="/tafsir" element={<Tafsir />} />
               <Route path="/doa" element={<DoaPage />} />
               <Route path="/rekam" element={<Rekam />} />
+              <Route path="/ai-lab" element={<AiLab />} />
+              <Route path="/makhraj-3d" element={<Makhraj3D />} />
               <Route path="/setoran-berhadiah" element={<SetoranBerhadiah />} /> {/* NEW ROUTE */}
               <Route path="/progres-belajar" element={<ProgresBelajar />} />
               <Route path="/guru-ngaji" element={<GuruNgaji />} />
@@ -575,6 +601,8 @@ const Sidebar: React.FC<{ isSidebarOpen: boolean; setSidebarOpen: (isOpen: boole
         { path: '/tafsir', icon: BookOpen, label: t('tafsir' as TranslationKeys) },
         { path: '/doa', icon: BookHeart, label: t('prayers' as TranslationKeys) },
         { path: '/rekam', icon: Mic, label: t('record' as TranslationKeys) },
+        { path: '/ai-lab', icon: Sparkles, label: t('aiLabNav' as TranslationKeys) },
+        { path: '/makhraj-3d', icon: Box, label: t('makhraj3dNav' as TranslationKeys) },
         { path: '/setoran-berhadiah', icon: Award, label: t('setoranBerhadiah' as TranslationKeys) }, // NEW: Setoran Berhadiah
         { path: '/doa-keluarga', icon: Users, label: t('familyPrayer' as TranslationKeys) },
     ];

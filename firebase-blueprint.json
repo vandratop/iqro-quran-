@@ -312,6 +312,44 @@
         }
       },
       "required": ["kind", "totalStars", "reviewCount", "averageRating", "updatedAt"]
+    },
+    "AiLabSavedItem": {
+      "title": "Saved AI Lab Note",
+      "description": "Saved AI Lab chat answer, decision evaluation, semantic search result, or live translation snippet belonging to an authenticated user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth user ID matching the owner path.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["chat", "decision", "search", "translation"],
+          "description": "Feature category of the saved record.",
+          "maxLength": 20
+        },
+        "title": {
+          "type": "string",
+          "description": "Short title or prompt summary.",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "summary": {
+          "type": "string",
+          "description": "Saved answer, rubric score summary, or translation snippet.",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when saved."
+        }
+      },
+      "required": ["uid", "kind", "title", "summary", "createdAt"]
     }
   },
   "firestore": {
@@ -332,6 +370,12 @@
         "$ref": "#/entities/UserBookmark"
       },
       "description": "Per-user Quran ayah bookmarks collection."
+    },
+    "/users/{userId}/aiLabItems/{itemId}": {
+      "schema": {
+        "$ref": "#/entities/AiLabSavedItem"
+      },
+      "description": "Saved AI Lab insights, rubric evaluations, and translations per verified user."
     },
     "/reviews/{reviewId}": {
       "schema": {

@@ -16,10 +16,31 @@ root.render(
   </React.StrictMode>
 );
 
-// Register Service Worker for offline support
+// Register Service Worker in production only; clear stale SWs in Vite dev/preview
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js')
+    const isDevOrPreview =
+      import.meta.env.DEV ||
+      window.location.hostname === 'localhost' ||
+      window.location.hostname === '127.0.0.1' ||
+      window.location.hostname.startsWith('ais-dev-');
+
+    if (isDevOrPreview) {
+      navigator.serviceWorker
+        .getRegistrations()
+        .then((registrations) => Promise.all(registrations.map((reg) => reg.unregister())))
+        .catch(() => undefined);
+      if ('caches' in window) {
+        caches
+          .keys()
+          .then((names) => Promise.all(names.map((n) => caches.delete(n))))
+          .catch(() => undefined);
+      }
+      return;
+    }
+
+    navigator.serviceWorker
+      .register('/sw.js')
       .then((registration) => {
         registration.update().catch(() => undefined);
       })
