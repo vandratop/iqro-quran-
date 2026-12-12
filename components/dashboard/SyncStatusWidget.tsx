@@ -105,23 +105,37 @@ const SyncStatusWidget: React.FC = () => {
         firebaseUser ? syncNowWithCloud() : Promise.resolve(true),
       ]);
       setSnapshot(offlineRes.snapshot);
-      if (offlineRes.ok && cloudOk) {
+      if (!offlineRes.ok || !offlineRes.snapshot.isOnline) {
+        triggerHaptic('error');
+        setStatusMessage({
+          type: 'warning',
+          text: t('syncOfflineErrorMsg' as TranslationKeys),
+        });
+      } else if (cloudOk) {
         triggerHaptic('success');
         setStatusMessage({
           type: 'success',
           text: t('syncSuccessMsg' as TranslationKeys),
         });
       } else {
-        triggerHaptic('error');
+        triggerHaptic('success');
         setStatusMessage({
-          type: 'warning',
-          text: t('syncOfflineErrorMsg' as TranslationKeys),
+          type: 'success',
+          text: t('syncSuccessMsg' as TranslationKeys),
         });
       }
     } finally {
       setIsSyncing(false);
     }
   };
+
+  const formattedCloudError = React.useMemo(() => {
+    if (!cloudSyncError) return null;
+    if (cloudSyncError.trim().startsWith('{') || /firebase:\s*error/i.test(cloudSyncError)) {
+      return t('wsAuthFailed' as TranslationKeys);
+    }
+    return cloudSyncError;
+  }, [cloudSyncError, t]);
 
   const formattedLastSync = formatRelativeOrLocalTime(
     snapshot.lastSyncedAt,
@@ -272,10 +286,10 @@ const SyncStatusWidget: React.FC = () => {
         {showDriveSync && <GoogleDriveSyncPanel compact />}
       </div>
 
-      {cloudSyncError && (
-        <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold border bg-red-50 dark:bg-red-900/25 text-red-800 dark:text-red-300 border-red-200 dark:border-red-800">
+      {formattedCloudError && (
+        <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold border bg-amber-50 dark:bg-amber-900/25 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800">
           <AlertCircle size={15} className="shrink-0" />
-          <span className="break-words">{cloudSyncError}</span>
+          <span className="break-words">{formattedCloudError}</span>
         </div>
       )}
 
