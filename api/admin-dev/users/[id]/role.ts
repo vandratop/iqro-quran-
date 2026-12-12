@@ -1,7 +1,8 @@
-import type { ServerResponse } from 'node:http';
-import { handleAdminDevUserRole, type AccountRequest } from '../../../_accountCore';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { handleAdminDevUserRole } from '../../../_accountCore';
 
-interface DynamicAccountRequest extends AccountRequest {
+interface DynamicAccountRequest extends IncomingMessage {
+  body?: unknown;
   query?: Record<string, string | string[] | undefined>;
 }
 
