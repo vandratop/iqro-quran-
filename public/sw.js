@@ -1,4 +1,4 @@
-const CACHE_NAME = 'iqro-quran-v11';
+const CACHE_NAME = 'iqro-quran-v12';
 const MUROTAL_AUDIO_CACHE = 'iqro-murotal-audio-v1';
 const ASSETS_TO_CACHE = [
   '/',
@@ -128,11 +128,13 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Never intercept Google OAuth, Firebase Auth/Firestore, or Google Workspace APIs
+  // Never intercept Google OAuth, Firebase CDN/Auth/Firestore, Pi SDK, or Google Workspace APIs
   if (
     url.hostname === 'accounts.google.com' ||
     url.hostname === 'apis.google.com' ||
     url.hostname === 'www.google.com' ||
+    url.hostname === 'www.gstatic.com' ||
+    url.hostname === 'sdk.minepi.com' ||
     url.hostname.endsWith('.firebaseapp.com') ||
     url.hostname.endsWith('.firebaseio.com') ||
     url.hostname.endsWith('.firebase.com') ||
@@ -208,12 +210,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // HTML navigations: fast-timeout Network-First (2500ms) -> cached shell fallback for unstable connections
+  // HTML navigations: Network-First (8000ms) -> cached shell fallback for unstable connections
   if (request.mode === 'navigate') {
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {
         try {
-          const networkResponse = await fetchWithTimeout(request, 2500);
+          const networkResponse = await fetchWithTimeout(request, 8000);
           if (networkResponse && networkResponse.status === 200) {
             cache.put('/index.html', networkResponse.clone());
           }
