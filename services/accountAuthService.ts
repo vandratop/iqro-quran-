@@ -96,17 +96,36 @@ export async function loginUserWithUsername(
   return data.user;
 }
 
+let inFlightGoogleSyncToken: string | null = null;
+let inFlightGoogleSyncPromise: Promise<AccountUser> | null = null;
+
 export async function syncGoogleIdTokenAccount(
   idToken: string
 ): Promise<AccountUser> {
-  const res = await fetch('/api/auth/google-login', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ idToken }),
-  });
-  const data = await parseJsonOrThrow<{ token: string; user: AccountUser }>(res);
-  inMemoryUserToken = data.token;
-  return data.user;
+  if (inFlightGoogleSyncPromise && inFlightGoogleSyncToken === idToken) {
+    return inFlightGoogleSyncPromise;
+  }
+
+  inFlightGoogleSyncToken = idToken;
+  inFlightGoogleSyncPromise = (async () => {
+    const res = await fetch('/api/auth/google-login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken }),
+    });
+    const data = await parseJsonOrThrow<{ token: string; user: AccountUser }>(res);
+    inMemoryUserToken = data.token;
+    return data.user;
+  })();
+
+  try {
+    return await inFlightGoogleSyncPromise;
+  } finally {
+    if (inFlightGoogleSyncToken === idToken) {
+      inFlightGoogleSyncToken = null;
+      inFlightGoogleSyncPromise = null;
+    }
+  }
 }
 
 export interface ResetPasswordPayload {

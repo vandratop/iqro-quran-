@@ -76,13 +76,75 @@ export const AUTHORIZED_APP_URLS: readonly string[] = [
   'https://iqroalquran.vercel.app',
 ];
 
+const CANCELLED_AUTH_CODES = new Set([
+  'auth/popup-closed-by-user',
+  'auth/cancelled-popup-request',
+  'auth/user-cancelled',
+]);
+
+export class WorkspaceAuthError extends Error {
+  code: string;
+  isCancelled: boolean;
+  isAccessBlocked: boolean;
+
+  constructor(
+    code: string,
+    message: string,
+    isCancelled = false,
+    isAccessBlocked = false
+  ) {
+    super(message);
+    this.name = 'WorkspaceAuthError';
+    this.code = code;
+    this.isCancelled = isCancelled;
+    this.isAccessBlocked = isAccessBlocked;
+  }
+}
+
+export const getWorkspaceAuthErrorCode = (err: unknown): string => {
+  if (err instanceof WorkspaceAuthError) return err.code;
+  if (err && typeof err === 'object' && 'code' in err && typeof (err as any).code === 'string') {
+    return (err as any).code;
+  }
+  const msg = err instanceof Error ? err.message : String(err || '');
+  const match = msg.match(/\((auth\/[a-z0-9-]+)\)/i);
+  return match?.[1] || '';
+};
+
+export const isWorkspaceAuthCancelled = (err: unknown): boolean => {
+  if (err instanceof WorkspaceAuthError && err.isCancelled) return true;
+  const code = getWorkspaceAuthErrorCode(err);
+  if (code && CANCELLED_AUTH_CODES.has(code)) return true;
+  const msg = err instanceof Error ? err.message : String(err || '');
+  return (
+    msg.includes('auth/popup-closed-by-user') ||
+    msg.includes('auth/cancelled-popup-request')
+  );
+};
+
+export const sanitizeWorkspaceAuthMessage = (raw: unknown, fallback: string): string => {
+  if (isWorkspaceAuthCancelled(raw)) return '';
+  const rawStr = raw instanceof Error ? raw.message : typeof raw === 'string' ? raw : '';
+  if (!rawStr) return fallback;
+  // Never expose raw Firebase internal error wrappers or firebaseapp.com project domains in UI
+  if (
+    /firebase:\s*error\s*\(/i.test(rawStr) ||
+    /firebaseapp\.com/i.test(rawStr) ||
+    /gen-lang-client/i.test(rawStr) ||
+    rawStr.trim().startsWith('{')
+  ) {
+    return fallback;
+  }
+  return rawStr;
+};
+
 const createGoogleProvider = (): GoogleAuthProvider => {
   const provider = new GoogleAuthProvider();
   for (const scope of WORKSPACE_SCOPES) {
     provider.addScope(scope);
   }
   provider.setCustomParameters({
-    prompt: 'consent',
+    prompt: 'select_account',
     include_granted_scopes: 'true',
   });
   return provider;
@@ -112,28 +174,69 @@ export const initGoogleWorkspaceAuth = (
 };
 
 export const googleWorkspaceSignIn = async (): Promise<{ user: User; accessToken: string }> => {
+  if (isSigningIn) {
+    throw new WorkspaceAuthError('auth/cancelled-popup-request', 'Sign-in cancelled.', true);
+  }
   try {
     isSigningIn = true;
     const provider = createGoogleProvider();
     const result = await signInWithPopup(auth, provider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) {
-      throw new Error('Google Workspace access token was not returned by sign-in.');
+      throw new WorkspaceAuthError(
+        'auth/missing-access-token',
+        'Google Workspace permission was not granted.',
+        false,
+        true
+      );
     }
     cachedAccessToken = credential.accessToken;
     return { user: result.user, accessToken: cachedAccessToken };
   } catch (err: any) {
-    const code = err?.code || '';
+    if (err instanceof WorkspaceAuthError) {
+      throw err;
+    }
+    const code = getWorkspaceAuthErrorCode(err);
+    if (CANCELLED_AUTH_CODES.has(code) || isWorkspaceAuthCancelled(err)) {
+      throw new WorkspaceAuthError(code || 'auth/popup-closed-by-user', 'Sign-in cancelled.', true);
+    }
     if (code === 'auth/unauthorized-domain') {
-      const origin = typeof window !== 'undefined' ? window.location.origin : '';
-      throw new Error(
-        `Domain (${origin}) is not yet authorized in Firebase Authentication > Settings > Authorized domains.`
+      throw new WorkspaceAuthError(
+        code,
+        'Domain authorization is still being configured for Google sign-in.',
+        false,
+        true
       );
     }
     if (code === 'auth/popup-blocked') {
-      throw new Error('Google Sign-In popup was blocked by your browser. Please allow popups for this site and try again.');
+      throw new WorkspaceAuthError(
+        code,
+        'Google Sign-In popup was blocked by your browser. Please allow popups and try again.',
+        false,
+        false
+      );
     }
-    throw err;
+    if (code === 'auth/network-request-failed') {
+      throw new WorkspaceAuthError(
+        code,
+        'Network connection interrupted during Google sign-in. Please check your connection and try again.',
+        false,
+        false
+      );
+    }
+    if (
+      code === 'auth/access-denied' ||
+      code === 'auth/operation-not-allowed' ||
+      code === 'auth/admin-restricted-operation'
+    ) {
+      throw new WorkspaceAuthError(
+        code,
+        'Google Workspace access was not approved for this account.',
+        false,
+        true
+      );
+    }
+    throw new WorkspaceAuthError(code || 'auth/unknown', '', false, false);
   } finally {
     isSigningIn = false;
   }

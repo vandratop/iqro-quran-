@@ -28,7 +28,10 @@ function getOrInitFirestore(): Firestore {
   let instance: Firestore;
   try {
     const settings: FirestoreSettings = {
-      experimentalAutoDetectLongPolling: true,
+      experimentalForceLongPolling: true,
+      experimentalLongPollingOptions: {
+        timeoutSeconds: 8,
+      },
     };
     instance = initializeFirestore(app, settings, firebaseConfig.firestoreDatabaseId);
   } catch {
@@ -94,10 +97,15 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-async function isFirestoreEndpointReachable(): Promise<boolean> {
-  if (typeof fetch !== 'function') return true;
+async function checkFirestoreRestReachability(): Promise<{
+  reachable: boolean;
+  configValid: boolean;
+}> {
+  if (typeof fetch !== 'function') {
+    return { reachable: true, configValid: true };
+  }
   const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 4500);
+  const timeoutId = window.setTimeout(() => controller.abort(), 5000);
   try {
     const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
       firebaseConfig.projectId
@@ -109,10 +117,12 @@ async function isFirestoreEndpointReachable(): Promise<boolean> {
       },
       signal: controller.signal,
     });
-    // Any HTTP response (including 403 PERMISSION_DENIED) confirms Firestore backend reachability
-    return response.status > 0;
+    // 200 or 403 PERMISSION_DENIED proves project, databaseId, and API key are valid and reachable.
+    // 400 or 404 indicates invalid projectId / databaseId / apiKey configuration.
+    const configValid = response.status !== 400 && response.status !== 404;
+    return { reachable: response.status > 0, configValid };
   } catch {
-    return false;
+    return { reachable: false, configValid: true };
   } finally {
     window.clearTimeout(timeoutId);
   }
@@ -125,16 +135,26 @@ async function testConnection(): Promise<void> {
   if (g[GLOBAL_FIRESTORE_TEST_KEY]) return;
   g[GLOBAL_FIRESTORE_TEST_KEY] = true;
 
+  let configVerifiedViaRest = false;
   try {
-    const reachable = await isFirestoreEndpointReachable();
-    if (!reachable) {
+    const restStatus = await checkFirestoreRestReachability();
+    if (!restStatus.reachable) {
       console.warn('Firestore backend unreachable on this network; continuing in local offline mode.');
       return;
     }
+    if (!restStatus.configValid) {
+      console.error('Please check your Firebase configuration.');
+      return;
+    }
+    configVerifiedViaRest = true;
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+      if (configVerifiedViaRest) {
+        console.warn('Firestore stream timed out on this network; continuing in local offline mode.');
+      } else {
+        console.error('Please check your Firebase configuration.');
+      }
     }
   }
 }
@@ -144,7 +164,7 @@ function scheduleConnectionTest(): void {
   const run = () => {
     window.setTimeout(() => {
       void testConnection();
-    }, 300);
+    }, 1000);
   };
   if (document.readyState === 'complete') {
     run();
