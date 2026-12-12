@@ -1,10 +1,21 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
+import {
+  getRedirectResult,
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+  User,
+} from 'firebase/auth';
 import { auth } from '../services/firebase';
 import {
   pullCloudStateAndMergeLocal,
   syncLocalStateToCloud,
 } from '../services/firebaseSyncService';
+import {
+  invalidateWorkspaceAccessToken,
+  setWorkspaceLoginHint,
+} from '../services/googleWorkspaceAuth';
 import { IQRO_SCORES_EVENT } from '../utils/iqroScores';
 import { getSingletonContext } from '../utils/singletonContext';
 
@@ -92,9 +103,15 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, []);
 
   useEffect(() => {
+    void getRedirectResult(auth).catch(() => undefined);
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
       setAuthReady(true);
+      if (user) {
+        setWorkspaceLoginHint(user.email || user.providerData?.[0]?.email || null);
+      } else {
+        setWorkspaceLoginHint(null);
+      }
       if (user && user.emailVerified) {
         void runInitialCloudMerge(user);
       } else {
@@ -179,6 +196,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         message = 'An account already exists with this email using a different sign-in method.';
       } else if (code === 'auth/operation-not-allowed') {
         message = 'Google sign-in provider is not enabled in Firebase Authentication.';
+      } else if (code === 'auth/internal-error') {
+        message = 'Google sign-in popup could not complete on this browser. Please allow popups or open in your main browser and try again.';
       } else if (
         code === 'auth/popup-closed-by-user' ||
         code === 'auth/cancelled-popup-request'
@@ -210,6 +229,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const signOutFirebase = useCallback(async () => {
     setCloudSyncError(null);
     initialMergedUidRef.current = null;
+    invalidateWorkspaceAccessToken();
+    setWorkspaceLoginHint(null);
     await signOut(auth);
   }, []);
 
