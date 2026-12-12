@@ -1,5 +1,13 @@
 import { FirebaseApp, getApp, getApps, initializeApp } from 'firebase/app';
-import { getAuth, Auth } from 'firebase/auth';
+import {
+  Auth,
+  browserLocalPersistence,
+  browserPopupRedirectResolver,
+  browserSessionPersistence,
+  getAuth,
+  indexedDBLocalPersistence,
+  initializeAuth,
+} from 'firebase/auth';
 import {
   doc,
   Firestore,
@@ -16,7 +24,22 @@ const GLOBAL_FIRESTORE_TEST_KEY = '__IQRO_FIRESTORE_CONNECTION_TESTED__';
 export const app: FirebaseApp =
   getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
-export const auth: Auth = getAuth(app);
+function getOrInitAuth(): Auth {
+  try {
+    return initializeAuth(app, {
+      persistence: [
+        indexedDBLocalPersistence,
+        browserLocalPersistence,
+        browserSessionPersistence,
+      ],
+      popupRedirectResolver: browserPopupRedirectResolver,
+    });
+  } catch {
+    return getAuth(app);
+  }
+}
+
+export const auth: Auth = getOrInitAuth();
 
 function getOrInitFirestore(): Firestore {
   const g = globalThis as Record<string, unknown>;
@@ -29,9 +52,6 @@ function getOrInitFirestore(): Firestore {
   try {
     const settings: FirestoreSettings = {
       experimentalForceLongPolling: true,
-      experimentalLongPollingOptions: {
-        timeoutSeconds: 8,
-      },
     };
     instance = initializeFirestore(app, settings, firebaseConfig.firestoreDatabaseId);
   } catch {

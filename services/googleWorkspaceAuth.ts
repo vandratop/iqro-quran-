@@ -138,14 +138,31 @@ export const sanitizeWorkspaceAuthMessage = (raw: unknown, fallback: string): st
   return rawStr;
 };
 
-const createGoogleProvider = (): GoogleAuthProvider => {
+let workspaceLoginHint: string | null = null;
+
+export const setWorkspaceLoginHint = (email: string | null | undefined): void => {
+  const trimmed = typeof email === 'string' ? email.trim() : '';
+  workspaceLoginHint = trimmed || null;
+};
+
+export const getWorkspaceLoginHint = (): string | null => workspaceLoginHint;
+
+const createGoogleProvider = (loginHintOverride?: string | null): GoogleAuthProvider => {
   const provider = new GoogleAuthProvider();
   for (const scope of WORKSPACE_SCOPES) {
     provider.addScope(scope);
   }
+  const activeHint =
+    (typeof loginHintOverride === 'string' && loginHintOverride.trim()) ||
+    workspaceLoginHint ||
+    auth.currentUser?.email ||
+    auth.currentUser?.providerData?.[0]?.email ||
+    null;
+
   provider.setCustomParameters({
     prompt: 'select_account',
     include_granted_scopes: 'true',
+    ...(activeHint ? { login_hint: activeHint } : {}),
   });
   return provider;
 };
@@ -160,6 +177,7 @@ export const initGoogleWorkspaceAuth = (
 ): (() => void) => {
   return onAuthStateChanged(auth, (user: User | null) => {
     if (user) {
+      setWorkspaceLoginHint(user.email || user.providerData?.[0]?.email || null);
       if (cachedAccessToken) {
         onAuthSuccess?.(user, cachedAccessToken);
       } else if (!isSigningIn) {
@@ -168,18 +186,21 @@ export const initGoogleWorkspaceAuth = (
       }
     } else {
       cachedAccessToken = null;
+      setWorkspaceLoginHint(null);
       onAuthFailure?.(null);
     }
   });
 };
 
-export const googleWorkspaceSignIn = async (): Promise<{ user: User; accessToken: string }> => {
+export const googleWorkspaceSignIn = async (
+  loginHint?: string | null
+): Promise<{ user: User; accessToken: string }> => {
   if (isSigningIn) {
     throw new WorkspaceAuthError('auth/cancelled-popup-request', 'Sign-in cancelled.', true);
   }
   try {
     isSigningIn = true;
-    const provider = createGoogleProvider();
+    const provider = createGoogleProvider(loginHint);
     const result = await signInWithPopup(auth, provider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) {
@@ -191,6 +212,7 @@ export const googleWorkspaceSignIn = async (): Promise<{ user: User; accessToken
       );
     }
     cachedAccessToken = credential.accessToken;
+    setWorkspaceLoginHint(result.user.email || result.user.providerData?.[0]?.email || null);
     return { user: result.user, accessToken: cachedAccessToken };
   } catch (err: any) {
     if (err instanceof WorkspaceAuthError) {
@@ -224,6 +246,14 @@ export const googleWorkspaceSignIn = async (): Promise<{ user: User; accessToken
         false
       );
     }
+    if (code === 'auth/internal-error') {
+      throw new WorkspaceAuthError(
+        code,
+        'Google sign-in popup could not complete on this browser. Please allow popups and try again.',
+        false,
+        false
+      );
+    }
     if (
       code === 'auth/access-denied' ||
       code === 'auth/operation-not-allowed' ||
@@ -252,5 +282,6 @@ export const invalidateWorkspaceAccessToken = (): void => {
 
 export const googleWorkspaceLogout = async (): Promise<void> => {
   cachedAccessToken = null;
+  setWorkspaceLoginHint(null);
   await auth.signOut();
 };

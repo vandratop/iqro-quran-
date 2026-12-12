@@ -3,6 +3,8 @@ import {
   collection,
   deleteDoc,
   doc,
+  DocumentReference,
+  DocumentSnapshot,
   getDoc,
   getDocs,
   limit,
@@ -18,6 +20,41 @@ import { BookmarkedAyah } from '../contexts/BookmarkContext';
 import { IqroScoresStore, IQRO_SCORES_KEY, IQRO_SCORES_EVENT } from '../utils/iqroScores';
 
 const ID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
+
+function isTransientOfflineFirestoreError(err: unknown): boolean {
+  const code = typeof (err as any)?.code === 'string' ? (err as any).code : '';
+  const msg = err instanceof Error ? err.message.toLowerCase() : String(err || '').toLowerCase();
+  return (
+    code === 'unavailable' ||
+    msg.includes('client is offline') ||
+    msg.includes('failed to get document because') ||
+    msg.includes('network')
+  );
+}
+
+async function getDocWithRetry(
+  ref: DocumentReference,
+  path: string
+): Promise<DocumentSnapshot> {
+  try {
+    return await getDoc(ref);
+  } catch (err) {
+    if (isTransientOfflineFirestoreError(err)) {
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      try {
+        return await getDoc(ref);
+      } catch (retryErr) {
+        if (isTransientOfflineFirestoreError(retryErr)) {
+          throw new Error(
+            'Cloud backup could not be reached right now. Your local progress remains safely saved.'
+          );
+        }
+        handleFirestoreError(retryErr, OperationType.GET, path);
+      }
+    }
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+}
 
 function sanitizeString(value: unknown, maxLen: number, fallback = ''): string {
   const str = typeof value === 'string' ? value.trim() : fallback;
@@ -287,12 +324,7 @@ export async function syncLocalStateToCloud(user: User): Promise<string> {
   const summaryPath = `users/${user.uid}/learningProgress/summary`;
   const summaryRef = doc(db, 'users', user.uid, 'learningProgress', 'summary');
 
-  let existingSummary;
-  try {
-    existingSummary = await getDoc(summaryRef);
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, summaryPath);
-  }
+  const existingSummary = await getDocWithRetry(summaryRef, summaryPath);
 
   if (!existingSummary.exists()) {
     try {
@@ -382,12 +414,7 @@ export async function pullCloudStateAndMergeLocal(user: User): Promise<void> {
   const summaryPath = `users/${user.uid}/learningProgress/summary`;
   const summaryRef = doc(db, 'users', user.uid, 'learningProgress', 'summary');
 
-  let summarySnap;
-  try {
-    summarySnap = await getDoc(summaryRef);
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, summaryPath);
-  }
+  const summarySnap = await getDocWithRetry(summaryRef, summaryPath);
 
   let changed = false;
 
@@ -486,6 +513,11 @@ export async function pullCloudStateAndMergeLocal(user: User): Promise<void> {
     );
     bmSnap = await getDocs(q);
   } catch (err) {
+    if (isTransientOfflineFirestoreError(err)) {
+      throw new Error(
+        'Cloud backup could not be reached right now. Your local progress remains safely saved.'
+      );
+    }
     handleFirestoreError(err, OperationType.LIST, bookmarksColPath);
   }
 

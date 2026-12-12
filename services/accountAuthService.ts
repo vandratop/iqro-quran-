@@ -51,13 +51,24 @@ export function clearInMemoryAdminDevToken(): void {
 }
 
 async function parseJsonOrThrow<T>(res: Response): Promise<T> {
-  const data = await res.json().catch(() => ({}));
+  const contentType = res.headers.get('content-type') || '';
+  const data = contentType.includes('application/json')
+    ? await res.json().catch(() => ({}))
+    : {};
   if (!res.ok) {
-    throw new AccountApiError(
-      typeof data?.code === 'string' ? data.code : 'REQUEST_FAILED',
-      typeof data?.error === 'string' ? data.error : `Request failed (${res.status})`,
-      res.status
-    );
+    const code =
+      typeof data?.code === 'string'
+        ? data.code
+        : res.status === 404
+        ? 'API_NOT_DEPLOYED'
+        : 'REQUEST_FAILED';
+    const message =
+      typeof data?.error === 'string'
+        ? data.error
+        : res.status === 404
+        ? 'Account service endpoint is currently unavailable. Please try signing in with Google or Guest.'
+        : `Request failed (${res.status})`;
+    throw new AccountApiError(code, message, res.status);
   }
   return data as T;
 }
