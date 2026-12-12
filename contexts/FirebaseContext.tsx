@@ -8,6 +8,12 @@ import {
 import { IQRO_SCORES_EVENT } from '../utils/iqroScores';
 import { getSingletonContext } from '../utils/singletonContext';
 
+export interface GoogleSignInResult {
+  user: User | null;
+  errorCode?: string;
+  errorMessage?: string;
+}
+
 interface FirebaseContextValue {
   firebaseUser: User | null;
   authReady: boolean;
@@ -16,6 +22,7 @@ interface FirebaseContextValue {
   cloudSyncError: string | null;
   lastCloudSyncAt: string | null;
   signInWithGoogle: () => Promise<User | null>;
+  signInWithGoogleWithResult: () => Promise<GoogleSignInResult>;
   signOutFirebase: () => Promise<void>;
   syncNowWithCloud: () => Promise<boolean>;
 }
@@ -24,6 +31,30 @@ const FirebaseContext = getSingletonContext<FirebaseContextValue | undefined>(
   'firebase',
   undefined
 );
+
+const formatCloudSyncError = (err: unknown): string => {
+  const raw = err instanceof Error ? err.message : String(err || '');
+  if (!raw) return 'Cloud sync is temporarily unavailable. Local data remains saved on this device.';
+  if (raw.trim().startsWith('{')) {
+    try {
+      const parsed = JSON.parse(raw) as { error?: string };
+      const inner = (parsed?.error || '').toLowerCase();
+      if (inner.includes('permission') || inner.includes('insufficient')) {
+        return 'Cloud sync requires an active verified Google session. Your local progress remains safely saved.';
+      }
+      if (inner.includes('offline') || inner.includes('unavailable') || inner.includes('backend')) {
+        return 'Cloud backup could not be reached right now. Your local progress remains safely saved.';
+      }
+    } catch {
+      // Fall through to safe generic message
+    }
+    return 'Cloud sync could not complete right now. Your local progress remains safely saved.';
+  }
+  if (/firebase:\s*error/i.test(raw) || /firebaseapp\.com/i.test(raw)) {
+    return 'Cloud sync could not complete right now. Your local progress remains safely saved.';
+  }
+  return raw;
+};
 
 export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
@@ -42,6 +73,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const initialMergedUidRef = useRef<string | null>(null);
   const debounceTimerRef = useRef<number | null>(null);
   const isSyncingRef = useRef(false);
+  const isSigningInRef = useRef(false);
 
   const runInitialCloudMerge = useCallback(async (user: User) => {
     if (!user.emailVerified) return;
@@ -53,7 +85,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       await pullCloudStateAndMergeLocal(user);
       setLastCloudSyncAt(localStorage.getItem('iqro_last_sync_at'));
     } catch (err) {
-      setCloudSyncError(err instanceof Error ? err.message : 'Cloud sync failed');
+      setCloudSyncError(formatCloudSyncError(err));
     } finally {
       setIsSyncingCloud(false);
     }
@@ -84,7 +116,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setLastCloudSyncAt(syncedAt);
       return true;
     } catch (err) {
-      setCloudSyncError(err instanceof Error ? err.message : 'Cloud sync failed');
+      setCloudSyncError(formatCloudSyncError(err));
       return false;
     } finally {
       isSyncingRef.current = false;
@@ -118,30 +150,62 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     };
   }, [authReady, firebaseUser, syncNowWithCloud]);
 
-  const signInWithGoogle = useCallback(async (): Promise<User | null> => {
+  const signInWithGoogleWithResult = useCallback(async (): Promise<GoogleSignInResult> => {
+    if (isSigningInRef.current) {
+      return { user: null, errorCode: 'auth/cancelled-popup-request' };
+    }
+    isSigningInRef.current = true;
     setIsSigningIn(true);
     setCloudSyncError(null);
     try {
       const provider = new GoogleAuthProvider();
+      provider.addScope('email');
+      provider.addScope('profile');
       provider.setCustomParameters({ prompt: 'select_account' });
       const result = await signInWithPopup(auth, provider);
-      return result.user;
+      return { user: result.user };
     } catch (err: any) {
-      const code = err?.code || '';
+      const code = typeof err?.code === 'string' ? err.code : '';
+      let message: string | undefined;
+
       if (code === 'auth/popup-blocked') {
-        setCloudSyncError('Popup blocked. Please allow popups for Google sign-in.');
+        message = 'Popup blocked. Please allow popups for Google sign-in.';
       } else if (code === 'auth/unauthorized-domain') {
-        setCloudSyncError(
-          `Domain (${window.location.origin}) is not authorized in Firebase Authentication.`
-        );
-      } else if (code !== 'auth/popup-closed-by-user') {
-        setCloudSyncError(err instanceof Error ? err.message : 'Google sign-in failed');
+        const origin = typeof window !== 'undefined' ? window.location.origin : '';
+        message = `Domain (${origin}) is not authorized in Firebase Authentication.`;
+      } else if (code === 'auth/network-request-failed') {
+        message = 'Network error during Google sign-in. Please check your internet connection and try again.';
+      } else if (code === 'auth/account-exists-with-different-credential') {
+        message = 'An account already exists with this email using a different sign-in method.';
+      } else if (code === 'auth/operation-not-allowed') {
+        message = 'Google sign-in provider is not enabled in Firebase Authentication.';
+      } else if (
+        code === 'auth/popup-closed-by-user' ||
+        code === 'auth/cancelled-popup-request'
+      ) {
+        return { user: null, errorCode: code };
+      } else {
+        const raw = err instanceof Error ? err.message : '';
+        message =
+          !raw || /firebase:\s*error/i.test(raw) || /firebaseapp\.com/i.test(raw)
+            ? 'Google sign-in could not be completed. Please try again.'
+            : raw;
       }
-      return null;
+
+      if (message) {
+        setCloudSyncError(message);
+      }
+      return { user: null, errorCode: code, errorMessage: message };
     } finally {
+      isSigningInRef.current = false;
       setIsSigningIn(false);
     }
   }, []);
+
+  const signInWithGoogle = useCallback(async (): Promise<User | null> => {
+    const res = await signInWithGoogleWithResult();
+    return res.user;
+  }, [signInWithGoogleWithResult]);
 
   const signOutFirebase = useCallback(async () => {
     setCloudSyncError(null);
@@ -159,6 +223,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         cloudSyncError,
         lastCloudSyncAt,
         signInWithGoogle,
+        signInWithGoogleWithResult,
         signOutFirebase,
         syncNowWithCloud,
       }}

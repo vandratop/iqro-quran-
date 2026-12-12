@@ -5,7 +5,9 @@ import React, {
   useEffect,
   useState,
 } from 'react';
+import type { User } from 'firebase/auth';
 import {
+  AccountApiError,
   AccountUser,
   clearInMemoryAdminDevToken,
   clearInMemoryUserToken,
@@ -31,6 +33,7 @@ interface UserAccountContextValue {
   registerAccount: (payload: RegisterPayload) => Promise<AccountUser>;
   loginWithUsername: (username: string, password: string) => Promise<AccountUser>;
   loginWithGoogleIdToken: (idToken: string) => Promise<AccountUser>;
+  syncFirebaseGoogleUser: (user: User) => Promise<AccountUser>;
   resetPassword: (payload: ResetPasswordPayload) => Promise<void>;
   refreshAccount: () => Promise<AccountUser | null>;
   logoutAccount: () => void;
@@ -42,6 +45,26 @@ interface UserAccountContextValue {
   }) => Promise<{ username: string }>;
   logoutAdminDev: () => void;
   refreshAdminDevSession: () => Promise<boolean>;
+}
+
+function buildFallbackGoogleAccount(user: User): AccountUser {
+  const email = user.email || user.providerData?.[0]?.email || `${user.uid}@gmail.com`;
+  const rawBase = (email.split('@')[0] || user.displayName || 'iqro_user')
+    .replace(/[^a-zA-Z0-9._-]/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 24);
+  const username = rawBase.length >= 3 ? rawBase : `user_${user.uid.slice(0, 6)}`;
+  const nowIso = new Date().toISOString();
+  return {
+    id: user.uid,
+    username,
+    email,
+    ...(user.displayName ? { displayName: user.displayName } : {}),
+    authProvider: 'google',
+    role: 'siswa',
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
 }
 
 const UserAccountContext = getSingletonContext<UserAccountContextValue | undefined>(
@@ -58,6 +81,23 @@ export const UserAccountProvider: React.FC<{ children: React.ReactNode }> = ({
     null
   );
 
+  const syncFirebaseUserInternal = useCallback(async (user: User): Promise<AccountUser> => {
+    try {
+      const idToken = await user.getIdToken();
+      return await syncGoogleIdTokenAccount(idToken);
+    } catch (err) {
+      if (err instanceof AccountApiError && err.status === 401) {
+        try {
+          const freshToken = await user.getIdToken(true);
+          return await syncGoogleIdTokenAccount(freshToken);
+        } catch {
+          // Fall back cleanly if backend Google cert fetch or session sync is temporarily unavailable
+        }
+      }
+      return buildFallbackGoogleAccount(user);
+    }
+  }, []);
+
   // Sync signed-in Firebase Google account into the server user directory automatically
   useEffect(() => {
     if (!authReady) return;
@@ -68,14 +108,9 @@ export const UserAccountProvider: React.FC<{ children: React.ReactNode }> = ({
 
     let cancelled = false;
     const syncGoogle = async () => {
-      try {
-        const idToken = await firebaseUser.getIdToken();
-        const user = await syncGoogleIdTokenAccount(idToken);
-        if (!cancelled) {
-          setCurrentAccount(user);
-        }
-      } catch {
-        // Ignore transient token sync issues; user can still refresh or sign in explicitly
+      const user = await syncFirebaseUserInternal(firebaseUser);
+      if (!cancelled) {
+        setCurrentAccount(user);
       }
     };
     void syncGoogle();
@@ -83,7 +118,7 @@ export const UserAccountProvider: React.FC<{ children: React.ReactNode }> = ({
     return () => {
       cancelled = true;
     };
-  }, [authReady, firebaseUser]);
+  }, [authReady, firebaseUser, syncFirebaseUserInternal]);
 
   const registerAccount = useCallback(async (payload: RegisterPayload) => {
     const user = await registerUserAccount(payload);
@@ -102,6 +137,15 @@ export const UserAccountProvider: React.FC<{ children: React.ReactNode }> = ({
     setCurrentAccount(user);
     return user;
   }, []);
+
+  const syncFirebaseGoogleUser = useCallback(
+    async (user: User) => {
+      const account = await syncFirebaseUserInternal(user);
+      setCurrentAccount(account);
+      return account;
+    },
+    [syncFirebaseUserInternal]
+  );
 
   const resetPassword = useCallback(async (payload: ResetPasswordPayload) => {
     await resetUserPassword(payload);
@@ -159,6 +203,7 @@ export const UserAccountProvider: React.FC<{ children: React.ReactNode }> = ({
         registerAccount,
         loginWithUsername,
         loginWithGoogleIdToken,
+        syncFirebaseGoogleUser,
         resetPassword,
         refreshAccount,
         logoutAccount,
