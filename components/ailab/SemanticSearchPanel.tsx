@@ -10,7 +10,6 @@ import {
   X,
   BookmarkPlus,
   Volume2,
-  LogIn,
 } from 'lucide-react';
 import { EmbedSearchResult, runSemanticEmbedSearch } from '../../services/geminiLabService';
 import { languages, TranslationKeys, useTranslation } from '../../contexts/LanguageContext';
@@ -18,7 +17,7 @@ import { translateTexts } from '../../services/geminiService';
 import { mapLanguageToBcp47, speakWithWebSpeech } from '../../utils/webSpeech';
 import { useFirebase } from '../../contexts/FirebaseContext';
 import { useUserAccount } from '../../contexts/UserAccountContext';
-import { isGoogleOrGmailUser, resolveAiErrorPresentation } from '../../utils/aiQuotaAuth';
+import { formatGeminiUiError, getGeminiAuthMode, isGoogleOrGmailUser } from '../../utils/authHelpers';
 
 interface SemanticSearchPanelProps {
   onSaveNote: (kind: 'search', title: string, summary: string) => Promise<void>;
@@ -53,10 +52,10 @@ function fileToBase64(file: File): Promise<{ base64: string; mimeType: string }>
 
 const SemanticSearchPanel: React.FC<SemanticSearchPanelProps> = ({ onSaveNote }) => {
   const { t, currentLanguage, isRTL } = useTranslation();
-  const { firebaseUser, isSigningIn, signInWithGoogle } = useFirebase();
+  const { firebaseUser } = useFirebase();
   const { currentAccount } = useUserAccount();
   const isGoogleUser = isGoogleOrGmailUser(firebaseUser, currentAccount);
-
+  const authMode = getGeminiAuthMode(firebaseUser, currentAccount);
   const [searchMode, setSearchMode] = useState<'corpus' | 'custom'>('corpus');
   const [queryText, setQueryText] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
@@ -67,18 +66,10 @@ const SemanticSearchPanel: React.FC<SemanticSearchPanelProps> = ({ onSaveNote })
   const [isSearching, setIsSearching] = useState(false);
   const [isTranslatingResults, setIsTranslatingResults] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [requiresGoogleLogin, setRequiresGoogleLogin] = useState(false);
   const [results, setResults] = useState<EmbedSearchResult[]>([]);
   const [resultLang, setResultLang] = useState<string>(currentLanguage);
   const [hasSearched, setHasSearched] = useState(false);
   const [savingId, setSavingId] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (isGoogleUser && requiresGoogleLogin) {
-      setError(null);
-      setRequiresGoogleLogin(false);
-    }
-  }, [isGoogleUser, requiresGoogleLogin]);
 
   const prevCustomDefaultRef = useRef(t('aiLabSearchCustomDefault'));
   const activeLanguageName = useMemo(
@@ -177,7 +168,6 @@ const SemanticSearchPanel: React.FC<SemanticSearchPanelProps> = ({ onSaveNote })
     }
     if (overrideQuery) setQueryText(overrideQuery);
     setError(null);
-    setRequiresGoogleLogin(false);
     setIsSearching(true);
     try {
       const customCandidates =
@@ -198,20 +188,13 @@ const SemanticSearchPanel: React.FC<SemanticSearchPanelProps> = ({ onSaveNote })
         customCandidates,
         topK: 8,
         targetLanguage: activeLanguageName,
-        isGoogleUser,
+        authMode,
       });
       setResults(data.results || []);
       setResultLang(currentLanguage);
       setHasSearched(true);
     } catch (err: any) {
-      const presentation = resolveAiErrorPresentation({
-        error: err,
-        isGoogleUser,
-        t,
-        fallbackKey: 'aiLabSearchError',
-      });
-      setError(presentation.message);
-      setRequiresGoogleLogin(presentation.requiresGoogleLogin);
+      setError(formatGeminiUiError(err, isGoogleUser, t, t('aiLabSearchError')));
     } finally {
       setIsSearching(false);
     }
@@ -356,22 +339,9 @@ const SemanticSearchPanel: React.FC<SemanticSearchPanelProps> = ({ onSaveNote })
         </div>
 
         {error && (
-          <div className="p-3 rounded-xl bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300 flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2 min-w-0 flex-1">
-              <AlertCircle size={16} className="shrink-0" />
-              <span className="break-words">{error}</span>
-            </div>
-            {requiresGoogleLogin && !isGoogleUser && (
-              <button
-                type="button"
-                disabled={isSigningIn}
-                onClick={() => void signInWithGoogle()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-dark text-white text-xs font-bold hover:opacity-90 disabled:opacity-50 shrink-0"
-              >
-                <LogIn size={13} />
-                <span>{isSigningIn ? t('authGoogleSigningIn') : t('authGoogleLoginBtn')}</span>
-              </button>
-            )}
+          <div className="p-3 rounded-xl bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300 flex items-center gap-2">
+            <AlertCircle size={16} className="shrink-0" />
+            <span>{error}</span>
           </div>
         )}
       </div>
