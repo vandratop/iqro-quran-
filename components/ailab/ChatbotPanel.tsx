@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { Send, Loader2, Trash2, Sparkles, BookmarkPlus, Volume2, Copy, Check, AlertCircle } from 'lucide-react';
+import { Send, Loader2, Trash2, Sparkles, BookmarkPlus, Volume2, Copy, Check, AlertCircle, LogIn } from 'lucide-react';
 import {
   ChatHistoryTurn,
   ChatMode,
@@ -9,6 +9,9 @@ import {
 import { languages, useTranslation } from '../../contexts/LanguageContext';
 import { translateTexts } from '../../services/geminiService';
 import { mapLanguageToBcp47, speakWithWebSpeech } from '../../utils/webSpeech';
+import { useFirebase } from '../../contexts/FirebaseContext';
+import { useUserAccount } from '../../contexts/UserAccountContext';
+import { isGoogleOrGmailUser, resolveAiErrorPresentation } from '../../utils/aiQuotaAuth';
 
 interface ChatMessage extends ChatHistoryTurn {
   id: string;
@@ -21,12 +24,18 @@ interface ChatbotPanelProps {
 
 const ChatbotPanel: React.FC<ChatbotPanelProps> = ({ onSaveNote }) => {
   const { currentLanguage, t, isRTL } = useTranslation();
+  const { firebaseUser, isSigningIn, signInWithGoogle } = useFirebase();
+  const { currentAccount } = useUserAccount();
+  const isGoogleUser = isGoogleOrGmailUser(firebaseUser, currentAccount);
+
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [persona, setPersona] = useState<ChatPersona>('general');
   const [mode, setMode] = useState<ChatMode>('smart');
   const [isStreaming, setIsStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [requiresGoogleLogin, setRequiresGoogleLogin] = useState(false);
+  const [usedFreeFallbackNotice, setUsedFreeFallbackNotice] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
@@ -37,6 +46,13 @@ const ChatbotPanel: React.FC<ChatbotPanelProps> = ({ onSaveNote }) => {
     () => languages.find((l) => l.code === currentLanguage)?.name || 'English',
     [currentLanguage]
   );
+
+  useEffect(() => {
+    if (isGoogleUser && requiresGoogleLogin) {
+      setError(null);
+      setRequiresGoogleLogin(false);
+    }
+  }, [isGoogleUser, requiresGoogleLogin]);
 
   const starterPrompts = useMemo(
     () => [
@@ -97,6 +113,8 @@ const ChatbotPanel: React.FC<ChatbotPanelProps> = ({ onSaveNote }) => {
     if (!text || isStreaming) return;
 
     setError(null);
+    setRequiresGoogleLogin(false);
+    setUsedFreeFallbackNotice(false);
     if (!promptOverride) setInput('');
 
     const userMsg: ChatMessage = { id: `u_${Date.now()}`, role: 'user', text };
@@ -124,8 +142,12 @@ const ChatbotPanel: React.FC<ChatbotPanelProps> = ({ onSaveNote }) => {
           persona,
           mode,
           language: activeLanguageName,
+          isGoogleUser,
         },
-        (partialText, activeModel) => {
+        (partialText, activeModel, switchedToFreeModel) => {
+          if (switchedToFreeModel) {
+            setUsedFreeFallbackNotice(true);
+          }
           setMessages((prev) =>
             prev.map((m) =>
               m.id === assistantId ? { ...m, text: partialText, model: activeModel } : m
@@ -134,6 +156,10 @@ const ChatbotPanel: React.FC<ChatbotPanelProps> = ({ onSaveNote }) => {
         },
         controller.signal
       );
+
+      if (result.switchedToFreeModel) {
+        setUsedFreeFallbackNotice(true);
+      }
 
       setMessages((prev) =>
         prev.map((m) =>
@@ -144,7 +170,14 @@ const ChatbotPanel: React.FC<ChatbotPanelProps> = ({ onSaveNote }) => {
       );
     } catch (err: any) {
       if (err?.name === 'AbortError') return;
-      setError(err?.message || t('aiLabChatError'));
+      const presentation = resolveAiErrorPresentation({
+        error: err,
+        isGoogleUser,
+        t,
+        fallbackKey: 'aiLabChatError',
+      });
+      setError(presentation.message);
+      setRequiresGoogleLogin(presentation.requiresGoogleLogin);
       setMessages((prev) => prev.filter((m) => m.id !== assistantId || m.text.length > 0));
     } finally {
       setIsStreaming(false);
@@ -210,6 +243,8 @@ const ChatbotPanel: React.FC<ChatbotPanelProps> = ({ onSaveNote }) => {
               abortRef.current?.abort();
               setMessages([]);
               setError(null);
+              setRequiresGoogleLogin(false);
+              setUsedFreeFallbackNotice(false);
             }}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20"
           >
@@ -318,10 +353,30 @@ const ChatbotPanel: React.FC<ChatbotPanelProps> = ({ onSaveNote }) => {
         <div ref={scrollEndRef} />
       </div>
 
+      {usedFreeFallbackNotice && !error && (
+        <div className="mx-4 mt-2 p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-900/25 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-200 flex items-center gap-2">
+          <Sparkles size={15} className="shrink-0" />
+          <span>{t('aiQuotaUsingFreeGeminiNote')}</span>
+        </div>
+      )}
+
       {error && (
-        <div className="mx-4 mt-2 p-3 rounded-xl bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300 flex items-center gap-2">
-          <AlertCircle size={16} className="shrink-0" />
-          <span>{error}</span>
+        <div className="mx-4 mt-2 p-3 rounded-xl bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <AlertCircle size={16} className="shrink-0" />
+            <span className="break-words">{error}</span>
+          </div>
+          {requiresGoogleLogin && !isGoogleUser && (
+            <button
+              type="button"
+              disabled={isSigningIn}
+              onClick={() => void signInWithGoogle()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-dark text-white text-xs font-bold hover:opacity-90 disabled:opacity-50 shrink-0"
+            >
+              <LogIn size={13} />
+              <span>{isSigningIn ? t('authGoogleSigningIn') : t('authGoogleLoginBtn')}</span>
+            </button>
+          )}
         </div>
       )}
 

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { Scale, Loader2, CheckCircle2, AlertCircle, BookmarkPlus, Volume2 } from 'lucide-react';
+import { Scale, Loader2, CheckCircle2, AlertCircle, BookmarkPlus, Volume2, LogIn } from 'lucide-react';
 import {
   DecisionAnswerResult,
   DecisionQuestionInput,
@@ -8,6 +8,9 @@ import {
 import { languages, useTranslation } from '../../contexts/LanguageContext';
 import { translateTexts } from '../../services/geminiService';
 import { mapLanguageToBcp47, speakWithWebSpeech } from '../../utils/webSpeech';
+import { useFirebase } from '../../contexts/FirebaseContext';
+import { useUserAccount } from '../../contexts/UserAccountContext';
+import { isGoogleOrGmailUser, resolveAiErrorPresentation } from '../../utils/aiQuotaAuth';
 
 interface DecisionsPanelProps {
   onSaveNote: (kind: 'decision', title: string, summary: string) => Promise<void>;
@@ -17,6 +20,9 @@ type PresetId = 'placement' | 'tajwid' | 'custom';
 
 const DecisionsPanel: React.FC<DecisionsPanelProps> = ({ onSaveNote }) => {
   const { t, currentLanguage, isRTL } = useTranslation();
+  const { firebaseUser, isSigningIn, signInWithGoogle } = useFirebase();
+  const { currentAccount } = useUserAccount();
+  const isGoogleUser = isGoogleOrGmailUser(firebaseUser, currentAccount);
 
   const presetSamples = useMemo<Record<PresetId, { label: string; sampleInput: string }>>(
     () => ({
@@ -44,9 +50,17 @@ const DecisionsPanel: React.FC<DecisionsPanelProps> = ({ onSaveNote }) => {
 
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [requiresGoogleLogin, setRequiresGoogleLogin] = useState(false);
   const [results, setResults] = useState<Record<string, DecisionAnswerResult> | null>(null);
   const [translatedLegend, setTranslatedLegend] = useState<Record<string, Record<string, string>>>({});
   const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    if (isGoogleUser && requiresGoogleLogin) {
+      setError(null);
+      setRequiresGoogleLogin(false);
+    }
+  }, [isGoogleUser, requiresGoogleLogin]);
 
   const prevSamplesRef = useRef({
     placement: t('aiLabDecPresetPlacementSample'),
@@ -264,16 +278,25 @@ const DecisionsPanel: React.FC<DecisionsPanelProps> = ({ onSaveNote }) => {
     e.preventDefault();
     if (!inputText.trim() || isLoading) return;
     setError(null);
+    setRequiresGoogleLogin(false);
     setIsLoading(true);
     try {
       const questions = buildQuestions();
       const response = await runGeminiDecisions({
         input: inputText.trim(),
         questions,
+        isGoogleUser,
       });
       setResults(response.answers);
     } catch (err: any) {
-      setError(err?.message || t('aiLabDecError'));
+      const presentation = resolveAiErrorPresentation({
+        error: err,
+        isGoogleUser,
+        t,
+        fallbackKey: 'aiLabDecError',
+      });
+      setError(presentation.message);
+      setRequiresGoogleLogin(presentation.requiresGoogleLogin);
     } finally {
       setIsLoading(false);
     }
@@ -410,9 +433,22 @@ const DecisionsPanel: React.FC<DecisionsPanelProps> = ({ onSaveNote }) => {
         </form>
 
         {error && (
-          <div className="p-3 rounded-xl bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300 flex items-center gap-2">
-            <AlertCircle size={16} className="shrink-0" />
-            <span>{error}</span>
+          <div className="p-3 rounded-xl bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <AlertCircle size={16} className="shrink-0" />
+              <span className="break-words">{error}</span>
+            </div>
+            {requiresGoogleLogin && !isGoogleUser && (
+              <button
+                type="button"
+                disabled={isSigningIn}
+                onClick={() => void signInWithGoogle()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-dark text-white text-xs font-bold hover:opacity-90 disabled:opacity-50 shrink-0"
+              >
+                <LogIn size={13} />
+                <span>{isSigningIn ? t('authGoogleSigningIn') : t('authGoogleLoginBtn')}</span>
+              </button>
+            )}
           </div>
         )}
       </div>
