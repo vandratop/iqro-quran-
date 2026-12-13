@@ -1,8 +1,6 @@
-const CACHE_NAME = 'iqro-quran-v12';
+const CACHE_NAME = 'iqro-quran-v13';
 const MUROTAL_AUDIO_CACHE = 'iqro-murotal-audio-v1';
 const ASSETS_TO_CACHE = [
-  '/',
-  '/index.html',
   '/manifest.json',
   '/favicon.gif',
   '/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg',
@@ -210,12 +208,17 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // HTML navigations: Network-First (8000ms) -> cached shell fallback for unstable connections
+  // HTML navigations: Network-First (8000ms, no-store) -> cached shell fallback for unstable connections
   if (request.mode === 'navigate') {
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {
         try {
-          const networkResponse = await fetchWithTimeout(request, 8000);
+          const freshReq = new Request(request.url, {
+            method: 'GET',
+            headers: request.headers,
+            cache: 'no-store',
+          });
+          const networkResponse = await fetchWithTimeout(freshReq, 8000);
           if (networkResponse && networkResponse.status === 200) {
             cache.put('/index.html', networkResponse.clone());
           }
