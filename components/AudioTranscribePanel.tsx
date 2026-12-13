@@ -1,10 +1,13 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Mic, StopCircle, Loader2, Copy, Check, Trash2, FileText, AlertCircle, Play, Pause, Upload, Radio } from 'lucide-react';
+import { Mic, StopCircle, Loader2, Copy, Check, Trash2, FileText, AlertCircle, Play, Pause, Upload, Radio, LogIn } from 'lucide-react';
 import { encodeAudio, transcribeAudioWithStatus } from '../services/geminiService';
 import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
 import AudioWaveform from './AudioWaveform';
 import { safePlayMedia } from '../utils/mediaPlayback';
 import RecordingTipsButton from './ui/RecordingTipsButton';
+import { useFirebase } from '../contexts/FirebaseContext';
+import { useUserAccount } from '../contexts/UserAccountContext';
+import { isGoogleOrGmailUser, resolveAiErrorPresentation } from '../utils/aiQuotaAuth';
 
 const HINT_TO_RECOGNITION_LANG: Record<string, string> = {
   Arabic: 'ar-SA',
@@ -20,6 +23,10 @@ const HINT_TO_BCP47: Record<string, string[]> = {
 
 const AudioTranscribePanel: React.FC = () => {
   const { t, currentLanguage } = useTranslation();
+  const { firebaseUser, isSigningIn, signInWithGoogle } = useFirebase();
+  const { currentAccount } = useUserAccount();
+  const isGoogleUser = isGoogleOrGmailUser(firebaseUser, currentAccount);
+
   const [transcribeMode, setTranscribeMode] = useState<'recorded' | 'live'>('live');
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
@@ -27,7 +34,15 @@ const AudioTranscribePanel: React.FC = () => {
   const [transcriptionText, setTranscriptionText] = useState<string>('');
   const [interimText, setInterimText] = useState<string>('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [requiresGoogleLogin, setRequiresGoogleLogin] = useState(false);
   const [infoNotice, setInfoNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isGoogleUser && requiresGoogleLogin) {
+      setErrorMessage(null);
+      setRequiresGoogleLogin(false);
+    }
+  }, [isGoogleUser, requiresGoogleLogin]);
   const [copied, setCopied] = useState(false);
   const [recordedUrl, setRecordedUrl] = useState<string | null>(null);
   const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null);
@@ -196,6 +211,7 @@ const AudioTranscribePanel: React.FC = () => {
           JSON.stringify({
             type: 'start',
             languageCodes: languageHint ? HINT_TO_BCP47[languageHint] || [] : [],
+            isGoogleUser,
           })
         );
       };
@@ -219,7 +235,14 @@ const AudioTranscribePanel: React.FC = () => {
             setIsRecording(true);
           } else if (msg.type === 'error') {
             setIsTranscribing(false);
-            setErrorMessage(msg.message || t('transcriptionErrorMsg' as TranslationKeys));
+            const presentation = resolveAiErrorPresentation({
+              error: msg,
+              isGoogleUser,
+              t,
+              fallbackKey: 'transcriptionErrorMsg',
+            });
+            setErrorMessage(presentation.message);
+            setRequiresGoogleLogin(presentation.requiresGoogleLogin);
             stopLiveStreaming();
           }
         } catch (err) {
@@ -259,6 +282,7 @@ const AudioTranscribePanel: React.FC = () => {
   // --- Mode 2: Pre-Recorded & Uploaded File Transcription (gemini-3.5-transcribe) ---
   const transcribeBlob = async (blob: Blob, mimeType: string) => {
     setIsTranscribing(true);
+    setRequiresGoogleLogin(false);
     try {
       const base64Audio = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
@@ -273,15 +297,33 @@ const AudioTranscribePanel: React.FC = () => {
         reader.readAsDataURL(blob);
       });
 
-      const result = await transcribeAudioWithStatus(base64Audio, mimeType, languageHint || undefined);
+      const result = await transcribeAudioWithStatus(
+        base64Audio,
+        mimeType,
+        languageHint || undefined,
+        { isGoogleUser }
+      );
       if (!result.unavailable) {
         setTranscriptionText(result.transcription);
+        if (result.switchedToFreeModel) {
+          setInfoNotice(t('aiQuotaUsingFreeGeminiNote'));
+        }
+      } else if (result.requiresGoogleLogin || (result.quotaExceeded && !isGoogleUser)) {
+        await new Promise((r) => setTimeout(r, 200));
+        const localText = localTranscriptRef.current.trim();
+        if (localText) {
+          setTranscriptionText(localText);
+        }
+        setErrorMessage(t('aiQuotaGoogleLoginRequired'));
+        setRequiresGoogleLogin(true);
       } else {
         await new Promise((r) => setTimeout(r, 250));
         const localText = localTranscriptRef.current.trim();
         if (localText) {
           setTranscriptionText(localText);
           setInfoNotice(t('usingLocalRecorder' as TranslationKeys));
+        } else if (result.quotaExceeded) {
+          setInfoNotice(t('aiQuotaTemporarilyBusy'));
         } else {
           setInfoNotice(t('automaticallyUsingLocalRecorder' as TranslationKeys));
         }
@@ -292,7 +334,14 @@ const AudioTranscribePanel: React.FC = () => {
       if (localText) {
         setTranscriptionText(localText);
       } else {
-        setErrorMessage(err?.message || t('transcriptionErrorMsg' as TranslationKeys));
+        const presentation = resolveAiErrorPresentation({
+          error: err,
+          isGoogleUser,
+          t,
+          fallbackKey: 'transcriptionErrorMsg',
+        });
+        setErrorMessage(presentation.message);
+        setRequiresGoogleLogin(presentation.requiresGoogleLogin);
       }
     } finally {
       setIsTranscribing(false);
@@ -301,6 +350,7 @@ const AudioTranscribePanel: React.FC = () => {
 
   const startRecording = async () => {
     setErrorMessage(null);
+    setRequiresGoogleLogin(false);
     setInfoNotice(null);
     if (recordedUrl) {
       URL.revokeObjectURL(recordedUrl);
@@ -362,10 +412,11 @@ const AudioTranscribePanel: React.FC = () => {
     e.target.value = '';
     if (!file) return;
     if (file.size > 18 * 1024 * 1024) {
-      setErrorMessage('Ukuran file audio maksimal 18 MB.');
+      setErrorMessage(t('transcribeFileSizeErr'));
       return;
     }
     setErrorMessage(null);
+    setRequiresGoogleLogin(false);
     setInfoNotice(null);
     if (recordedUrl) {
       URL.revokeObjectURL(recordedUrl);
@@ -390,6 +441,7 @@ const AudioTranscribePanel: React.FC = () => {
     setTranscriptionText('');
     setInterimText('');
     setErrorMessage(null);
+    setRequiresGoogleLogin(false);
     setInfoNotice(null);
     if (recordedUrl) {
       URL.revokeObjectURL(recordedUrl);
@@ -435,7 +487,7 @@ const AudioTranscribePanel: React.FC = () => {
             }`}
           >
             <Radio size={14} />
-            <span>Live Streaming (Real-Time)</span>
+            <span>{t('transcribeModeLive')}</span>
           </button>
           <button
             type="button"
@@ -448,13 +500,13 @@ const AudioTranscribePanel: React.FC = () => {
             }`}
           >
             <Upload size={14} />
-            <span>Rekam / Unggah Audio</span>
+            <span>{t('transcribeModeRecordUpload')}</span>
           </button>
         </div>
 
         <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-lg mx-auto">
           {transcribeMode === 'live'
-            ? 'Transkripsi ucapan Arab, Indonesia, atau Inggris secara langsung dan real-time saat Anda berbicara.'
+            ? t('transcribeLiveInstruction')
             : t('transcribeInstruction' as TranslationKeys)}
         </p>
 
@@ -526,12 +578,12 @@ const AudioTranscribePanel: React.FC = () => {
               {isRecording ? (
                 <>
                   <StopCircle size={22} fill="currentColor" className="shrink-0" />
-                  <span>Hentikan Live Transkrip</span>
+                  <span>{t('stopLiveTranscribe')}</span>
                 </>
               ) : (
                 <>
                   <Radio size={22} className="shrink-0" />
-                  <span>Mulai Transkrip Live</span>
+                  <span>{t('startLiveTranscribe')}</span>
                 </>
               )}
             </button>
@@ -576,7 +628,7 @@ const AudioTranscribePanel: React.FC = () => {
                 className="px-4 py-3.5 rounded-2xl font-bold text-sm border border-emerald-600/30 bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 flex items-center gap-2 min-h-[44px] disabled:opacity-50"
               >
                 <Upload size={18} />
-                <span>Unggah File Audio</span>
+                <span>{t('uploadAudioFile')}</span>
               </button>
             </>
           )}
@@ -590,9 +642,22 @@ const AudioTranscribePanel: React.FC = () => {
         )}
 
         {errorMessage && (
-          <div className="p-3 bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 rounded-xl flex items-center justify-center gap-2 text-xs sm:text-sm max-w-md mx-auto">
-            <AlertCircle size={18} className="shrink-0" />
-            <span className="break-words min-w-0">{errorMessage}</span>
+          <div className="p-3 bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 rounded-xl flex flex-wrap items-center justify-between gap-2.5 text-xs sm:text-sm max-w-md mx-auto text-left">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <AlertCircle size={18} className="shrink-0" />
+              <span className="break-words min-w-0">{errorMessage}</span>
+            </div>
+            {requiresGoogleLogin && !isGoogleUser && (
+              <button
+                type="button"
+                disabled={isSigningIn}
+                onClick={() => void signInWithGoogle()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-dark text-white text-xs font-bold hover:opacity-90 disabled:opacity-50 shrink-0"
+              >
+                <LogIn size={13} />
+                <span>{isSigningIn ? t('authGoogleSigningIn') : t('authGoogleLoginBtn')}</span>
+              </button>
+            )}
           </div>
         )}
       </div>
