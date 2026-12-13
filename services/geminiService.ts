@@ -3,6 +3,7 @@ import {
   speakWithWebSpeech,
   stopWebSpeech,
 } from '../utils/webSpeech';
+import { extractSafeErrorText, isQuotaErrorLike } from '../utils/aiQuotaAuth';
 
 // Audio Decoding Functions (as per guidelines)
 export function decodeAudio(base64: string): Uint8Array {
@@ -61,29 +62,58 @@ async function parseJsonResponse<T>(response: Response, context: string): Promis
   const contentType = response.headers.get('content-type') || '';
 
   if (!response.ok) {
-    let errMsg = `${context} error (${response.status})`;
+    let errMsg = `${context} error`;
+    let errCode: string | undefined;
+    let quotaExceeded = response.status === 429;
+    let requiresGoogleLogin = false;
+
     if (trimmed && !trimmed.startsWith('<')) {
       try {
         const errData = JSON.parse(trimmed);
+        errCode =
+          typeof errData?.code === 'string'
+            ? errData.code
+            : typeof errData?.error?.status === 'string'
+            ? errData.error.status
+            : undefined;
+        requiresGoogleLogin = Boolean(errData?.requiresGoogleLogin);
+        quotaExceeded =
+          quotaExceeded ||
+          Boolean(errData?.quotaExceeded) ||
+          requiresGoogleLogin ||
+          isQuotaErrorLike(errData);
+
         const rawErr = errData?.error?.message || errData?.error || errData?.message;
         if (typeof rawErr === 'string' && rawErr.trim()) {
           if (rawErr.trim().startsWith('{')) {
             try {
               const nested = JSON.parse(rawErr.trim());
-              errMsg = nested?.error?.message || nested?.message || rawErr.trim();
+              const nestedMsg = nested?.error?.message || nested?.message || rawErr.trim();
+              quotaExceeded = quotaExceeded || isQuotaErrorLike(nestedMsg);
+              errMsg = extractSafeErrorText(nestedMsg, errMsg);
             } catch {
-              errMsg = rawErr.trim();
+              errMsg = extractSafeErrorText(rawErr.trim(), errMsg);
             }
           } else {
-            errMsg = rawErr.trim();
+            quotaExceeded = quotaExceeded || isQuotaErrorLike(rawErr);
+            errMsg = extractSafeErrorText(rawErr.trim(), errMsg);
           }
         }
       } catch {
-        errMsg = `${errMsg}: ${trimmed.slice(0, 120)}`;
+        quotaExceeded = quotaExceeded || isQuotaErrorLike(trimmed);
+        errMsg = extractSafeErrorText(trimmed, errMsg);
       }
     }
-    const err = new Error(errMsg) as Error & { status?: number };
+    const err = new Error(errMsg) as Error & {
+      status?: number;
+      code?: string;
+      quotaExceeded?: boolean;
+      requiresGoogleLogin?: boolean;
+    };
     err.status = response.status;
+    err.code = errCode;
+    err.quotaExceeded = quotaExceeded;
+    err.requiresGoogleLogin = requiresGoogleLogin;
     throw err;
   }
 
@@ -372,13 +402,19 @@ export interface TranscriptionResult {
   transcription: string;
   unavailable: boolean;
   message?: string;
+  quotaExceeded?: boolean;
+  requiresGoogleLogin?: boolean;
+  model?: string;
+  switchedToFreeModel?: boolean;
 }
 
 export const transcribeAudioWithStatus = async (
   audioBase64: string,
   mimeType: string,
-  languageHint?: string
+  languageHint?: string,
+  options?: { isGoogleUser?: boolean }
 ): Promise<TranscriptionResult> => {
+  const isGoogleUser = Boolean(options?.isGoogleUser);
   if (transcriptionApiUnavailable) {
     return {
       transcription: '',
@@ -390,8 +426,11 @@ export const transcribeAudioWithStatus = async (
   try {
     const response = await fetch('/api/gemini/transcribe', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ audioBase64, mimeType, languageHint }),
+      headers: {
+        'Content-Type': 'application/json',
+        ...(isGoogleUser ? { 'X-Iqro-Auth-Type': 'google' } : {}),
+      },
+      body: JSON.stringify({ audioBase64, mimeType, languageHint, isGoogleUser }),
     });
 
     if (response.status === 401 || response.status === 403) {
@@ -407,27 +446,42 @@ export const transcribeAudioWithStatus = async (
       transcription?: string | null;
       unavailable?: boolean;
       message?: string;
+      model?: string;
+      switchedToFreeModel?: boolean;
+      quotaExceeded?: boolean;
+      requiresGoogleLogin?: boolean;
     }>(response, 'Transcription API');
 
     if (data.unavailable) {
-      transcriptionApiUnavailable = true;
+      if (!data.quotaExceeded && !data.requiresGoogleLogin) {
+        transcriptionApiUnavailable = true;
+      }
       return {
         transcription: '',
         unavailable: true,
-        message: data.message,
+        quotaExceeded: Boolean(data.quotaExceeded),
+        requiresGoogleLogin: Boolean(data.requiresGoogleLogin),
+        message: extractSafeErrorText(data.message, 'Cloud transcription unavailable.'),
       };
     }
 
     return {
       transcription: data.transcription ?? '',
       unavailable: false,
+      model: data.model,
+      switchedToFreeModel: Boolean(data.switchedToFreeModel),
     };
   } catch (err: any) {
-    console.warn('Cloud transcription request failed; using local fallback:', err?.message || err);
+    const quotaExceeded = err?.status === 429 || Boolean(err?.quotaExceeded) || isQuotaErrorLike(err);
+    const requiresGoogleLogin =
+      Boolean(err?.requiresGoogleLogin) || (quotaExceeded && !isGoogleUser);
+    console.warn('Cloud transcription request failed:', err?.code || err?.status || 'network');
     return {
       transcription: '',
       unavailable: true,
-      message: err?.message,
+      quotaExceeded,
+      requiresGoogleLogin,
+      message: extractSafeErrorText(err?.message, ''),
     };
   }
 };
@@ -435,8 +489,9 @@ export const transcribeAudioWithStatus = async (
 export const transcribeAudio = async (
   audioBase64: string,
   mimeType: string,
-  languageHint?: string
+  languageHint?: string,
+  options?: { isGoogleUser?: boolean }
 ): Promise<string> => {
-  const res = await transcribeAudioWithStatus(audioBase64, mimeType, languageHint);
+  const res = await transcribeAudioWithStatus(audioBase64, mimeType, languageHint, options);
   return res.transcription;
 };

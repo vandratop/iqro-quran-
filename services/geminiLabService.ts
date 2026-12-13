@@ -1,3 +1,9 @@
+import {
+  type AiServiceError,
+  extractSafeErrorText,
+  isQuotaErrorLike,
+} from "../utils/aiQuotaAuth";
+
 export type ChatMode = "smart" | "deep" | "fast";
 export type ChatPersona = "general" | "tajwid" | "iqro" | "tafsir";
 
@@ -37,20 +43,75 @@ export interface EmbedSearchResult {
   matchPercent: number;
 }
 
-async function parseApiError(response: Response, fallback: string): Promise<string> {
+function buildAiServiceError(
+  message: string,
+  meta?: {
+    status?: number;
+    code?: string;
+    quotaExceeded?: boolean;
+    requiresGoogleLogin?: boolean;
+  }
+): AiServiceError {
+  const err = new Error(message) as AiServiceError;
+  if (meta?.status) err.status = meta.status;
+  if (meta?.code) err.code = meta.code;
+  if (typeof meta?.quotaExceeded === "boolean") err.quotaExceeded = meta.quotaExceeded;
+  if (typeof meta?.requiresGoogleLogin === "boolean") {
+    err.requiresGoogleLogin = meta.requiresGoogleLogin;
+  }
+  return err;
+}
+
+async function parseApiError(response: Response, fallback: string): Promise<AiServiceError> {
   const raw = await response.text().catch(() => "");
   const trimmed = raw.trim();
+  const status = response.status;
+
   if (!trimmed || trimmed.startsWith("<")) {
-    return `${fallback} (HTTP ${response.status})`;
+    return buildAiServiceError(fallback, {
+      status,
+      quotaExceeded: status === 429,
+    });
   }
+
   try {
     const parsed = JSON.parse(trimmed);
-    const msg = parsed?.error?.message || parsed?.error || parsed?.message;
-    if (typeof msg === "string" && msg.trim()) return msg.trim();
+    const inner = parsed?.error && typeof parsed.error === "object" ? parsed.error : parsed;
+    const rawMsg =
+      typeof parsed?.error === "string"
+        ? parsed.error
+        : typeof inner?.message === "string"
+        ? inner.message
+        : typeof parsed?.message === "string"
+        ? parsed.message
+        : "";
+    const code =
+      typeof parsed?.code === "string"
+        ? parsed.code
+        : typeof inner?.status === "string"
+        ? inner.status
+        : undefined;
+    const quotaExceeded =
+      status === 429 ||
+      Boolean(parsed?.quotaExceeded) ||
+      Boolean(parsed?.requiresGoogleLogin) ||
+      isQuotaErrorLike({ status, code, message: rawMsg || trimmed });
+    const requiresGoogleLogin =
+      Boolean(parsed?.requiresGoogleLogin) || code === "QUOTA_EXCEEDED_GUEST";
+
+    return buildAiServiceError(extractSafeErrorText(rawMsg, fallback), {
+      status,
+      code,
+      quotaExceeded,
+      requiresGoogleLogin,
+    });
   } catch {
-    return trimmed.slice(0, 180);
+    const quotaExceeded = status === 429 || isQuotaErrorLike(trimmed);
+    return buildAiServiceError(extractSafeErrorText(trimmed, fallback), {
+      status,
+      quotaExceeded,
+    });
   }
-  return `${fallback} (HTTP ${response.status})`;
 }
 
 export async function streamGeminiChat(
@@ -60,19 +121,23 @@ export async function streamGeminiChat(
     persona: ChatPersona;
     mode: ChatMode;
     language: string;
+    isGoogleUser?: boolean;
   },
-  onChunk: (partialText: string, model: string) => void,
+  onChunk: (partialText: string, model: string, switchedToFreeModel?: boolean) => void,
   signal?: AbortSignal
-): Promise<{ fullText: string; model: string }> {
+): Promise<{ fullText: string; model: string; switchedToFreeModel: boolean }> {
   const response = await fetch("/api/gemini/chat", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...(params.isGoogleUser ? { "X-Iqro-Auth-Type": "google" } : {}),
+    },
     body: JSON.stringify({ ...params, stream: true }),
     signal,
   });
 
   if (!response.ok) {
-    throw new Error(await parseApiError(response, "Failed to reach AI Chatbot"));
+    throw await parseApiError(response, "Failed to reach AI Chatbot");
   }
 
   const reader = response.body?.getReader();
@@ -84,6 +149,7 @@ export async function streamGeminiChat(
   let buffer = "";
   let accumulated = "";
   let activeModel = params.mode === "fast" ? "gemini-3.5-flash-lite" : "gemini-4-hydrogen";
+  let switchedToFreeModel = false;
 
   while (true) {
     const { done, value } = await reader.read();
@@ -104,36 +170,53 @@ export async function streamGeminiChat(
           text?: string;
           done?: boolean;
           error?: string;
+          code?: string;
+          quotaExceeded?: boolean;
+          requiresGoogleLogin?: boolean;
           model?: string;
+          switchedToFreeModel?: boolean;
         };
         if (parsed.error) {
-          throw new Error(parsed.error);
+          throw buildAiServiceError(extractSafeErrorText(parsed.error, "Failed to reach AI Chatbot"), {
+            status: parsed.quotaExceeded ? 429 : 500,
+            code: parsed.code,
+            quotaExceeded: parsed.quotaExceeded,
+            requiresGoogleLogin: parsed.requiresGoogleLogin,
+          });
         }
         if (parsed.model) {
           activeModel = parsed.model;
         }
+        if (parsed.switchedToFreeModel) {
+          switchedToFreeModel = true;
+          onChunk(accumulated, activeModel, true);
+        }
         if (parsed.text) {
           accumulated += parsed.text;
-          onChunk(accumulated, activeModel);
+          onChunk(accumulated, activeModel, switchedToFreeModel);
         }
       }
     }
   }
 
-  return { fullText: accumulated, model: activeModel };
+  return { fullText: accumulated, model: activeModel, switchedToFreeModel };
 }
 
 export async function runGeminiDecisions(params: {
   input: string | Array<{ type: string; text?: string }>;
   questions: Record<string, DecisionQuestionInput>;
+  isGoogleUser?: boolean;
 }): Promise<{ model: string; answers: Record<string, DecisionAnswerResult> }> {
   const response = await fetch("/api/gemini/decisions", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...(params.isGoogleUser ? { "X-Iqro-Auth-Type": "google" } : {}),
+    },
     body: JSON.stringify(params),
   });
   if (!response.ok) {
-    throw new Error(await parseApiError(response, "Decisions API request failed"));
+    throw await parseApiError(response, "Decisions API request failed");
   }
   return response.json();
 }
@@ -148,6 +231,7 @@ export async function runSemanticEmbedSearch(params: {
   customCandidates?: string[];
   topK?: number;
   targetLanguage?: string;
+  isGoogleUser?: boolean;
 }): Promise<{
   model: string;
   mode: "corpus" | "custom";
@@ -157,11 +241,14 @@ export async function runSemanticEmbedSearch(params: {
 }> {
   const response = await fetch("/api/gemini/embed-search", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...(params.isGoogleUser ? { "X-Iqro-Auth-Type": "google" } : {}),
+    },
     body: JSON.stringify(params),
   });
   if (!response.ok) {
-    throw new Error(await parseApiError(response, "Semantic search failed"));
+    throw await parseApiError(response, "Semantic search failed");
   }
   return response.json();
 }
