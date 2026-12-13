@@ -81,6 +81,9 @@ import {
     uploadDriveMultipartFile,
     safeHttpsUrl,
 } from '../services/googleWorkspaceApi';
+import { useFirebase } from '../contexts/FirebaseContext';
+import { useUserAccount } from '../contexts/UserAccountContext';
+import { isGoogleOrGmailUser } from '../utils/aiQuotaAuth';
 
 interface AyahForQuiz {
     number: number;
@@ -103,6 +106,9 @@ interface PendingRecitationResult {
 const SetoranBerhadiah: React.FC = () => {
     const navigate = useNavigate();
     const { t, currentLanguage } = useTranslation();
+    const { firebaseUser } = useFirebase();
+    const { currentAccount } = useUserAccount();
+    const isGoogleUser = isGoogleOrGmailUser(firebaseUser, currentAccount);
 
     const [surahs, setSurahs] = useState<any[]>([]);
     const [selectedSurahNumber, setSelectedSurahNumber] = useState<number | null>(null);
@@ -462,6 +468,7 @@ const SetoranBerhadiah: React.FC = () => {
                         languageHint: 'Arabic',
                         responseLanguage: activeLanguageName,
                         recognizedTranscript: finalTranscript,
+                        isGoogleUser,
                     });
                     const localizedText = analysis.feedbackKey
                         ? t(analysis.feedbackKey as TranslationKeys, analysis.feedbackParams)
