@@ -31,6 +31,9 @@ import {
     languages,
 } from '../../contexts/LanguageContext';
 import { IqroLevelData, IqroItem } from '../../types';
+import { useFirebase } from '../../contexts/FirebaseContext';
+import { useUserAccount } from '../../contexts/UserAccountContext';
+import { isGoogleOrGmailUser } from '../../utils/aiQuotaAuth';
 import {
     analyzeRecitation,
     processAudioForGemini,
@@ -88,6 +91,9 @@ const PracticeView: React.FC<PracticeViewProps> = ({
     const { progress, getLastPageForLevel } = useIqroProgress();
     const { savePracticeScore, getPageScore } = useIqroScores();
     const { t, currentLanguage } = useTranslation();
+    const { firebaseUser } = useFirebase();
+    const { currentAccount } = useUserAccount();
+    const isGoogleUser = isGoogleOrGmailUser(firebaseUser, currentAccount);
 
     const totalPages = levelData.sections.length;
     const [selectedPageIdx, setSelectedPageIdx] = useState<number>(() => {
@@ -393,6 +399,7 @@ const PracticeView: React.FC<PracticeViewProps> = ({
                         languageHint: 'Arabic',
                         responseLanguage: activeLanguageName,
                         recognizedTranscript: finalTranscript,
+                        isGoogleUser,
                     });
                     setLastAnalysis(result);
                     markItemPracticed(itemIdx, result.score);
