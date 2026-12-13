@@ -31,9 +31,6 @@ import {
     languages,
 } from '../../contexts/LanguageContext';
 import { IqroLevelData, IqroItem } from '../../types';
-import { useFirebase } from '../../contexts/FirebaseContext';
-import { useUserAccount } from '../../contexts/UserAccountContext';
-import { isGoogleOrGmailUser } from '../../utils/aiQuotaAuth';
 import {
     analyzeRecitation,
     processAudioForGemini,
@@ -61,6 +58,9 @@ import {
     OfflineRecordingMeta,
     OFFLINE_RECORDINGS_EVENT,
 } from '../../utils/offlineRecordingStore';
+import { useFirebase } from '../../contexts/FirebaseContext';
+import { useUserAccount } from '../../contexts/UserAccountContext';
+import { getGeminiAuthMode, isGoogleOrGmailUser } from '../../utils/authHelpers';
 
 interface PracticeViewProps {
     levelData: IqroLevelData;
@@ -94,6 +94,7 @@ const PracticeView: React.FC<PracticeViewProps> = ({
     const { firebaseUser } = useFirebase();
     const { currentAccount } = useUserAccount();
     const isGoogleUser = isGoogleOrGmailUser(firebaseUser, currentAccount);
+    const authMode = getGeminiAuthMode(firebaseUser, currentAccount);
 
     const totalPages = levelData.sections.length;
     const [selectedPageIdx, setSelectedPageIdx] = useState<number>(() => {
@@ -399,7 +400,7 @@ const PracticeView: React.FC<PracticeViewProps> = ({
                         languageHint: 'Arabic',
                         responseLanguage: activeLanguageName,
                         recognizedTranscript: finalTranscript,
-                        isGoogleUser,
+                        authMode,
                     });
                     setLastAnalysis(result);
                     markItemPracticed(itemIdx, result.score);
@@ -540,12 +541,18 @@ const PracticeView: React.FC<PracticeViewProps> = ({
         return lastAnalysis.feedback;
     }, [lastAnalysis, t]);
 
-    const getFallbackNoticeKey = (reason?: RecitationFallbackReason | null): TranslationKeys => {
+    const getFallbackNoticeKey = (
+        reason?: RecitationFallbackReason | null,
+        requiresGoogleLogin?: boolean
+    ): TranslationKeys => {
         if (reason === 'offline') return 'practiceOfflineReasonNotice' as TranslationKeys;
         if (reason === 'network' || reason === 'server') {
             return 'practiceNetworkErrorNotice' as TranslationKeys;
         }
-        return 'practiceQuotaLimitNotice' as TranslationKeys;
+        if (!isGoogleUser || requiresGoogleLogin) {
+            return 'aiLabGoogleLoginRequired' as TranslationKeys;
+        }
+        return 'aiLabQuotaBusyRetry' as TranslationKeys;
     };
 
     if (!activeSection) {
@@ -778,7 +785,12 @@ const PracticeView: React.FC<PracticeViewProps> = ({
                                         <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-xs flex items-start gap-2">
                                             <AlertTriangle size={16} className="shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
                                             <p className="leading-relaxed font-medium">
-                                                {t(getFallbackNoticeKey(lastAnalysis.fallbackReason))}
+                                                {t(
+                                                    getFallbackNoticeKey(
+                                                        lastAnalysis.fallbackReason,
+                                                        lastAnalysis.requiresGoogleLogin
+                                                    )
+                                                )}
                                             </p>
                                         </div>
                                     )}
