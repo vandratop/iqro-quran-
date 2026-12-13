@@ -1,6 +1,6 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { Mic, StopCircle, Trash2, Download, Loader2, AlertCircle, Headphones, MessageSquareText, Play, Pause, X, FileText, LogIn } from 'lucide-react';
+import { Mic, StopCircle, Trash2, Download, Loader2, AlertCircle, Headphones, MessageSquareText, Play, Pause, X, FileText } from 'lucide-react';
 import { encodeAudio, decodeAudio, decodeAudioData } from '../services/geminiService';
 import { useTranslation, TranslationKeys, languages } from '../contexts/LanguageContext';
 import { analyzeRecitation, processAudioForGemini, RecitationAnalysisResponse } from '../services/vocalStudioService';
@@ -15,16 +15,16 @@ import RecordingTipsButton from '../components/ui/RecordingTipsButton';
 import { saveRecordingOffline } from '../utils/offlineRecordingStore';
 import { useFirebase } from '../contexts/FirebaseContext';
 import { useUserAccount } from '../contexts/UserAccountContext';
-import { isGoogleOrGmailUser } from '../utils/aiQuotaAuth';
+import { formatGeminiUiError, getGeminiAuthMode, isGoogleOrGmailUser } from '../utils/authHelpers';
 
 const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for consistency with pages
   const { t, currentLanguage } = useTranslation();
-  const { firebaseUser, isSigningIn, signInWithGoogle } = useFirebase();
+  const { firebaseUser } = useFirebase();
   const { currentAccount } = useUserAccount();
   const isGoogleUser = isGoogleOrGmailUser(firebaseUser, currentAccount);
+  const authMode = getGeminiAuthMode(firebaseUser, currentAccount);
   const { isVocalStudioApiHealthy, setVocalStudioApiHealthy, triggerApiHealthCheck } = useApiHealth();
   const [studioMode, setStudioMode] = useState<'live' | 'transcribe'>('live');
-  const [requiresGoogleNotice, setRequiresGoogleNotice] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [feedback, setFeedback] = useState<string>('');
@@ -218,7 +218,7 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
           type: 'start',
           systemInstruction: t('recordingSystemInstruction' as TranslationKeys),
           voiceName,
-          isGoogleUser,
+          authMode,
           ...(liveThinkingLevel !== 'MINIMAL' ? { thinkingLevel: liveThinkingLevel } : {}),
         }));
       };
@@ -277,17 +277,10 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
             setFeedback(t('aiFeedbackComplete' as TranslationKeys));
           } else if (msg.type === 'fallback' || msg.type === 'error') {
             if (msg.type === 'error') {
-              console.warn("Live API fallback triggered:", msg.code || 'error');
-            }
-            if (msg.requiresGoogleLogin && !isGoogleUser) {
-              setRequiresGoogleNotice(true);
+              console.warn("Live API fallback triggered:", msg.message);
             }
             isFallingBack = true;
-            setFeedback(
-              msg.requiresGoogleLogin && !isGoogleUser
-                ? t('aiQuotaGoogleLoginRequired')
-                : t('usingLocalRecorder' as TranslationKeys)
-            );
+            setFeedback(t('usingLocalRecorder' as TranslationKeys));
             setVocalStudioApiHealthy(false);
             stopLiveSession();
             startHapticFeedback([100, 30, 100]);
@@ -404,27 +397,31 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
             mimeType: blob.type || 'audio/webm',
             languageHint: 'Arabic',
             responseLanguage: cleanLang,
-            isGoogleUser,
+            authMode,
           });
           setAnalysisResult(analysis);
-          if (analysis.requiresGoogleLogin && !isGoogleUser) {
-            setRequiresGoogleNotice(true);
-          } else {
-            setRequiresGoogleNotice(false);
-          }
           const localizedFb = analysis.feedbackKey
             ? t(analysis.feedbackKey as TranslationKeys, analysis.feedbackParams)
             : analysis.feedback;
-          setFeedback(localizedFb);
+          const quotaNotice =
+            analysis.isFallback && analysis.fallbackReason === 'quota'
+              ? !isGoogleUser || analysis.requiresGoogleLogin
+                ? t('aiLabGoogleLoginRequired' as TranslationKeys)
+                : t('aiLabQuotaBusyRetry' as TranslationKeys)
+              : null;
 
           if (analysis.error) {
             setVocalStudioApiHealthy(false);
             setFeedback(
-              analysis.requiresGoogleLogin && !isGoogleUser
-                ? t('aiQuotaGoogleLoginRequired')
-                : t('failedToAnalyzeRecording' as TranslationKeys)
+              formatGeminiUiError(
+                analysis.error,
+                isGoogleUser,
+                t,
+                t('failedToAnalyzeRecording' as TranslationKeys)
+              )
             );
           } else {
+            setFeedback(quotaNotice || localizedFb);
             if (analysis.isFallback) {
               setVocalStudioApiHealthy(false);
             }
@@ -694,23 +691,6 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
             {isProcessing ? <Loader2 size={24} className="animate-spin" /> : (isRecording ? <><StopCircle size={22} fill="currentColor" className="shrink-0" /> <span>{t('stopRecording' as TranslationKeys)}</span></> : <><Mic size={22} className="shrink-0" /> <span>{t('startRecordingLocal' as TranslationKeys)}</span></>)}
           </button>
         )}
-        {requiresGoogleNotice && !isGoogleUser && (
-            <div className="mt-4 p-3 bg-amber-50 dark:bg-amber-900/20 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/40 rounded-lg flex flex-wrap items-center justify-between gap-2.5 text-xs sm:text-sm text-left">
-                <div className="flex items-center gap-2 min-w-0 flex-1">
-                    <AlertCircle size={18} className="shrink-0" />
-                    <span className="break-words">{t('aiQuotaGoogleLoginRequired')}</span>
-                </div>
-                <button
-                    type="button"
-                    disabled={isSigningIn}
-                    onClick={() => void signInWithGoogle()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-dark text-white text-xs font-bold hover:opacity-90 disabled:opacity-50 shrink-0"
-                >
-                    <LogIn size={13} />
-                    <span>{isSigningIn ? t('authGoogleSigningIn') : t('authGoogleLoginBtn')}</span>
-                </button>
-            </div>
-        )}
         {!isVocalStudioApiHealthy && !isLocalRecordingFallback && (
             <div className="mt-4 p-3 bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 rounded-lg flex flex-wrap items-center gap-2 text-xs sm:text-sm text-left">
                 <AlertCircle size={20} className="shrink-0" />
@@ -758,6 +738,16 @@ const Rekam: React.FC = () => { // Renamed from RecordingModule to Rekam for con
                             hint={t('waveformClickToSeek' as TranslationKeys)}
                           />
                         )}
+                         {analysisResult?.isFallback && analysisResult.fallbackReason === 'quota' && (
+                           <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-xs flex items-start gap-2">
+                             <AlertCircle size={15} className="shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                             <span className="leading-relaxed font-medium">
+                               {!isGoogleUser || analysisResult.requiresGoogleLogin
+                                 ? t('aiLabGoogleLoginRequired' as TranslationKeys)
+                                 : t('aiLabQuotaBusyRetry' as TranslationKeys)}
+                             </span>
+                           </div>
+                         )}
                          <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed pt-2 break-words">
                             {analysisResult?.feedbackKey
                               ? t(analysisResult.feedbackKey as TranslationKeys, analysisResult.feedbackParams)

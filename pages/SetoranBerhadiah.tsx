@@ -83,7 +83,7 @@ import {
 } from '../services/googleWorkspaceApi';
 import { useFirebase } from '../contexts/FirebaseContext';
 import { useUserAccount } from '../contexts/UserAccountContext';
-import { isGoogleOrGmailUser } from '../utils/aiQuotaAuth';
+import { getGeminiAuthMode, isGoogleOrGmailUser } from '../utils/authHelpers';
 
 interface AyahForQuiz {
     number: number;
@@ -109,6 +109,7 @@ const SetoranBerhadiah: React.FC = () => {
     const { firebaseUser } = useFirebase();
     const { currentAccount } = useUserAccount();
     const isGoogleUser = isGoogleOrGmailUser(firebaseUser, currentAccount);
+    const authMode = getGeminiAuthMode(firebaseUser, currentAccount);
 
     const [surahs, setSurahs] = useState<any[]>([]);
     const [selectedSurahNumber, setSelectedSurahNumber] = useState<number | null>(null);
@@ -468,7 +469,7 @@ const SetoranBerhadiah: React.FC = () => {
                         languageHint: 'Arabic',
                         responseLanguage: activeLanguageName,
                         recognizedTranscript: finalTranscript,
-                        isGoogleUser,
+                        authMode,
                     });
                     const localizedText = analysis.feedbackKey
                         ? t(analysis.feedbackKey as TranslationKeys, analysis.feedbackParams)
@@ -748,12 +749,18 @@ const SetoranBerhadiah: React.FC = () => {
         return analysisResult.feedback;
     }, [analysisResult, t]);
 
-    const getFallbackNoticeKey = (reason?: RecitationFallbackReason | null): TranslationKeys => {
+    const getFallbackNoticeKey = (
+        reason?: RecitationFallbackReason | null,
+        requiresGoogleLogin?: boolean
+    ): TranslationKeys => {
         if (reason === 'offline') return 'practiceOfflineReasonNotice' as TranslationKeys;
         if (reason === 'network' || reason === 'server') {
             return 'practiceNetworkErrorNotice' as TranslationKeys;
         }
-        return 'practiceQuotaLimitNotice' as TranslationKeys;
+        if (!isGoogleUser || requiresGoogleLogin) {
+            return 'aiLabGoogleLoginRequired' as TranslationKeys;
+        }
+        return 'aiLabQuotaBusyRetry' as TranslationKeys;
     };
 
     const handleUserNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1392,7 +1399,12 @@ const SetoranBerhadiah: React.FC = () => {
                                 className="shrink-0 mt-0.5 text-amber-600 dark:text-amber-400"
                             />
                             <p className="leading-relaxed font-medium">
-                                {t(getFallbackNoticeKey(analysisResult.fallbackReason))}
+                                {t(
+                                    getFallbackNoticeKey(
+                                        analysisResult.fallbackReason,
+                                        analysisResult.requiresGoogleLogin
+                                    )
+                                )}
                             </p>
                         </div>
                     )}
