@@ -19,23 +19,6 @@
         {
           "key": "Cache-Control",
           "value": "no-cache, no-store, must-revalidate"
-        },
-        {
-          "key": "CDN-Cache-Control",
-          "value": "no-store"
-        }
-      ]
-    },
-    {
-      "source": "/index.html",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "no-cache, no-store, must-revalidate"
-        },
-        {
-          "key": "CDN-Cache-Control",
-          "value": "no-store"
         }
       ]
     },
@@ -45,10 +28,15 @@
         {
           "key": "Cache-Control",
           "value": "no-cache, no-store, must-revalidate"
-        },
+        }
+      ]
+    },
+    {
+      "source": "/index.html",
+      "headers": [
         {
-          "key": "CDN-Cache-Control",
-          "value": "no-store"
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
         }
       ]
     },
@@ -58,28 +46,11 @@
         {
           "key": "Cache-Control",
           "value": "no-cache, no-store, must-revalidate"
-        },
-        {
-          "key": "CDN-Cache-Control",
-          "value": "no-store"
         }
       ]
     },
     {
-      "source": "/version.json",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "no-cache, no-store, must-revalidate"
-        },
-        {
-          "key": "CDN-Cache-Control",
-          "value": "no-store"
-        }
-      ]
-    },
-    {
-      "source": "/assets/([^/]+\\.(?:js|css|mjs))",
+      "source": "/assets/(.*)",
       "headers": [
         {
           "key": "Cache-Control",
@@ -90,11 +61,43 @@
   ],
   "rewrites": [
     {
+      "source": "/api/device-locale",
+      "destination": "/api/health?route=device-locale"
+    },
+    {
+      "source": "/api/client-ip",
+      "destination": "/api/health?route=client-ip"
+    },
+    {
+      "source": "/api/auth/:path*",
+      "destination": "/api/auth?action=:path*"
+    },
+    {
+      "source": "/api/admin-dev/:path*",
+      "destination": "/api/admin-dev?path=:path*"
+    },
+    {
+      "source": "/api/pi/:path*",
+      "destination": "/api/pi?path=:path*"
+    },
+    {
+      "source": "/api/gemini/:path*",
+      "destination": "/api/gemini?action=:path*"
+    },
+    {
+      "source": "/api/alquran/:path*",
+      "destination": "/api/quran?alquranPath=:path*"
+    },
+    {
+      "source": "/api/quran-audio/:ayahNum",
+      "destination": "/api/quran?audioAyah=:ayahNum"
+    },
+    {
       "source": "/__/auth/:path*",
       "destination": "https://gen-lang-client-0034257006.firebaseapp.com/__/auth/:path*"
     },
     {
-      "source": "/((?!api/|assets/|__|manifest\\.json|version\\.json|sw\\.js|favicon\\.gif|robots\\.txt|sitemap\\.xml).*)",
+      "source": "/((?!api/|assets/|__|manifest\\.json|sw\\.js|favicon\\.gif|robots\\.txt|sitemap\\.xml).*)",
       "destination": "/index.html"
     }
   ]
