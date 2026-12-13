@@ -12,13 +12,13 @@ import {
   handleAuthMe,
   handleAuthRegister,
   handleAuthResetPassword,
-} from '../api/_accountCore.ts';
+} from '../api/_accountCore.js';
 
 export type {
   IqroUserRole,
   PublicUserAccount,
   StoredUserAccount,
-} from '../api/_accountCore.ts';
+} from '../api/_accountCore.js';
 
 export function registerAccountAndAdminRoutes(
   app: express.Express,

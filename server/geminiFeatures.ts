@@ -1,16 +1,128 @@
-import type { Request, Response } from "express";
 import { WebSocketServer, WebSocket } from "ws";
-import { GoogleGenAI, Modality, ThinkingLevel } from "@google/genai";
+import { GoogleGenAI, Modality, ThinkingLevel, Type } from "@google/genai";
 import type { Content, LiveServerMessage } from "@google/genai";
-import { tajwidData } from "../data/tajwidData.ts";
-import { doaData } from "../data/doaData.ts";
+import { tajwidData } from "../data/tajwidData.js";
+import { doaData } from "../data/doaData.js";
+
+export interface ApiRequest {
+  method?: string;
+  url?: string;
+  headers: Record<string, unknown>;
+  body?: Record<string, any>;
+  query?: Record<string, unknown>;
+}
+
+export interface ApiResponse {
+  headersSent: boolean;
+  setHeader: (name: string, value: any) => any;
+  status: (code: number) => any;
+  json: (data: any) => any;
+  write: (chunk: any) => any;
+  end: (chunk?: any) => any;
+  flushHeaders?: () => void;
+}
+
+export type GeminiAuthMode = "google" | "guest";
 
 let cachedKey: string | undefined;
 let cachedDefaultAi: GoogleGenAI | null = null;
 let cachedV1BetaAi: GoogleGenAI | null = null;
+let rejectedGeminiKey: string | null = null;
+let paidModelQuotaCooldownUntil = 0;
+
+const PAID_QUOTA_COOLDOWN_MS = 5 * 60 * 1000;
 
 export function getEnvGeminiKey(): string | undefined {
   return process.env.GEMINI_API_KEY?.trim() || process.env.API_KEY?.trim() || undefined;
+}
+
+export function isCurrentGeminiKeyRejected(): boolean {
+  const key = getEnvGeminiKey();
+  return Boolean(key && rejectedGeminiKey === key);
+}
+
+export function isKeyRejectionError(parsed: { status: number; code?: string; message: string }): boolean {
+  return (
+    parsed.status === 403 ||
+    parsed.status === 401 ||
+    parsed.code === "PERMISSION_DENIED" ||
+    parsed.code === "API_KEY_INVALID" ||
+    /api key|leaked|permission_denied|not configured/i.test(parsed.message)
+  );
+}
+
+export function markGeminiKeyRejectedIfApplicable(parsed: {
+  status: number;
+  code?: string;
+  message: string;
+}): boolean {
+  const key = getEnvGeminiKey();
+  if (!key) return true;
+  if (isKeyRejectionError(parsed)) {
+    if (rejectedGeminiKey !== key) {
+      console.warn(
+        "[Gemini] API key unavailable or rejected upstream; using graceful local fallback until GEMINI_API_KEY is updated."
+      );
+    }
+    rejectedGeminiKey = key;
+    return true;
+  }
+  return false;
+}
+
+export function isQuotaErrorLike(status?: number, code?: string, message?: string): boolean {
+  if (status === 429 || code === "RESOURCE_EXHAUSTED" || code === "QUOTA_LIMITED") {
+    return true;
+  }
+  if (!message) return false;
+  return /\b429\b|quota|resource_exhausted|rate[\s_-]?limit|too many requests|exhausted/i.test(
+    message
+  );
+}
+
+function markPaidQuotaCooldown(): void {
+  paidModelQuotaCooldownUntil = Date.now() + PAID_QUOTA_COOLDOWN_MS;
+}
+
+function isPaidModelInCooldown(): boolean {
+  return Date.now() < paidModelQuotaCooldownUntil;
+}
+
+function resolveAuthMode(raw: unknown): GeminiAuthMode {
+  return raw === "google" ? "google" : "guest";
+}
+
+function buildQuotaErrorMessage(authMode: GeminiAuthMode): string {
+  return authMode === "google"
+    ? "AI usage quota is temporarily full. Please try again in a moment."
+    : "This feature can only be accessed when signed in with a Google account.";
+}
+
+function buildQuotaPayload(
+  authMode: GeminiAuthMode,
+  extra?: Record<string, unknown>
+): Record<string, unknown> {
+  const requiresGoogleLogin = authMode !== "google";
+  return {
+    ...extra,
+    code: "QUOTA_LIMITED",
+    quotaExceeded: true,
+    requiresGoogleLogin,
+    error: buildQuotaErrorMessage(authMode),
+  };
+}
+
+function stripRawJsonAndStatusCodes(message: string, fallback: string): string {
+  const trimmed = message.trim();
+  if (!trimmed || trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    return fallback;
+  }
+  const cleaned = trimmed
+    .replace(/\b(?:status|code|http)\s*:?\s*429\b/gi, "")
+    .replace(/\b429\b/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  return cleaned || fallback;
 }
 
 function getDefaultAi(): GoogleGenAI {
@@ -49,26 +161,30 @@ export function getV1BetaAi(): GoogleGenAI {
   return cachedV1BetaAi!;
 }
 
-function isQuotaErrorDetails(status: number | undefined, code: string | undefined, text: string): boolean {
-  if (status === 429 || code === "RESOURCE_EXHAUSTED" || code === "QUOTA_EXCEEDED" || code === "QUOTA_EXCEEDED_GUEST") {
-    return true;
+export async function withGeminiRetry<T>(fn: () => Promise<T>, maxAttempts = 2): Promise<T> {
+  let lastErr: unknown;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await fn();
+    } catch (err: any) {
+      lastErr = err;
+      const parsed = parseServerGeminiError(err, "Request failed");
+      if ((parsed.status === 429 || parsed.status === 503) && attempt < maxAttempts) {
+        const delayMs = 250 * Math.pow(2, attempt - 1);
+        await new Promise((r) => setTimeout(r, delayMs));
+        continue;
+      }
+      throw err;
+    }
   }
-  return /(?:\b429\b|RESOURCE_EXHAUSTED|exceeded.*quota|rate[-_ ]?limit|QuotaFailure|generativelanguage\.googleapis\.com|check your plan and billing)/i.test(
-    text
-  );
+  throw lastErr;
 }
 
-function parseServerGeminiError(
+export function parseServerGeminiError(
   error: unknown,
   fallbackMessage: string,
-  isGoogleUser = false
-): {
-  status: number;
-  message: string;
-  code?: string;
-  isQuotaError: boolean;
-  requiresGoogleLogin: boolean;
-} {
+  authMode: GeminiAuthMode = "guest"
+): { status: number; message: string; code?: string; quotaExceeded: boolean } {
   const errObj = error as { status?: number; code?: string; message?: string } | null;
   const rawMessage = typeof errObj?.message === "string" ? errObj.message.trim() : "";
   let parsedStatus =
@@ -76,11 +192,10 @@ function parseServerGeminiError(
   let parsedCode = typeof errObj?.code === "string" ? errObj.code : undefined;
   let parsedMessage = rawMessage;
 
-  const firstBrace = rawMessage.indexOf("{");
-  const lastBrace = rawMessage.lastIndexOf("}");
-  if (firstBrace !== -1 && lastBrace > firstBrace) {
+  const jsonStart = rawMessage.indexOf("{");
+  if (rawMessage.startsWith("{") || (jsonStart >= 0 && jsonStart < 32 && rawMessage.includes('"error"'))) {
     try {
-      const json = JSON.parse(rawMessage.slice(firstBrace, lastBrace + 1));
+      const json = JSON.parse(rawMessage.slice(jsonStart));
       const inner = json?.error || json;
       if (typeof inner?.code === "number" && !parsedStatus) {
         parsedStatus = inner.code;
@@ -92,35 +207,44 @@ function parseServerGeminiError(
         parsedMessage = inner.message.trim();
       }
     } catch {
-      // Keep original string message
+      // Keep string message for quota pattern inspection below
     }
   }
 
-  const quotaError = isQuotaErrorDetails(
-    parsedStatus,
-    parsedCode,
-    `${rawMessage}\n${parsedMessage}`
-  );
-  if (quotaError) {
+  const quotaExceeded = isQuotaErrorLike(parsedStatus, parsedCode, rawMessage) ||
+    isQuotaErrorLike(parsedStatus, parsedCode, parsedMessage);
+
+  if (quotaExceeded) {
     return {
       status: 429,
-      code: isGoogleUser ? "QUOTA_EXCEEDED" : "QUOTA_EXCEEDED_GUEST",
-      message: isGoogleUser
-        ? "AI quota is temporarily busy. Please try again shortly."
-        : "This feature can only be accessed if logged in using a Google account.",
-      isQuotaError: true,
-      requiresGoogleLogin: !isGoogleUser,
+      code: "QUOTA_LIMITED",
+      quotaExceeded: true,
+      message: buildQuotaErrorMessage(authMode),
     };
   }
 
   const status =
     parsedStatus && parsedStatus >= 400 && parsedStatus < 600 ? parsedStatus : 500;
+  const keyRejected = isKeyRejectionError({
+    status,
+    code: parsedCode,
+    message: parsedMessage,
+  });
+
+  if (keyRejected) {
+    return {
+      status: status === 500 ? 403 : status,
+      code: parsedCode || "PERMISSION_DENIED",
+      quotaExceeded: false,
+      message: `${stripRawJsonAndStatusCodes(parsedMessage, "Gemini API key was rejected.")} Please update GEMINI_API_KEY in the Settings > Secrets panel.`,
+    };
+  }
+
   return {
     status,
     code: parsedCode,
-    message: parsedMessage || fallbackMessage,
-    isQuotaError: false,
-    requiresGoogleLogin: false,
+    quotaExceeded: false,
+    message: stripRawJsonAndStatusCodes(parsedMessage, fallbackMessage),
   };
 }
 
@@ -130,8 +254,29 @@ function sendWs(ws: WebSocket, payload: Record<string, unknown>) {
   }
 }
 
+function stripWavHeaderIfPresent(base64Audio: string): string {
+  const buffer = Buffer.from(base64Audio, "base64");
+  if (
+    buffer.length > 44 &&
+    buffer.toString("ascii", 0, 4) === "RIFF" &&
+    buffer.toString("ascii", 8, 12) === "WAVE"
+  ) {
+    let offset = 12;
+    while (offset + 8 <= buffer.length) {
+      const chunkId = buffer.toString("ascii", offset, offset + 4);
+      const chunkSize = buffer.readUInt32LE(offset + 4);
+      if (chunkId === "data") {
+        return buffer.subarray(offset + 8).toString("base64");
+      }
+      offset += 8 + chunkSize;
+    }
+    return buffer.subarray(44).toString("base64");
+  }
+  return base64Audio;
+}
+
 // ============================================================================
-// 1. DECISIONS API (gemini-decision-1)
+// 1. DECISIONS API (gemini-decision-1 + free gemini-3.5-flash-lite fallback)
 // ============================================================================
 interface DecisionQuestionPayload {
   type: "noul" | "choice" | "score";
@@ -139,7 +284,85 @@ interface DecisionQuestionPayload {
   criteria?: Record<string, string> | string[] | { true_description?: string; false_description?: string };
 }
 
-export async function handleDecisionsRequest(req: Request, res: Response) {
+async function evaluateDecisionsWithFreeModel(
+  ai: GoogleGenAI,
+  input: string | unknown[],
+  questionEntries: Array<[string, DecisionQuestionPayload]>
+): Promise<Record<string, unknown>> {
+  const questionSpecs = questionEntries.map(([key, q]) => ({
+    key,
+    type: q.type,
+    instructions: q.instructions,
+    criteria: q.criteria,
+  }));
+
+  const prompt = [
+    "Evaluate the user's Arabic/Tajwid/Makhraj/Quranic recitation note against each rubric question.",
+    "Return valid JSON ONLY with an `answers` object containing every question `key`.",
+    "For `choice` questions, set `{ \"type\": \"choice\", \"choice\": \"<exact option key>\", \"confidence\": 0.0-1.0 }`.",
+    "For `score` questions, set `{ \"type\": \"score\", \"score\": <integer 0..(levels-1)>, \"confidence\": 0.0-1.0 }`.",
+    "For `noul` questions, set `{ \"type\": \"noul\", \"noul\": <number 0.0-1.0>, \"confidence\": 0.0-1.0 }`.",
+    `Questions: ${JSON.stringify(questionSpecs)}`,
+    `Input: ${typeof input === "string" ? input : JSON.stringify(input)}`,
+  ].join("\n");
+
+  const response = await ai.models.generateContent({
+    model: "gemini-3.5-flash-lite",
+    contents: prompt,
+    config: {
+      responseMimeType: "application/json",
+    },
+  });
+
+  const raw = (response.text ?? "{}").replace(/^```(?:json)?\s*|\s*```$/gi, "").trim();
+  const parsed = JSON.parse(raw) as { answers?: Record<string, unknown> } | Record<string, unknown>;
+  const candidateAnswers =
+    (parsed && typeof parsed === "object" && "answers" in parsed && parsed.answers && typeof parsed.answers === "object"
+      ? (parsed.answers as Record<string, unknown>)
+      : (parsed as Record<string, unknown>)) || {};
+
+  const normalized: Record<string, unknown> = {};
+  for (const [key, q] of questionEntries) {
+    const val = (candidateAnswers[key] as Record<string, unknown> | undefined) || {};
+    if (q.type === "choice") {
+      const optionKeys = q.criteria && !Array.isArray(q.criteria) ? Object.keys(q.criteria) : [];
+      const chosen =
+        typeof val.choice === "string" && optionKeys.includes(val.choice)
+          ? val.choice
+          : optionKeys[0] || "";
+      normalized[key] = {
+        type: "choice",
+        choice: chosen,
+        confidence: typeof val.confidence === "number" ? val.confidence : 0.85,
+      };
+    } else if (q.type === "score") {
+      const maxIdx = Array.isArray(q.criteria) ? Math.max(0, q.criteria.length - 1) : 2;
+      const numericScore =
+        typeof val.score === "number" && Number.isFinite(val.score)
+          ? Math.max(0, Math.min(maxIdx, Math.round(val.score)))
+          : 1;
+      normalized[key] = {
+        type: "score",
+        score: numericScore,
+        confidence: typeof val.confidence === "number" ? val.confidence : 0.85,
+      };
+    } else {
+      const numericNoul =
+        typeof val.noul === "number" && Number.isFinite(val.noul)
+          ? Math.max(0, Math.min(1, val.noul))
+          : 0.75;
+      normalized[key] = {
+        type: "noul",
+        noul: numericNoul,
+        confidence: typeof val.confidence === "number" ? val.confidence : 0.85,
+      };
+    }
+  }
+  return normalized;
+}
+
+export async function handleDecisionsRequest(req: ApiRequest, res: ApiResponse) {
+  const authMode = resolveAuthMode(req.body?.authMode);
   try {
     const { input, questions } = req.body || {};
     if (!input || (typeof input !== "string" && !Array.isArray(input))) {
@@ -182,37 +405,56 @@ export async function handleDecisionsRequest(req: Request, res: Response) {
       }
     }
 
-    const decisionsAi = getV1BetaAi();
-    const result = await decisionsAi.decisions.create({
-      model: "gemini-decision-1",
-      input,
-      questions: questions as Parameters<GoogleGenAI["decisions"]["create"]>[0]["questions"],
-    });
-
-    if (!result.answers || Object.keys(result.answers).length === 0) {
-      res.status(502).json({ error: "Decisions API returned no answers." });
+    if (authMode === "google" && isPaidModelInCooldown()) {
+      const answers = await evaluateDecisionsWithFreeModel(getDefaultAi(), input, questionEntries);
+      res.json({ answers, model: "gemini-3.5-flash-lite" });
       return;
     }
 
-    res.json({
-      answers: result.answers,
-      model: "gemini-decision-1",
-    });
+    try {
+      const decisionsAi = getV1BetaAi();
+      const result = await decisionsAi.decisions.create({
+        model: "gemini-decision-1",
+        input,
+        questions: questions as Parameters<GoogleGenAI["decisions"]["create"]>[0]["questions"],
+      });
+
+      if (!result.answers || Object.keys(result.answers).length === 0) {
+        res.status(502).json({ error: "Decisions API returned no answers." });
+        return;
+      }
+
+      res.json({
+        answers: result.answers,
+        model: "gemini-decision-1",
+      });
+    } catch (primaryErr) {
+      const parsedPrimary = parseServerGeminiError(
+        primaryErr,
+        "Failed to evaluate Decisions API request.",
+        authMode
+      );
+      if (parsedPrimary.quotaExceeded || parsedPrimary.status === 503) {
+        if (parsedPrimary.quotaExceeded) markPaidQuotaCooldown();
+        if (authMode === "google") {
+          const answers = await evaluateDecisionsWithFreeModel(getDefaultAi(), input, questionEntries);
+          res.json({ answers, model: "gemini-3.5-flash-lite" });
+          return;
+        }
+        res.status(429).json(buildQuotaPayload("guest"));
+        return;
+      }
+      throw primaryErr;
+    }
   } catch (err) {
-    const isGoogleUser =
-      Boolean(req.body?.isGoogleUser) || req.headers["x-iqro-auth-type"] === "google";
-    const parsed = parseServerGeminiError(
-      err,
-      "Failed to evaluate Decisions API request.",
-      isGoogleUser
-    );
-    console.error("[Gemini Decisions] Error:", parsed.code || parsed.status, parsed.message);
-    res.status(parsed.status).json({
-      error: parsed.message,
-      code: parsed.code,
-      quotaExceeded: parsed.isQuotaError,
-      requiresGoogleLogin: parsed.requiresGoogleLogin,
-    });
+    const parsed = parseServerGeminiError(err, "Failed to evaluate Decisions API request.", authMode);
+    console.error("[Gemini Decisions] Error:", parsed.message);
+    if (parsed.quotaExceeded) {
+      markPaidQuotaCooldown();
+      res.status(429).json(buildQuotaPayload(authMode));
+      return;
+    }
+    res.status(parsed.status).json({ error: parsed.message, code: parsed.code });
   }
 }
 
@@ -452,8 +694,8 @@ async function translateSearchResultsBatch(
     try {
       response = await runTranslate("gemini-3.5-flash-lite", false);
     } catch (primaryErr: any) {
-      const status = primaryErr?.status;
-      if (status === 429 || status === 503) {
+      const parsedErr = parseServerGeminiError(primaryErr, "Result translation error");
+      if ((parsedErr.status === 429 || parsedErr.status === 503) && !isPaidModelInCooldown()) {
         response = await runTranslate("gemini-4-hydrogen", true);
       } else {
         throw primaryErr;
@@ -491,7 +733,8 @@ async function translateSearchResultsBatch(
   return outMap;
 }
 
-export async function handleEmbedSearchRequest(req: Request, res: Response) {
+export async function handleEmbedSearchRequest(req: ApiRequest, res: ApiResponse) {
+  const authMode = resolveAuthMode(req.body?.authMode);
   try {
     const {
       queryText,
@@ -566,7 +809,6 @@ export async function handleEmbedSearchRequest(req: Request, res: Response) {
     }
     const queryUnit = normalizeVector(rawQueryVec);
 
-    // Optional custom comparison mode
     if (Array.isArray(customCandidates) && customCandidates.length > 0) {
       const cleaned = customCandidates
         .map((c) => (typeof c === "string" ? c.trim() : ""))
@@ -655,21 +897,18 @@ export async function handleEmbedSearchRequest(req: Request, res: Response) {
       results: localizedResults,
     });
   } catch (err) {
-    const isGoogleUser =
-      Boolean(req.body?.isGoogleUser) || req.headers["x-iqro-auth-type"] === "google";
-    const parsed = parseServerGeminiError(err, "Failed to perform semantic search.", isGoogleUser);
-    console.error("[Gemini EmbedSearch] Error:", parsed.code || parsed.status, parsed.message);
-    res.status(parsed.status).json({
-      error: parsed.message,
-      code: parsed.code,
-      quotaExceeded: parsed.isQuotaError,
-      requiresGoogleLogin: parsed.requiresGoogleLogin,
-    });
+    const parsed = parseServerGeminiError(err, "Failed to perform semantic search.", authMode);
+    console.error("[Gemini EmbedSearch] Error:", parsed.message);
+    if (parsed.quotaExceeded) {
+      res.status(429).json(buildQuotaPayload(authMode));
+      return;
+    }
+    res.status(parsed.status).json({ error: parsed.message, code: parsed.code });
   }
 }
 
 // ============================================================================
-// 3. MULTI-TURN CHATBOT (gemini-4-hydrogen / gemini-3.5-flash-lite)
+// 3. MULTI-TURN CHATBOT (gemini-4-hydrogen -> free gemini-3.5-flash-lite)
 // ============================================================================
 const CHAT_PERSONA_INSTRUCTIONS: Record<string, string> = {
   general:
@@ -682,9 +921,8 @@ const CHAT_PERSONA_INSTRUCTIONS: Record<string, string> = {
     "Anda adalah Penjelas Kandungan Surah & Doa Al-Qur'an yang moderat dan berbasis sumber mu'tabar. Bantu pengguna memahami hikmah ayat, asbabun nuzul singkat, serta adab berdoa secara menyentuh dan membumi.",
 };
 
-export async function handleChatRequest(req: Request, res: Response) {
-  const isGoogleUser =
-    Boolean(req.body?.isGoogleUser) || req.headers["x-iqro-auth-type"] === "google";
+export async function handleChatRequest(req: ApiRequest, res: ApiResponse) {
+  const authMode = resolveAuthMode(req.body?.authMode);
   try {
     const {
       message,
@@ -701,13 +939,19 @@ export async function handleChatRequest(req: Request, res: Response) {
     }
 
     const ai = getDefaultAi();
-    const selectedModel = mode === "fast" ? "gemini-3.5-flash-lite" : "gemini-4-hydrogen";
+    const useFreeDirectly = mode === "fast" || (authMode === "google" && isPaidModelInCooldown());
+    const selectedModel = useFreeDirectly ? "gemini-3.5-flash-lite" : "gemini-4-hydrogen";
     const thinkingLevel =
-      selectedModel === "gemini-4-hydrogen"
-        ? mode === "deep"
-          ? ThinkingLevel.HIGH
-          : ThinkingLevel.LOW
-        : undefined;
+      selectedModel === "gemini-3.5-flash-lite"
+        ? undefined
+        : mode === "deep"
+        ? ThinkingLevel.HIGH
+        : ThinkingLevel.LOW;
+
+    if (authMode === "guest" && selectedModel !== "gemini-3.5-flash-lite" && isPaidModelInCooldown()) {
+      res.status(429).json(buildQuotaPayload("guest"));
+      return;
+    }
 
     const targetLang = String(language || "English").trim() || "English";
     const basePersona =
@@ -730,11 +974,7 @@ export async function handleChatRequest(req: Request, res: Response) {
           }))
       : [];
 
-    const runChatModel = async (
-      targetModel: string,
-      lvl?: ThinkingLevel,
-      switchedToFreeModel = false
-    ) => {
+    const runChatModel = async (targetModel: string, lvl?: ThinkingLevel) => {
       const chat = ai.chats.create({
         model: targetModel,
         history: formattedHistory,
@@ -745,15 +985,10 @@ export async function handleChatRequest(req: Request, res: Response) {
       });
       if (!stream) {
         const response = await chat.sendMessage({ message: message.trim() });
-        return {
-          text: response.text ?? "",
-          model: targetModel,
-          switchedToFreeModel,
-        };
+        return { text: response.text ?? "", model: targetModel };
       }
 
-      // Buffer stream initialization + first chunk BEFORE sending SSE headers
-      // so a 429/503 error still allows clean fallback or JSON HTTP error.
+      // Open stream and pull first iterator step BEFORE flushing SSE headers so 429/503 fallback can run cleanly
       const streamResponse = await chat.sendMessageStream({ message: message.trim() });
       const iterator = streamResponse[Symbol.asyncIterator]();
       const firstStep = await iterator.next();
@@ -763,104 +998,541 @@ export async function handleChatRequest(req: Request, res: Response) {
       res.setHeader("Connection", "keep-alive");
       res.flushHeaders?.();
 
-      if (switchedToFreeModel) {
-        res.write(
-          `data: ${JSON.stringify({ model: targetModel, switchedToFreeModel: true })}\n\n`
-        );
-      }
-
       if (!firstStep.done && firstStep.value?.text) {
-        res.write(
-          `data: ${JSON.stringify({ text: firstStep.value.text, model: targetModel })}\n\n`
-        );
+        res.write(`data: ${JSON.stringify({ text: firstStep.value.text, model: targetModel })}\n\n`);
       }
 
-      if (!firstStep.done) {
-        while (true) {
-          const step = await iterator.next();
-          if (step.done) break;
-          const text = step.value?.text;
-          if (text) {
-            res.write(`data: ${JSON.stringify({ text, model: targetModel })}\n\n`);
-          }
+      while (true) {
+        const step = await iterator.next();
+        if (step.done) break;
+        const text = step.value?.text;
+        if (text) {
+          res.write(`data: ${JSON.stringify({ text, model: targetModel })}\n\n`);
         }
       }
 
-      res.write(
-        `data: ${JSON.stringify({ done: true, model: targetModel, switchedToFreeModel })}\n\n`
-      );
+      res.write(`data: ${JSON.stringify({ done: true, model: targetModel })}\n\n`);
       res.end();
       return null;
     };
 
     try {
-      const nonStreamResult = await runChatModel(selectedModel, thinkingLevel, false);
+      const nonStreamResult = await runChatModel(selectedModel, thinkingLevel);
       if (nonStreamResult) {
         res.json(nonStreamResult);
       }
     } catch (primaryErr) {
-      const parsedPrimary = parseServerGeminiError(primaryErr, "Chat error", isGoogleUser);
-      if (!res.headersSent && parsedPrimary.isQuotaError && !isGoogleUser) {
-        res.status(429).json({
-          error: parsedPrimary.message,
-          code: "QUOTA_EXCEEDED_GUEST",
-          quotaExceeded: true,
-          requiresGoogleLogin: true,
-        });
-        return;
-      }
-
-      const canFallbackToFree =
-        !res.headersSent &&
-        selectedModel !== "gemini-3.5-flash-lite" &&
-        (parsedPrimary.status === 503 || parsedPrimary.isQuotaError) &&
-        isGoogleUser;
-
-      const canFallbackFromFast503 =
-        !res.headersSent &&
-        selectedModel === "gemini-3.5-flash-lite" &&
-        parsedPrimary.status === 503;
-
-      if (canFallbackToFree) {
-        const fallbackResult = await runChatModel("gemini-3.5-flash-lite", undefined, true);
-        if (fallbackResult) {
-          res.json(fallbackResult);
+      const parsedPrimary = parseServerGeminiError(primaryErr, "Chat error", authMode);
+      if (parsedPrimary.quotaExceeded || parsedPrimary.status === 503) {
+        if (parsedPrimary.quotaExceeded && selectedModel !== "gemini-3.5-flash-lite") {
+          markPaidQuotaCooldown();
         }
-      } else if (canFallbackFromFast503) {
-        const fallbackResult = await runChatModel("gemini-4-hydrogen", ThinkingLevel.LOW, false);
-        if (fallbackResult) {
-          res.json(fallbackResult);
+        if (!res.headersSent) {
+          if (authMode === "google" && selectedModel !== "gemini-3.5-flash-lite") {
+            const fallbackResult = await runChatModel("gemini-3.5-flash-lite", undefined);
+            if (fallbackResult) {
+              res.json(fallbackResult);
+            }
+            return;
+          }
+          res.status(429).json(buildQuotaPayload(authMode));
+          return;
         }
-      } else {
-        throw primaryErr;
       }
+      throw primaryErr;
     }
   } catch (err) {
-    const parsed = parseServerGeminiError(err, "Failed to generate chat response.", isGoogleUser);
-    console.error("[Gemini Chat] Error:", parsed.code || parsed.status, parsed.message);
+    const parsed = parseServerGeminiError(err, "Failed to generate chat response.", authMode);
+    console.error("[Gemini Chat] Error:", parsed.message);
     if (res.headersSent) {
       res.write(
         `data: ${JSON.stringify({
           error: parsed.message,
-          code: parsed.code,
-          quotaExceeded: parsed.isQuotaError,
-          requiresGoogleLogin: parsed.requiresGoogleLogin,
+          code: parsed.quotaExceeded ? "QUOTA_LIMITED" : parsed.code,
+          quotaExceeded: parsed.quotaExceeded,
+          requiresGoogleLogin: parsed.quotaExceeded && authMode !== "google",
         })}\n\n`
       );
       res.end();
       return;
     }
-    res.status(parsed.status).json({
-      error: parsed.message,
-      code: parsed.code,
-      quotaExceeded: parsed.isQuotaError,
-      requiresGoogleLogin: parsed.requiresGoogleLogin,
-    });
+    if (parsed.quotaExceeded) {
+      res.status(429).json(buildQuotaPayload(authMode));
+      return;
+    }
+    res.status(parsed.status).json({ error: parsed.message, code: parsed.code });
   }
 }
 
 // ============================================================================
-// 4. WEBSOCKET LIVE BRIDGES:
+// 4. SPEECH, TRANSLATION, RECITATION ANALYSIS & AUDIO TRANSCRIPTION
+// ============================================================================
+export async function handleSpeechRequest(req: ApiRequest, res: ApiResponse) {
+  const authMode = resolveAuthMode(req.body?.authMode);
+  try {
+    const { text, voice = "Kore" } = req.body || {};
+    if (!text || typeof text !== "string") {
+      res.status(400).json({ error: "Missing or invalid 'text' field." });
+      return;
+    }
+
+    if (!getEnvGeminiKey() || isCurrentGeminiKeyRejected()) {
+      res.json({
+        unavailable: true,
+        reason: "GEMINI_KEY_UNAVAILABLE",
+        message: "Gemini speech service unavailable; use Web Speech fallback.",
+      });
+      return;
+    }
+
+    const ai = getV1BetaAi();
+    const response = await withGeminiRetry(() =>
+      ai.models.generateContent({
+        model: "gemini-3.8-flash-lite-tts",
+        contents: [
+          {
+            role: "user",
+            parts: [{ text }],
+          },
+        ],
+        config: {
+          responseModalities: [Modality.AUDIO],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName: voice },
+            },
+          },
+        },
+      })
+    );
+
+    const inlineData = response.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+    if (!inlineData?.data) {
+      res.status(502).json({ error: "No audio data received from Gemini API." });
+      return;
+    }
+
+    res.json({
+      audio: inlineData.data,
+      mimeType: inlineData.mimeType || "audio/wav",
+    });
+  } catch (error: unknown) {
+    const parsed = parseServerGeminiError(error, "Failed to generate speech.", authMode);
+    if (markGeminiKeyRejectedIfApplicable(parsed)) {
+      res.json({
+        unavailable: true,
+        reason: "GEMINI_KEY_UNAVAILABLE",
+        errorCode: "GEMINI_KEY_UNAVAILABLE",
+        message: parsed.message,
+      });
+      return;
+    }
+    console.error("Server Gemini speech error:", parsed.message);
+    if (parsed.quotaExceeded) {
+      res.status(429).json(buildQuotaPayload(authMode, { unavailable: true, reason: "QUOTA_LIMITED" }));
+      return;
+    }
+    res.status(parsed.status).json({ error: parsed.message, code: parsed.code });
+  }
+}
+
+export async function handleTranslateRequest(req: ApiRequest, res: ApiResponse) {
+  const authMode = resolveAuthMode(req.body?.authMode);
+  try {
+    const { texts, targetLanguage } = req.body || {};
+    if (!texts || typeof texts !== "object" || !targetLanguage || typeof targetLanguage !== "string") {
+      res.status(400).json({ error: "Missing 'texts' object or 'targetLanguage' string." });
+      return;
+    }
+
+    if (!getEnvGeminiKey() || isCurrentGeminiKeyRejected()) {
+      res.json({
+        unavailable: true,
+        reason: "GEMINI_KEY_UNAVAILABLE",
+        translations: null,
+        message: "Translation API key unavailable; using bundled strings.",
+      });
+      return;
+    }
+
+    const ai = getV1BetaAi();
+    const prompt = [
+      `Translate the JSON object string values from their original language (typically Indonesian or English) into ${targetLanguage}.`,
+      `Rules:`,
+      `1. Maintain the exact JSON object structure and exact keys.`,
+      `2. Keep any {{placeholder}} tokens intact without translating placeholder names.`,
+      `3. NEVER translate Arabic script characters, Quran verses, Hijaiyah letters, or Arabic symbols — preserve them verbatim.`,
+      `4. NEVER translate Arabic/Quranic/Iqro/Doa Latin phonetic reading/transliteration tokens (such as "A", "Ba", "Ta", "Tsa", "Ba-na", "Nā-sho-ro", "Fathah", "Kasrah", "Dhammah", "Fathatain", "Kasratain", "Dhammatain", "Sukun", "Qolqolah", "Tasydid", "Mad Ashli", "Tajwid", "Makhraj", "Ghunnah", "Istila'", "Al-Jalalayn", "Iqro", "Murotal", "Mushaf", "Surah", "Ayat", "Juz", "Tafsir") — keep those Islamic/phonetic terms accurately preserved while translating all surrounding UI labels, sentences, headings, and button texts naturally into ${targetLanguage}.`,
+      `5. Return valid JSON only.`,
+      `Input JSON: ${JSON.stringify(texts)}`,
+    ].join("\n");
+
+    const runTranslate = async (model: string, useLowThinking: boolean) =>
+      withGeminiRetry(
+        () =>
+          ai.models.generateContent({
+            model,
+            contents: prompt,
+            config: {
+              responseMimeType: "application/json",
+              ...(useLowThinking ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } } : {}),
+            },
+          }),
+        2
+      );
+
+    let response;
+    try {
+      response = await runTranslate("gemini-3.5-flash-lite", false);
+    } catch (primaryErr: unknown) {
+      const parsedErr = parseServerGeminiError(primaryErr, "Translation error", authMode);
+      if ((parsedErr.status === 429 || parsedErr.status === 503) && !isPaidModelInCooldown()) {
+        response = await runTranslate("gemini-4-hydrogen", true);
+      } else {
+        throw primaryErr;
+      }
+    }
+
+    const translatedText = response.text;
+    if (!translatedText) {
+      res.status(502).json({ error: "No response text from translation API." });
+      return;
+    }
+
+    const stripped = translatedText.replace(/^```(?:json)?\s*|\s*```$/gi, "").trim();
+    const firstBrace = stripped.indexOf("{");
+    const lastBrace = stripped.lastIndexOf("}");
+    const cleanedJsonString =
+      firstBrace !== -1 && lastBrace > firstBrace
+        ? stripped.slice(firstBrace, lastBrace + 1)
+        : stripped;
+
+    const translations = JSON.parse(cleanedJsonString);
+    res.json({ translations });
+  } catch (error: unknown) {
+    const parsed = parseServerGeminiError(error, "Failed to translate texts.", authMode);
+    if (markGeminiKeyRejectedIfApplicable(parsed)) {
+      res.json({
+        unavailable: true,
+        reason: "GEMINI_KEY_UNAVAILABLE",
+        errorCode: "GEMINI_KEY_UNAVAILABLE",
+        translations: null,
+        message: parsed.message,
+      });
+      return;
+    }
+    console.error("Server Gemini translation error:", parsed.message);
+    if (parsed.quotaExceeded) {
+      res.status(429).json(buildQuotaPayload(authMode, { translations: null }));
+      return;
+    }
+    res.status(parsed.status).json({ error: parsed.message, code: parsed.code });
+  }
+}
+
+export async function handleAnalyzeRecitationRequest(req: ApiRequest, res: ApiResponse) {
+  const authMode = resolveAuthMode(req.body?.authMode);
+  try {
+    const {
+      audioBase64,
+      mimeType,
+      textToAnalyze,
+      languageHint = "Arabic",
+      responseLanguage = "English",
+    } = req.body || {};
+    if (!audioBase64 || typeof audioBase64 !== "string" || !mimeType || typeof mimeType !== "string") {
+      res.status(400).json({ error: "Missing 'audioBase64' or 'mimeType'." });
+      return;
+    }
+
+    if (!getEnvGeminiKey() || isCurrentGeminiKeyRejected()) {
+      res.json({
+        unavailable: true,
+        reason: "GEMINI_KEY_UNAVAILABLE",
+        errorCode: "GEMINI_KEY_UNAVAILABLE",
+        message: "Gemini recitation analysis is currently unavailable; using local fallback.",
+      });
+      return;
+    }
+
+    const safeLang =
+      typeof responseLanguage === "string" && /^[a-zA-Z ()/-]{2,40}$/.test(responseLanguage.trim())
+        ? responseLanguage.trim()
+        : "English";
+
+    const ai = getV1BetaAi();
+    const cleanMimeType = mimeType.split(";")[0].trim() || "audio/webm";
+
+    const prompt = textToAnalyze
+      ? `Listen carefully to the user's ${languageHint} recitation audio and compare it to the target text: "${textToAnalyze}". Evaluate pronunciation (makhraj), intonation (tartil tone, pitch & harakat/madd balance), tajwid accuracy, and fluency (pacing & smoothness). Provide constructive, encouraging feedback in ${safeLang}, and give fair integer scores (0 to 100) for overall accuracy, makhraj, intonation, and fluency, plus concise per-aspect notes in ${safeLang}.`
+      : `Listen carefully to the user's ${languageHint} Quran recitation audio. Evaluate pronunciation (makhraj), intonation (tartil tone & madd balance), tajwid, and fluency (pacing & smoothness). Provide constructive, encouraging feedback in ${safeLang}, and give fair integer scores (0 to 100) for overall accuracy, makhraj, intonation, and fluency, plus concise per-aspect notes in ${safeLang}.`;
+
+    const buildParams = (model: string, useLowThinking: boolean) => ({
+      model,
+      contents: {
+        parts: [
+          {
+            inlineData: {
+              mimeType: cleanMimeType,
+              data: audioBase64,
+            },
+          },
+          { text: prompt },
+        ],
+      },
+      config: {
+        responseMimeType: "application/json",
+        ...(useLowThinking ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } } : {}),
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            feedback: {
+              type: Type.STRING,
+              description: `Constructive recitation feedback written in ${safeLang}.`,
+            },
+            score: {
+              type: Type.INTEGER,
+              description: "Overall recitation accuracy score from 0 to 100.",
+            },
+            makhrajScore: {
+              type: Type.INTEGER,
+              description: "Makhraj (letter articulation point) accuracy score from 0 to 100.",
+            },
+            intonationScore: {
+              type: Type.INTEGER,
+              description: "Intonation (tartil tone, pitch stability & madd balance) score from 0 to 100.",
+            },
+            fluencyScore: {
+              type: Type.INTEGER,
+              description: "Fluency (smoothness, rhythm & pacing) score from 0 to 100.",
+            },
+            makhrajFeedback: {
+              type: Type.STRING,
+              description: `Brief evaluation of makhraj articulation in ${safeLang}.`,
+            },
+            intonationFeedback: {
+              type: Type.STRING,
+              description: `Brief evaluation of intonation and madd in ${safeLang}.`,
+            },
+            fluencyFeedback: {
+              type: Type.STRING,
+              description: `Brief evaluation of fluency and rhythm in ${safeLang}.`,
+            },
+          },
+          required: ["feedback", "score", "makhrajScore", "intonationScore", "fluencyScore"],
+        },
+      },
+    });
+
+    if (authMode === "guest" && isPaidModelInCooldown()) {
+      res.status(429).json(buildQuotaPayload("guest", { feedback: buildQuotaErrorMessage("guest") }));
+      return;
+    }
+
+    let analysisResponse;
+    if (authMode === "google" && isPaidModelInCooldown()) {
+      analysisResponse = await withGeminiRetry(
+        () => ai.models.generateContent(buildParams("gemini-3.5-flash-lite", false)),
+        2
+      );
+    } else {
+      try {
+        analysisResponse = await withGeminiRetry(
+          () => ai.models.generateContent(buildParams("gemini-4-hydrogen", true)),
+          2
+        );
+      } catch (primaryErr: unknown) {
+        const parsedPrimary = parseServerGeminiError(primaryErr, "Recitation error", authMode);
+        if (parsedPrimary.quotaExceeded || parsedPrimary.status === 503) {
+          if (parsedPrimary.quotaExceeded) markPaidQuotaCooldown();
+          if (authMode === "google") {
+            analysisResponse = await withGeminiRetry(
+              () => ai.models.generateContent(buildParams("gemini-3.5-flash-lite", false)),
+              2
+            );
+          } else {
+            res.status(429).json(buildQuotaPayload("guest", { feedback: buildQuotaErrorMessage("guest") }));
+            return;
+          }
+        } else {
+          throw primaryErr;
+        }
+      }
+    }
+
+    const rawJson = (analysisResponse.text ?? "{}").replace(/^```json\s*|```\s*$/g, "").trim();
+    const parsed = JSON.parse(rawJson);
+    const feedback = typeof parsed.feedback === "string" ? parsed.feedback : "Recitation analysis completed.";
+    const clampPct = (val: unknown): number | undefined =>
+      typeof val === "number" && Number.isFinite(val) ? Math.max(0, Math.min(100, Math.round(val))) : undefined;
+    const score = clampPct(parsed.score);
+    const makhrajScore = clampPct(parsed.makhrajScore) ?? score;
+    const intonationScore = clampPct(parsed.intonationScore) ?? score;
+    const fluencyScore = clampPct(parsed.fluencyScore) ?? score;
+    const makhrajFeedback = typeof parsed.makhrajFeedback === "string" ? parsed.makhrajFeedback : undefined;
+    const intonationFeedback = typeof parsed.intonationFeedback === "string" ? parsed.intonationFeedback : undefined;
+    const fluencyFeedback = typeof parsed.fluencyFeedback === "string" ? parsed.fluencyFeedback : undefined;
+
+    let modelAudio: string | undefined;
+    if (textToAnalyze && typeof textToAnalyze === "string") {
+      try {
+        const ttsResponse = await withGeminiRetry(() =>
+          ai.models.generateContent({
+            model: "gemini-3.8-flash-lite-tts",
+            contents: [{ role: "user", parts: [{ text: textToAnalyze }] }],
+            config: {
+              responseModalities: [Modality.AUDIO],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName: "Kore" },
+                },
+              },
+            },
+          })
+        );
+        const rawTtsBase64 = ttsResponse.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+        if (rawTtsBase64) {
+          modelAudio = stripWavHeaderIfPresent(rawTtsBase64);
+        }
+      } catch (ttsErr) {
+        console.warn("Optional reference TTS generation skipped:", ttsErr);
+      }
+    }
+
+    res.json({
+      feedback,
+      score,
+      makhrajScore,
+      intonationScore,
+      fluencyScore,
+      makhrajFeedback,
+      intonationFeedback,
+      fluencyFeedback,
+      modelAudio,
+    });
+  } catch (error: unknown) {
+    const parsed = parseServerGeminiError(error, "Failed to analyze recitation.", authMode);
+    if (markGeminiKeyRejectedIfApplicable(parsed)) {
+      res.json({
+        unavailable: true,
+        reason: "GEMINI_KEY_UNAVAILABLE",
+        errorCode: "GEMINI_KEY_UNAVAILABLE",
+        message: parsed.message,
+      });
+      return;
+    }
+    console.error("Server Gemini recitation analysis error:", parsed.message);
+    if (parsed.quotaExceeded) {
+      markPaidQuotaCooldown();
+      res.status(429).json(buildQuotaPayload(authMode, { feedback: parsed.message }));
+      return;
+    }
+    res.status(parsed.status).json({
+      feedback: parsed.message,
+      quotaExceeded: false,
+      error: parsed.message,
+      code: parsed.code,
+    });
+  }
+}
+
+export async function handleTranscribeRequest(req: ApiRequest, res: ApiResponse) {
+  const authMode = resolveAuthMode(req.body?.authMode);
+  try {
+    const { audioBase64, mimeType, languageHint } = req.body || {};
+    if (!audioBase64 || typeof audioBase64 !== "string" || !mimeType || typeof mimeType !== "string") {
+      res.status(400).json({ error: "Missing 'audioBase64' or 'mimeType'." });
+      return;
+    }
+
+    if (!getEnvGeminiKey() || isCurrentGeminiKeyRejected()) {
+      res.json({
+        unavailable: true,
+        reason: "GEMINI_KEY_UNAVAILABLE",
+        errorCode: "GEMINI_KEY_UNAVAILABLE",
+        transcription: null,
+        message: "Gemini transcription is currently unavailable; using browser fallback.",
+      });
+      return;
+    }
+
+    const ai = getV1BetaAi();
+    const cleanMimeType = mimeType.split(";")[0].trim() || "audio/webm";
+    const prompt = languageHint
+      ? `Transcribe this ${languageHint} audio accurately. Output only the transcribed text.`
+      : "Transcribe this audio accurately. Output only the transcribed text.";
+
+    const runTranscribe = (model: string) =>
+      withGeminiRetry(() =>
+        ai.models.generateContent({
+          model,
+          contents: {
+            parts: [
+              {
+                inlineData: {
+                  mimeType: cleanMimeType,
+                  data: audioBase64,
+                },
+              },
+              { text: prompt },
+            ],
+          },
+        })
+      );
+
+    if (authMode === "guest" && isPaidModelInCooldown()) {
+      res.status(429).json(buildQuotaPayload("guest", { transcription: null }));
+      return;
+    }
+
+    let response;
+    if (authMode === "google" && isPaidModelInCooldown()) {
+      response = await runTranscribe("gemini-3.5-flash-lite");
+    } else {
+      try {
+        response = await runTranscribe("gemini-3.5-transcribe");
+      } catch (primaryErr: unknown) {
+        const parsedPrimary = parseServerGeminiError(primaryErr, "Transcription error", authMode);
+        if (parsedPrimary.quotaExceeded || parsedPrimary.status === 503) {
+          if (parsedPrimary.quotaExceeded) markPaidQuotaCooldown();
+          if (authMode === "google") {
+            response = await runTranscribe("gemini-3.5-flash-lite");
+          } else {
+            res.status(429).json(buildQuotaPayload("guest", { transcription: null }));
+            return;
+          }
+        } else {
+          throw primaryErr;
+        }
+      }
+    }
+
+    const transcription = (response.text ?? "").trim();
+    res.json({ transcription });
+  } catch (error: unknown) {
+    const parsed = parseServerGeminiError(error, "Failed to transcribe audio.", authMode);
+    if (markGeminiKeyRejectedIfApplicable(parsed)) {
+      res.json({
+        unavailable: true,
+        reason: "GEMINI_KEY_UNAVAILABLE",
+        errorCode: "GEMINI_KEY_UNAVAILABLE",
+        transcription: null,
+        message: parsed.message,
+      });
+      return;
+    }
+    console.error("Server Gemini transcription error:", parsed.message);
+    if (parsed.quotaExceeded) {
+      markPaidQuotaCooldown();
+      res.status(429).json(buildQuotaPayload(authMode, { transcription: null }));
+      return;
+    }
+    res.status(parsed.status).json({ error: parsed.message, code: parsed.code });
+  }
+}
+
+// ============================================================================
+// 5. WEBSOCKET LIVE BRIDGES:
 //    - /api/gemini/live (gemini-4-live)
 //    - /api/gemini/live-translate (gemini-4-live-translate)
 //    - /api/gemini/live-transcribe (gemini-3.5-transcribe-live)
@@ -896,7 +1568,7 @@ export function setupLiveAudioWebSockets(
     let liveSession: Awaited<ReturnType<GoogleGenAI["live"]["connect"]>> | null = null;
     let isConnecting = false;
     let isClosed = false;
-    let isGoogleUser = false;
+    let sessionAuthMode: GeminiAuthMode = "guest";
 
     const cleanup = () => {
       isClosed = true;
@@ -916,7 +1588,7 @@ export function setupLiveAudioWebSockets(
         if (msg.type === "start") {
           if (liveSession || isConnecting) return;
           isConnecting = true;
-          isGoogleUser = Boolean(msg.isGoogleUser);
+          sessionAuthMode = resolveAuthMode(msg.authMode);
 
           if (!getEnvGeminiKey() || isKeyRejectedFn()) {
             sendWs(clientWs, {
@@ -989,22 +1661,25 @@ export function setupLiveAudioWebSockets(
                   }
                 },
                 onerror: (err: unknown) => {
-                  const parsed = parseServerGeminiError(err, "Gemini Live API error.", isGoogleUser);
+                  const parsed = parseServerGeminiError(err, "Gemini Live API error.", sessionAuthMode);
                   if (markKeyRejectedFn(parsed)) {
                     sendWs(clientWs, {
                       type: "fallback",
                       code: "GEMINI_KEY_UNAVAILABLE",
                       message: parsed.message,
                     });
-                  } else {
-                    console.error("[Live 4] Session error:", parsed.code || parsed.status, parsed.message);
+                  } else if (parsed.quotaExceeded) {
+                    markPaidQuotaCooldown();
                     sendWs(clientWs, {
                       type: "error",
+                      code: "QUOTA_LIMITED",
+                      quotaExceeded: true,
+                      requiresGoogleLogin: sessionAuthMode !== "google",
                       message: parsed.message,
-                      code: parsed.code,
-                      quotaExceeded: parsed.isQuotaError,
-                      requiresGoogleLogin: parsed.requiresGoogleLogin,
                     });
+                  } else {
+                    console.error("[Live 4] Session error:", parsed.message);
+                    sendWs(clientWs, { type: "error", message: parsed.message });
                   }
                   cleanup();
                   if (clientWs.readyState === WebSocket.OPEN) {
@@ -1030,22 +1705,25 @@ export function setupLiveAudioWebSockets(
               sendWs(clientWs, { type: "ready", model: "gemini-4-live" });
             }
           } catch (err) {
-            const parsed = parseServerGeminiError(err, "Failed to connect to Gemini Live API.", isGoogleUser);
+            const parsed = parseServerGeminiError(err, "Failed to connect to Gemini Live API.", sessionAuthMode);
             if (markKeyRejectedFn(parsed)) {
               sendWs(clientWs, {
                 type: "fallback",
                 code: "GEMINI_KEY_UNAVAILABLE",
                 message: parsed.message,
               });
-            } else {
-              console.error("[Live 4] Connect error:", parsed.code || parsed.status, parsed.message);
+            } else if (parsed.quotaExceeded) {
+              markPaidQuotaCooldown();
               sendWs(clientWs, {
                 type: "error",
+                code: "QUOTA_LIMITED",
+                quotaExceeded: true,
+                requiresGoogleLogin: sessionAuthMode !== "google",
                 message: parsed.message,
-                code: parsed.code,
-                quotaExceeded: parsed.isQuotaError,
-                requiresGoogleLogin: parsed.requiresGoogleLogin,
               });
+            } else {
+              console.error("[Live 4] Connect error:", parsed.message);
+              sendWs(clientWs, { type: "error", message: parsed.message });
             }
             if (clientWs.readyState === WebSocket.OPEN) {
               clientWs.close(1000, "Session ended");
@@ -1077,7 +1755,7 @@ export function setupLiveAudioWebSockets(
     let translateSession: Awaited<ReturnType<GoogleGenAI["live"]["connect"]>> | null = null;
     let isConnecting = false;
     let isClosed = false;
-    let isGoogleUser = false;
+    let sessionAuthMode: GeminiAuthMode = "guest";
 
     const cleanup = () => {
       isClosed = true;
@@ -1097,7 +1775,7 @@ export function setupLiveAudioWebSockets(
         if (msg.type === "start") {
           if (translateSession || isConnecting) return;
           isConnecting = true;
-          isGoogleUser = Boolean(msg.isGoogleUser);
+          sessionAuthMode = resolveAuthMode(msg.authMode);
 
           if (!getEnvGeminiKey() || isKeyRejectedFn()) {
             sendWs(clientWs, {
@@ -1176,15 +1854,16 @@ export function setupLiveAudioWebSockets(
                   }
                 },
                 onerror: (err: unknown) => {
-                  const parsed = parseServerGeminiError(err, "Live translation error.", isGoogleUser);
+                  const parsed = parseServerGeminiError(err, "Live translation error.", sessionAuthMode);
                   markKeyRejectedFn(parsed);
-                  console.error("[Live Translate] Error:", parsed.code || parsed.status, parsed.message);
+                  if (parsed.quotaExceeded) markPaidQuotaCooldown();
+                  console.error("[Live Translate] Error:", parsed.message);
                   sendWs(clientWs, {
                     type: "error",
+                    code: parsed.quotaExceeded ? "QUOTA_LIMITED" : parsed.code,
+                    quotaExceeded: parsed.quotaExceeded,
+                    requiresGoogleLogin: parsed.quotaExceeded && sessionAuthMode !== "google",
                     message: parsed.message,
-                    code: parsed.code,
-                    quotaExceeded: parsed.isQuotaError,
-                    requiresGoogleLogin: parsed.requiresGoogleLogin,
                   });
                   cleanup();
                   if (clientWs.readyState === WebSocket.OPEN) {
@@ -1210,15 +1889,16 @@ export function setupLiveAudioWebSockets(
               sendWs(clientWs, { type: "ready", model: "gemini-4-live-translate" });
             }
           } catch (err) {
-            const parsed = parseServerGeminiError(err, "Failed to start Live Translate session.", isGoogleUser);
+            const parsed = parseServerGeminiError(err, "Failed to start Live Translate session.", sessionAuthMode);
             markKeyRejectedFn(parsed);
-            console.error("[Live Translate] Connect error:", parsed.code || parsed.status, parsed.message);
+            if (parsed.quotaExceeded) markPaidQuotaCooldown();
+            console.error("[Live Translate] Connect error:", parsed.message);
             sendWs(clientWs, {
               type: "error",
+              code: parsed.quotaExceeded ? "QUOTA_LIMITED" : parsed.code,
+              quotaExceeded: parsed.quotaExceeded,
+              requiresGoogleLogin: parsed.quotaExceeded && sessionAuthMode !== "google",
               message: parsed.message,
-              code: parsed.code,
-              quotaExceeded: parsed.isQuotaError,
-              requiresGoogleLogin: parsed.requiresGoogleLogin,
             });
             if (clientWs.readyState === WebSocket.OPEN) {
               clientWs.close(1000, "Session ended");
@@ -1250,7 +1930,7 @@ export function setupLiveAudioWebSockets(
     let transcribeSession: Awaited<ReturnType<GoogleGenAI["live"]["connect"]>> | null = null;
     let isConnecting = false;
     let isClosed = false;
-    let isGoogleUser = false;
+    let sessionAuthMode: GeminiAuthMode = "guest";
 
     const cleanup = () => {
       isClosed = true;
@@ -1270,7 +1950,7 @@ export function setupLiveAudioWebSockets(
         if (msg.type === "start") {
           if (transcribeSession || isConnecting) return;
           isConnecting = true;
-          isGoogleUser = Boolean(msg.isGoogleUser);
+          sessionAuthMode = resolveAuthMode(msg.authMode);
 
           if (!getEnvGeminiKey() || isKeyRejectedFn()) {
             sendWs(clientWs, {
@@ -1321,22 +2001,25 @@ export function setupLiveAudioWebSockets(
                   }
                 },
                 onerror: (err: unknown) => {
-                  const parsed = parseServerGeminiError(err, "Live transcription error.", isGoogleUser);
+                  const parsed = parseServerGeminiError(err, "Live transcription error.", sessionAuthMode);
                   if (markKeyRejectedFn(parsed)) {
                     sendWs(clientWs, {
                       type: "fallback",
                       code: "GEMINI_KEY_UNAVAILABLE",
                       message: parsed.message,
                     });
-                  } else {
-                    console.error("[Live Transcribe] Error:", parsed.code || parsed.status, parsed.message);
+                  } else if (parsed.quotaExceeded) {
+                    markPaidQuotaCooldown();
                     sendWs(clientWs, {
                       type: "error",
+                      code: "QUOTA_LIMITED",
+                      quotaExceeded: true,
+                      requiresGoogleLogin: sessionAuthMode !== "google",
                       message: parsed.message,
-                      code: parsed.code,
-                      quotaExceeded: parsed.isQuotaError,
-                      requiresGoogleLogin: parsed.requiresGoogleLogin,
                     });
+                  } else {
+                    console.error("[Live Transcribe] Error:", parsed.message);
+                    sendWs(clientWs, { type: "error", message: parsed.message });
                   }
                   cleanup();
                   if (clientWs.readyState === WebSocket.OPEN) {
@@ -1362,22 +2045,25 @@ export function setupLiveAudioWebSockets(
               sendWs(clientWs, { type: "ready", model: "gemini-3.5-transcribe-live" });
             }
           } catch (err) {
-            const parsed = parseServerGeminiError(err, "Failed to start live transcription.", isGoogleUser);
+            const parsed = parseServerGeminiError(err, "Failed to start live transcription.", sessionAuthMode);
             if (markKeyRejectedFn(parsed)) {
               sendWs(clientWs, {
                 type: "fallback",
                 code: "GEMINI_KEY_UNAVAILABLE",
                 message: parsed.message,
               });
-            } else {
-              console.error("[Live Transcribe] Connect error:", parsed.code || parsed.status, parsed.message);
+            } else if (parsed.quotaExceeded) {
+              markPaidQuotaCooldown();
               sendWs(clientWs, {
                 type: "error",
+                code: "QUOTA_LIMITED",
+                quotaExceeded: true,
+                requiresGoogleLogin: sessionAuthMode !== "google",
                 message: parsed.message,
-                code: parsed.code,
-                quotaExceeded: parsed.isQuotaError,
-                requiresGoogleLogin: parsed.requiresGoogleLogin,
               });
+            } else {
+              console.error("[Live Transcribe] Connect error:", parsed.message);
+              sendWs(clientWs, { type: "error", message: parsed.message });
             }
             if (clientWs.readyState === WebSocket.OPEN) {
               clientWs.close(1000, "Session ended");
