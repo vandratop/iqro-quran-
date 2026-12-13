@@ -49,10 +49,26 @@ export function getV1BetaAi(): GoogleGenAI {
   return cachedV1BetaAi!;
 }
 
+function isQuotaErrorDetails(status: number | undefined, code: string | undefined, text: string): boolean {
+  if (status === 429 || code === "RESOURCE_EXHAUSTED" || code === "QUOTA_EXCEEDED" || code === "QUOTA_EXCEEDED_GUEST") {
+    return true;
+  }
+  return /(?:\b429\b|RESOURCE_EXHAUSTED|exceeded.*quota|rate[-_ ]?limit|QuotaFailure|generativelanguage\.googleapis\.com|check your plan and billing)/i.test(
+    text
+  );
+}
+
 function parseServerGeminiError(
   error: unknown,
-  fallbackMessage: string
-): { status: number; message: string; code?: string } {
+  fallbackMessage: string,
+  isGoogleUser = false
+): {
+  status: number;
+  message: string;
+  code?: string;
+  isQuotaError: boolean;
+  requiresGoogleLogin: boolean;
+} {
   const errObj = error as { status?: number; code?: string; message?: string } | null;
   const rawMessage = typeof errObj?.message === "string" ? errObj.message.trim() : "";
   let parsedStatus =
@@ -60,9 +76,11 @@ function parseServerGeminiError(
   let parsedCode = typeof errObj?.code === "string" ? errObj.code : undefined;
   let parsedMessage = rawMessage;
 
-  if (rawMessage.startsWith("{")) {
+  const firstBrace = rawMessage.indexOf("{");
+  const lastBrace = rawMessage.lastIndexOf("}");
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
     try {
-      const json = JSON.parse(rawMessage);
+      const json = JSON.parse(rawMessage.slice(firstBrace, lastBrace + 1));
       const inner = json?.error || json;
       if (typeof inner?.code === "number" && !parsedStatus) {
         parsedStatus = inner.code;
@@ -78,12 +96,31 @@ function parseServerGeminiError(
     }
   }
 
+  const quotaError = isQuotaErrorDetails(
+    parsedStatus,
+    parsedCode,
+    `${rawMessage}\n${parsedMessage}`
+  );
+  if (quotaError) {
+    return {
+      status: 429,
+      code: isGoogleUser ? "QUOTA_EXCEEDED" : "QUOTA_EXCEEDED_GUEST",
+      message: isGoogleUser
+        ? "AI quota is temporarily busy. Please try again shortly."
+        : "This feature can only be accessed if logged in using a Google account.",
+      isQuotaError: true,
+      requiresGoogleLogin: !isGoogleUser,
+    };
+  }
+
   const status =
     parsedStatus && parsedStatus >= 400 && parsedStatus < 600 ? parsedStatus : 500;
   return {
     status,
     code: parsedCode,
     message: parsedMessage || fallbackMessage,
+    isQuotaError: false,
+    requiresGoogleLogin: false,
   };
 }
 
@@ -162,9 +199,20 @@ export async function handleDecisionsRequest(req: Request, res: Response) {
       model: "gemini-decision-1",
     });
   } catch (err) {
-    const parsed = parseServerGeminiError(err, "Failed to evaluate Decisions API request.");
-    console.error("[Gemini Decisions] Error:", parsed.message);
-    res.status(parsed.status).json({ error: parsed.message, code: parsed.code });
+    const isGoogleUser =
+      Boolean(req.body?.isGoogleUser) || req.headers["x-iqro-auth-type"] === "google";
+    const parsed = parseServerGeminiError(
+      err,
+      "Failed to evaluate Decisions API request.",
+      isGoogleUser
+    );
+    console.error("[Gemini Decisions] Error:", parsed.code || parsed.status, parsed.message);
+    res.status(parsed.status).json({
+      error: parsed.message,
+      code: parsed.code,
+      quotaExceeded: parsed.isQuotaError,
+      requiresGoogleLogin: parsed.requiresGoogleLogin,
+    });
   }
 }
 
@@ -607,9 +655,16 @@ export async function handleEmbedSearchRequest(req: Request, res: Response) {
       results: localizedResults,
     });
   } catch (err) {
-    const parsed = parseServerGeminiError(err, "Failed to perform semantic search.");
-    console.error("[Gemini EmbedSearch] Error:", parsed.message);
-    res.status(parsed.status).json({ error: parsed.message, code: parsed.code });
+    const isGoogleUser =
+      Boolean(req.body?.isGoogleUser) || req.headers["x-iqro-auth-type"] === "google";
+    const parsed = parseServerGeminiError(err, "Failed to perform semantic search.", isGoogleUser);
+    console.error("[Gemini EmbedSearch] Error:", parsed.code || parsed.status, parsed.message);
+    res.status(parsed.status).json({
+      error: parsed.message,
+      code: parsed.code,
+      quotaExceeded: parsed.isQuotaError,
+      requiresGoogleLogin: parsed.requiresGoogleLogin,
+    });
   }
 }
 
@@ -628,6 +683,8 @@ const CHAT_PERSONA_INSTRUCTIONS: Record<string, string> = {
 };
 
 export async function handleChatRequest(req: Request, res: Response) {
+  const isGoogleUser =
+    Boolean(req.body?.isGoogleUser) || req.headers["x-iqro-auth-type"] === "google";
   try {
     const {
       message,
@@ -646,10 +703,10 @@ export async function handleChatRequest(req: Request, res: Response) {
     const ai = getDefaultAi();
     const selectedModel = mode === "fast" ? "gemini-3.5-flash-lite" : "gemini-4-hydrogen";
     const thinkingLevel =
-      mode === "deep"
-        ? ThinkingLevel.HIGH
-        : mode === "smart"
-        ? ThinkingLevel.LOW
+      selectedModel === "gemini-4-hydrogen"
+        ? mode === "deep"
+          ? ThinkingLevel.HIGH
+          : ThinkingLevel.LOW
         : undefined;
 
     const targetLang = String(language || "English").trim() || "English";
@@ -673,7 +730,11 @@ export async function handleChatRequest(req: Request, res: Response) {
           }))
       : [];
 
-    const runChatModel = async (targetModel: string, lvl?: ThinkingLevel) => {
+    const runChatModel = async (
+      targetModel: string,
+      lvl?: ThinkingLevel,
+      switchedToFreeModel = false
+    ) => {
       const chat = ai.chats.create({
         model: targetModel,
         history: formattedHistory,
@@ -684,41 +745,89 @@ export async function handleChatRequest(req: Request, res: Response) {
       });
       if (!stream) {
         const response = await chat.sendMessage({ message: message.trim() });
-        return { text: response.text ?? "", model: targetModel };
+        return {
+          text: response.text ?? "",
+          model: targetModel,
+          switchedToFreeModel,
+        };
       }
+
+      // Buffer stream initialization + first chunk BEFORE sending SSE headers
+      // so a 429/503 error still allows clean fallback or JSON HTTP error.
+      const streamResponse = await chat.sendMessageStream({ message: message.trim() });
+      const iterator = streamResponse[Symbol.asyncIterator]();
+      const firstStep = await iterator.next();
+
       res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
       res.setHeader("Cache-Control", "no-cache, no-transform");
       res.setHeader("Connection", "keep-alive");
       res.flushHeaders?.();
 
-      const streamResponse = await chat.sendMessageStream({ message: message.trim() });
-      for await (const chunk of streamResponse) {
-        const text = chunk.text;
-        if (text) {
-          res.write(`data: ${JSON.stringify({ text, model: targetModel })}\n\n`);
+      if (switchedToFreeModel) {
+        res.write(
+          `data: ${JSON.stringify({ model: targetModel, switchedToFreeModel: true })}\n\n`
+        );
+      }
+
+      if (!firstStep.done && firstStep.value?.text) {
+        res.write(
+          `data: ${JSON.stringify({ text: firstStep.value.text, model: targetModel })}\n\n`
+        );
+      }
+
+      if (!firstStep.done) {
+        while (true) {
+          const step = await iterator.next();
+          if (step.done) break;
+          const text = step.value?.text;
+          if (text) {
+            res.write(`data: ${JSON.stringify({ text, model: targetModel })}\n\n`);
+          }
         }
       }
-      res.write(`data: ${JSON.stringify({ done: true, model: targetModel })}\n\n`);
+
+      res.write(
+        `data: ${JSON.stringify({ done: true, model: targetModel, switchedToFreeModel })}\n\n`
+      );
       res.end();
       return null;
     };
 
     try {
-      const nonStreamResult = await runChatModel(selectedModel, thinkingLevel);
+      const nonStreamResult = await runChatModel(selectedModel, thinkingLevel, false);
       if (nonStreamResult) {
         res.json(nonStreamResult);
       }
     } catch (primaryErr) {
-      const parsedPrimary = parseServerGeminiError(primaryErr, "Chat error");
-      if (
+      const parsedPrimary = parseServerGeminiError(primaryErr, "Chat error", isGoogleUser);
+      if (!res.headersSent && parsedPrimary.isQuotaError && !isGoogleUser) {
+        res.status(429).json({
+          error: parsedPrimary.message,
+          code: "QUOTA_EXCEEDED_GUEST",
+          quotaExceeded: true,
+          requiresGoogleLogin: true,
+        });
+        return;
+      }
+
+      const canFallbackToFree =
         !res.headersSent &&
-        (parsedPrimary.status === 503 || parsedPrimary.status === 429)
-      ) {
-        const fallbackModel =
-          selectedModel === "gemini-3.5-flash-lite" ? "gemini-4-hydrogen" : "gemini-3.5-flash-lite";
-        const fallbackLevel =
-          fallbackModel === "gemini-4-hydrogen" ? ThinkingLevel.MINIMAL : undefined;
-        const fallbackResult = await runChatModel(fallbackModel, fallbackLevel);
+        selectedModel !== "gemini-3.5-flash-lite" &&
+        (parsedPrimary.status === 503 || parsedPrimary.isQuotaError) &&
+        isGoogleUser;
+
+      const canFallbackFromFast503 =
+        !res.headersSent &&
+        selectedModel === "gemini-3.5-flash-lite" &&
+        parsedPrimary.status === 503;
+
+      if (canFallbackToFree) {
+        const fallbackResult = await runChatModel("gemini-3.5-flash-lite", undefined, true);
+        if (fallbackResult) {
+          res.json(fallbackResult);
+        }
+      } else if (canFallbackFromFast503) {
+        const fallbackResult = await runChatModel("gemini-4-hydrogen", ThinkingLevel.LOW, false);
         if (fallbackResult) {
           res.json(fallbackResult);
         }
@@ -727,14 +836,26 @@ export async function handleChatRequest(req: Request, res: Response) {
       }
     }
   } catch (err) {
-    const parsed = parseServerGeminiError(err, "Failed to generate chat response.");
-    console.error("[Gemini Chat] Error:", parsed.message);
+    const parsed = parseServerGeminiError(err, "Failed to generate chat response.", isGoogleUser);
+    console.error("[Gemini Chat] Error:", parsed.code || parsed.status, parsed.message);
     if (res.headersSent) {
-      res.write(`data: ${JSON.stringify({ error: parsed.message, code: parsed.code })}\n\n`);
+      res.write(
+        `data: ${JSON.stringify({
+          error: parsed.message,
+          code: parsed.code,
+          quotaExceeded: parsed.isQuotaError,
+          requiresGoogleLogin: parsed.requiresGoogleLogin,
+        })}\n\n`
+      );
       res.end();
       return;
     }
-    res.status(parsed.status).json({ error: parsed.message, code: parsed.code });
+    res.status(parsed.status).json({
+      error: parsed.message,
+      code: parsed.code,
+      quotaExceeded: parsed.isQuotaError,
+      requiresGoogleLogin: parsed.requiresGoogleLogin,
+    });
   }
 }
 
@@ -775,6 +896,7 @@ export function setupLiveAudioWebSockets(
     let liveSession: Awaited<ReturnType<GoogleGenAI["live"]["connect"]>> | null = null;
     let isConnecting = false;
     let isClosed = false;
+    let isGoogleUser = false;
 
     const cleanup = () => {
       isClosed = true;
@@ -794,6 +916,7 @@ export function setupLiveAudioWebSockets(
         if (msg.type === "start") {
           if (liveSession || isConnecting) return;
           isConnecting = true;
+          isGoogleUser = Boolean(msg.isGoogleUser);
 
           if (!getEnvGeminiKey() || isKeyRejectedFn()) {
             sendWs(clientWs, {
@@ -866,7 +989,7 @@ export function setupLiveAudioWebSockets(
                   }
                 },
                 onerror: (err: unknown) => {
-                  const parsed = parseServerGeminiError(err, "Gemini Live API error.");
+                  const parsed = parseServerGeminiError(err, "Gemini Live API error.", isGoogleUser);
                   if (markKeyRejectedFn(parsed)) {
                     sendWs(clientWs, {
                       type: "fallback",
@@ -874,8 +997,14 @@ export function setupLiveAudioWebSockets(
                       message: parsed.message,
                     });
                   } else {
-                    console.error("[Live 4] Session error:", parsed.message);
-                    sendWs(clientWs, { type: "error", message: parsed.message });
+                    console.error("[Live 4] Session error:", parsed.code || parsed.status, parsed.message);
+                    sendWs(clientWs, {
+                      type: "error",
+                      message: parsed.message,
+                      code: parsed.code,
+                      quotaExceeded: parsed.isQuotaError,
+                      requiresGoogleLogin: parsed.requiresGoogleLogin,
+                    });
                   }
                   cleanup();
                   if (clientWs.readyState === WebSocket.OPEN) {
@@ -901,7 +1030,7 @@ export function setupLiveAudioWebSockets(
               sendWs(clientWs, { type: "ready", model: "gemini-4-live" });
             }
           } catch (err) {
-            const parsed = parseServerGeminiError(err, "Failed to connect to Gemini Live API.");
+            const parsed = parseServerGeminiError(err, "Failed to connect to Gemini Live API.", isGoogleUser);
             if (markKeyRejectedFn(parsed)) {
               sendWs(clientWs, {
                 type: "fallback",
@@ -909,8 +1038,14 @@ export function setupLiveAudioWebSockets(
                 message: parsed.message,
               });
             } else {
-              console.error("[Live 4] Connect error:", parsed.message);
-              sendWs(clientWs, { type: "error", message: parsed.message });
+              console.error("[Live 4] Connect error:", parsed.code || parsed.status, parsed.message);
+              sendWs(clientWs, {
+                type: "error",
+                message: parsed.message,
+                code: parsed.code,
+                quotaExceeded: parsed.isQuotaError,
+                requiresGoogleLogin: parsed.requiresGoogleLogin,
+              });
             }
             if (clientWs.readyState === WebSocket.OPEN) {
               clientWs.close(1000, "Session ended");
@@ -942,6 +1077,7 @@ export function setupLiveAudioWebSockets(
     let translateSession: Awaited<ReturnType<GoogleGenAI["live"]["connect"]>> | null = null;
     let isConnecting = false;
     let isClosed = false;
+    let isGoogleUser = false;
 
     const cleanup = () => {
       isClosed = true;
@@ -961,6 +1097,7 @@ export function setupLiveAudioWebSockets(
         if (msg.type === "start") {
           if (translateSession || isConnecting) return;
           isConnecting = true;
+          isGoogleUser = Boolean(msg.isGoogleUser);
 
           if (!getEnvGeminiKey() || isKeyRejectedFn()) {
             sendWs(clientWs, {
@@ -1039,10 +1176,16 @@ export function setupLiveAudioWebSockets(
                   }
                 },
                 onerror: (err: unknown) => {
-                  const parsed = parseServerGeminiError(err, "Live translation error.");
+                  const parsed = parseServerGeminiError(err, "Live translation error.", isGoogleUser);
                   markKeyRejectedFn(parsed);
-                  console.error("[Live Translate] Error:", parsed.message);
-                  sendWs(clientWs, { type: "error", message: parsed.message });
+                  console.error("[Live Translate] Error:", parsed.code || parsed.status, parsed.message);
+                  sendWs(clientWs, {
+                    type: "error",
+                    message: parsed.message,
+                    code: parsed.code,
+                    quotaExceeded: parsed.isQuotaError,
+                    requiresGoogleLogin: parsed.requiresGoogleLogin,
+                  });
                   cleanup();
                   if (clientWs.readyState === WebSocket.OPEN) {
                     clientWs.close(1000, "Session ended");
@@ -1067,10 +1210,16 @@ export function setupLiveAudioWebSockets(
               sendWs(clientWs, { type: "ready", model: "gemini-4-live-translate" });
             }
           } catch (err) {
-            const parsed = parseServerGeminiError(err, "Failed to start Live Translate session.");
+            const parsed = parseServerGeminiError(err, "Failed to start Live Translate session.", isGoogleUser);
             markKeyRejectedFn(parsed);
-            console.error("[Live Translate] Connect error:", parsed.message);
-            sendWs(clientWs, { type: "error", message: parsed.message });
+            console.error("[Live Translate] Connect error:", parsed.code || parsed.status, parsed.message);
+            sendWs(clientWs, {
+              type: "error",
+              message: parsed.message,
+              code: parsed.code,
+              quotaExceeded: parsed.isQuotaError,
+              requiresGoogleLogin: parsed.requiresGoogleLogin,
+            });
             if (clientWs.readyState === WebSocket.OPEN) {
               clientWs.close(1000, "Session ended");
             }
@@ -1101,6 +1250,7 @@ export function setupLiveAudioWebSockets(
     let transcribeSession: Awaited<ReturnType<GoogleGenAI["live"]["connect"]>> | null = null;
     let isConnecting = false;
     let isClosed = false;
+    let isGoogleUser = false;
 
     const cleanup = () => {
       isClosed = true;
@@ -1120,6 +1270,7 @@ export function setupLiveAudioWebSockets(
         if (msg.type === "start") {
           if (transcribeSession || isConnecting) return;
           isConnecting = true;
+          isGoogleUser = Boolean(msg.isGoogleUser);
 
           if (!getEnvGeminiKey() || isKeyRejectedFn()) {
             sendWs(clientWs, {
@@ -1170,7 +1321,7 @@ export function setupLiveAudioWebSockets(
                   }
                 },
                 onerror: (err: unknown) => {
-                  const parsed = parseServerGeminiError(err, "Live transcription error.");
+                  const parsed = parseServerGeminiError(err, "Live transcription error.", isGoogleUser);
                   if (markKeyRejectedFn(parsed)) {
                     sendWs(clientWs, {
                       type: "fallback",
@@ -1178,8 +1329,14 @@ export function setupLiveAudioWebSockets(
                       message: parsed.message,
                     });
                   } else {
-                    console.error("[Live Transcribe] Error:", parsed.message);
-                    sendWs(clientWs, { type: "error", message: parsed.message });
+                    console.error("[Live Transcribe] Error:", parsed.code || parsed.status, parsed.message);
+                    sendWs(clientWs, {
+                      type: "error",
+                      message: parsed.message,
+                      code: parsed.code,
+                      quotaExceeded: parsed.isQuotaError,
+                      requiresGoogleLogin: parsed.requiresGoogleLogin,
+                    });
                   }
                   cleanup();
                   if (clientWs.readyState === WebSocket.OPEN) {
@@ -1205,7 +1362,7 @@ export function setupLiveAudioWebSockets(
               sendWs(clientWs, { type: "ready", model: "gemini-3.5-transcribe-live" });
             }
           } catch (err) {
-            const parsed = parseServerGeminiError(err, "Failed to start live transcription.");
+            const parsed = parseServerGeminiError(err, "Failed to start live transcription.", isGoogleUser);
             if (markKeyRejectedFn(parsed)) {
               sendWs(clientWs, {
                 type: "fallback",
@@ -1213,8 +1370,14 @@ export function setupLiveAudioWebSockets(
                 message: parsed.message,
               });
             } else {
-              console.error("[Live Transcribe] Connect error:", parsed.message);
-              sendWs(clientWs, { type: "error", message: parsed.message });
+              console.error("[Live Transcribe] Connect error:", parsed.code || parsed.status, parsed.message);
+              sendWs(clientWs, {
+                type: "error",
+                message: parsed.message,
+                code: parsed.code,
+                quotaExceeded: parsed.isQuotaError,
+                requiresGoogleLogin: parsed.requiresGoogleLogin,
+              });
             }
             if (clientWs.readyState === WebSocket.OPEN) {
               clientWs.close(1000, "Session ended");
