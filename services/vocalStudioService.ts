@@ -1,5 +1,5 @@
 import { evaluateRecitationLocally } from '../utils/localSpeechAnalyzer';
-import { isQuotaErrorLike } from '../utils/aiQuotaAuth';
+import type { GeminiAuthMode } from '../utils/authHelpers';
 
 export type RecitationFallbackReason = 'quota' | 'network' | 'offline' | 'server';
 
@@ -10,7 +10,7 @@ export interface RecitationAnalysisRequest {
     languageHint?: string;  // e.g., 'Arabic'
     responseLanguage?: string; // e.g., 'English', 'Indonesian', 'Arabic'
     recognizedTranscript?: string; // Optional browser SpeechRecognition transcript
-    isGoogleUser?: boolean; // Whether user signed in with Google/Gmail
+    authMode?: GeminiAuthMode;
 }
 
 export interface RecitationAnalysisResponse {
@@ -34,12 +34,12 @@ export interface RecitationAnalysisResponse {
     error?: string;
     isFallback?: boolean;
     fallbackReason?: RecitationFallbackReason | null;
-    quotaExceeded?: boolean;
     requiresGoogleLogin?: boolean;
 }
 
 let recitationApiUnavailable = false;
 let lastFallbackReason: RecitationFallbackReason | null = null;
+let lastFallbackAuthMode: GeminiAuthMode | null = null;
 export const VOCAL_STUDIO_STATUS_EVENT = 'iqro-vocal-studio-status-updated';
 
 export function isRecitationFallbackActive(): boolean {
@@ -50,8 +50,9 @@ export function getLastRecitationFallbackReason(): RecitationFallbackReason | nu
     return lastFallbackReason;
 }
 
-function markRecitationApiUnavailable(reason: RecitationFallbackReason) {
+function markRecitationApiUnavailable(reason: RecitationFallbackReason, authMode: GeminiAuthMode) {
     lastFallbackReason = reason;
+    lastFallbackAuthMode = authMode;
     if (!recitationApiUnavailable) {
         recitationApiUnavailable = true;
     }
@@ -63,7 +64,7 @@ function markRecitationApiUnavailable(reason: RecitationFallbackReason) {
 async function buildLocalRecitationFallback(
     request: RecitationAnalysisRequest,
     reason: RecitationFallbackReason,
-    requiresGoogleLogin = false
+    requiresGoogleLogin?: boolean
 ): Promise<RecitationAnalysisResponse> {
     const localEval = await evaluateRecitationLocally({
         audioBase64: request.audioBase64,
@@ -84,7 +85,6 @@ async function buildLocalRecitationFallback(
         recognizedTranscript: localEval.recognizedTranscript,
         isFallback: true,
         fallbackReason: reason,
-        quotaExceeded: reason === 'quota',
         requiresGoogleLogin,
     };
 }
@@ -97,18 +97,19 @@ async function buildLocalRecitationFallback(
 export const analyzeRecitation = async (
     request: RecitationAnalysisRequest
 ): Promise<RecitationAnalysisResponse> => {
-    const isGoogleUser = Boolean(request.isGoogleUser);
+    const authMode: GeminiAuthMode = request.authMode === 'google' ? 'google' : 'guest';
 
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        markRecitationApiUnavailable('offline');
+        markRecitationApiUnavailable('offline', authMode);
         return buildLocalRecitationFallback(request, 'offline');
     }
 
-    if (recitationApiUnavailable && !isGoogleUser) {
+    // Re-enable AI check if user switched from guest to Google sign-in
+    if (recitationApiUnavailable && lastFallbackAuthMode === authMode) {
         return buildLocalRecitationFallback(
             request,
             lastFallbackReason || 'quota',
-            lastFallbackReason === 'quota'
+            (lastFallbackReason === 'quota') && authMode !== 'google'
         );
     }
 
@@ -117,7 +118,6 @@ export const analyzeRecitation = async (
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                ...(isGoogleUser ? { 'X-Iqro-Auth-Type': 'google' } : {}),
             },
             body: JSON.stringify({
                 audioBase64: request.audioBase64,
@@ -125,66 +125,67 @@ export const analyzeRecitation = async (
                 textToAnalyze: request.textToAnalyze,
                 languageHint: request.languageHint || 'Arabic',
                 responseLanguage: request.responseLanguage || 'English',
-                isGoogleUser,
+                authMode,
             }),
         });
 
         const rawText = await response.text();
         const trimmed = rawText.trim();
 
-        if (response.status === 429) {
-            let requiresGoogleLogin = !isGoogleUser;
-            if (trimmed && !trimmed.startsWith('<')) {
-                try {
-                    const errJson = JSON.parse(trimmed);
-                    requiresGoogleLogin = Boolean(errJson?.requiresGoogleLogin ?? !isGoogleUser);
-                } catch {}
+        let parsedBody: Record<string, any> | null = null;
+        if (trimmed && !trimmed.startsWith('<')) {
+            try {
+                parsedBody = JSON.parse(trimmed) as Record<string, any>;
+            } catch {
+                parsedBody = null;
             }
-            markRecitationApiUnavailable('quota');
-            return buildLocalRecitationFallback(request, 'quota', requiresGoogleLogin);
+        }
+
+        if (response.status === 429) {
+            markRecitationApiUnavailable('quota', authMode);
+            const needsGoogle =
+                typeof parsedBody?.requiresGoogleLogin === 'boolean'
+                    ? parsedBody.requiresGoogleLogin
+                    : authMode !== 'google';
+            return buildLocalRecitationFallback(request, 'quota', needsGoogle);
         }
 
         if (response.status === 401 || response.status === 403) {
-            markRecitationApiUnavailable('quota');
-            return buildLocalRecitationFallback(request, 'quota', !isGoogleUser);
+            markRecitationApiUnavailable('quota', authMode);
+            return buildLocalRecitationFallback(request, 'quota', authMode !== 'google');
         }
 
         if (!response.ok) {
             let reason: RecitationFallbackReason = 'server';
-            let requiresGoogleLogin = false;
-            if (trimmed && !trimmed.startsWith('<')) {
-                try {
-                    const errorData = JSON.parse(trimmed);
-                    if (
-                        errorData?.quotaExceeded ||
-                        errorData?.requiresGoogleLogin ||
-                        isQuotaErrorLike(errorData)
-                    ) {
-                        reason = 'quota';
-                        requiresGoogleLogin = Boolean(errorData?.requiresGoogleLogin ?? !isGoogleUser);
-                    }
-                } catch {
-                    // Ignore parse error
-                }
+            if (
+                parsedBody?.quotaExceeded ||
+                /\b429\b|quota|rate limit|resource_exhausted/i.test(String(parsedBody?.error || ''))
+            ) {
+                reason = 'quota';
             }
             if (reason === 'quota') {
-                markRecitationApiUnavailable('quota');
+                markRecitationApiUnavailable('quota', authMode);
             }
-            return buildLocalRecitationFallback(request, reason, requiresGoogleLogin);
+            const needsGoogle =
+                reason === 'quota' &&
+                (typeof parsedBody?.requiresGoogleLogin === 'boolean'
+                    ? parsedBody.requiresGoogleLogin
+                    : authMode !== 'google');
+            return buildLocalRecitationFallback(request, reason, needsGoogle);
         }
 
-        if (!trimmed || trimmed.startsWith('<')) {
+        if (!parsedBody) {
             return buildLocalRecitationFallback(request, 'server');
         }
 
-        const data = JSON.parse(trimmed) as RecitationAnalysisResponse & {
+        const data = parsedBody as RecitationAnalysisResponse & {
             unavailable?: boolean;
             quotaExceeded?: boolean;
             requiresGoogleLogin?: boolean;
         };
         if (data.unavailable) {
             const reason: RecitationFallbackReason = data.quotaExceeded ? 'quota' : 'server';
-            markRecitationApiUnavailable(reason);
+            markRecitationApiUnavailable(reason, authMode);
             return buildLocalRecitationFallback(
                 request,
                 reason,
@@ -193,6 +194,7 @@ export const analyzeRecitation = async (
         }
 
         recitationApiUnavailable = false;
+        lastFallbackReason = null;
         return {
             ...data,
             isFallback: false,

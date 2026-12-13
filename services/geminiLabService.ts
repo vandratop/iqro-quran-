@@ -1,8 +1,4 @@
-import {
-  type AiServiceError,
-  extractSafeErrorText,
-  isQuotaErrorLike,
-} from "../utils/aiQuotaAuth";
+import type { GeminiAuthMode } from "../utils/authHelpers";
 
 export type ChatMode = "smart" | "deep" | "fast";
 export type ChatPersona = "general" | "tajwid" | "iqro" | "tafsir";
@@ -43,74 +39,96 @@ export interface EmbedSearchResult {
   matchPercent: number;
 }
 
-function buildAiServiceError(
-  message: string,
-  meta?: {
-    status?: number;
-    code?: string;
-    quotaExceeded?: boolean;
-    requiresGoogleLogin?: boolean;
+export class GeminiApiError extends Error {
+  status?: number;
+  code?: string;
+  quotaExceeded?: boolean;
+  requiresGoogleLogin?: boolean;
+
+  constructor(
+    message: string,
+    opts?: {
+      status?: number;
+      code?: string;
+      quotaExceeded?: boolean;
+      requiresGoogleLogin?: boolean;
+    }
+  ) {
+    super(message);
+    this.name = "GeminiApiError";
+    this.status = opts?.status;
+    this.code = opts?.code;
+    this.quotaExceeded = opts?.quotaExceeded;
+    this.requiresGoogleLogin = opts?.requiresGoogleLogin;
   }
-): AiServiceError {
-  const err = new Error(message) as AiServiceError;
-  if (meta?.status) err.status = meta.status;
-  if (meta?.code) err.code = meta.code;
-  if (typeof meta?.quotaExceeded === "boolean") err.quotaExceeded = meta.quotaExceeded;
-  if (typeof meta?.requiresGoogleLogin === "boolean") {
-    err.requiresGoogleLogin = meta.requiresGoogleLogin;
-  }
-  return err;
 }
 
-async function parseApiError(response: Response, fallback: string): Promise<AiServiceError> {
+function isQuotaTextOrStatus(status: number, code?: string, msg?: string): boolean {
+  if (status === 429 || code === "QUOTA_LIMITED" || code === "RESOURCE_EXHAUSTED") {
+    return true;
+  }
+  return /\b429\b|quota|resource_exhausted|rate[\s_-]?limit|too many requests|exhausted/i.test(
+    msg || ""
+  );
+}
+
+async function parseApiError(response: Response, fallback: string): Promise<GeminiApiError> {
   const raw = await response.text().catch(() => "");
   const trimmed = raw.trim();
-  const status = response.status;
-
   if (!trimmed || trimmed.startsWith("<")) {
-    return buildAiServiceError(fallback, {
-      status,
-      quotaExceeded: status === 429,
-    });
+    const quota = response.status === 429;
+    return new GeminiApiError(
+      quota ? "AI usage quota limit reached." : fallback,
+      {
+        status: response.status,
+        code: quota ? "QUOTA_LIMITED" : undefined,
+        quotaExceeded: quota,
+      }
+    );
   }
-
   try {
-    const parsed = JSON.parse(trimmed);
-    const inner = parsed?.error && typeof parsed.error === "object" ? parsed.error : parsed;
-    const rawMsg =
-      typeof parsed?.error === "string"
-        ? parsed.error
-        : typeof inner?.message === "string"
-        ? inner.message
-        : typeof parsed?.message === "string"
-        ? parsed.message
-        : "";
+    const parsed = JSON.parse(trimmed) as {
+      error?: string | { message?: string; code?: number; status?: string };
+      message?: string;
+      code?: string;
+      quotaExceeded?: boolean;
+      requiresGoogleLogin?: boolean;
+    };
+    const msgRaw =
+      (typeof parsed?.error === "object" ? parsed.error?.message : parsed?.error) ||
+      parsed?.message ||
+      "";
+    const msg = typeof msgRaw === "string" ? msgRaw.trim() : "";
     const code =
       typeof parsed?.code === "string"
         ? parsed.code
-        : typeof inner?.status === "string"
-        ? inner.status
+        : typeof parsed?.error === "object" && typeof parsed.error?.status === "string"
+        ? parsed.error.status
         : undefined;
     const quotaExceeded =
-      status === 429 ||
-      Boolean(parsed?.quotaExceeded) ||
-      Boolean(parsed?.requiresGoogleLogin) ||
-      isQuotaErrorLike({ status, code, message: rawMsg || trimmed });
-    const requiresGoogleLogin =
-      Boolean(parsed?.requiresGoogleLogin) || code === "QUOTA_EXCEEDED_GUEST";
-
-    return buildAiServiceError(extractSafeErrorText(rawMsg, fallback), {
-      status,
-      code,
+      Boolean(parsed?.quotaExceeded) || isQuotaTextOrStatus(response.status, code, msg);
+    const cleanMsg =
+      !msg || msg.startsWith("{") || /\b429\b/.test(msg)
+        ? quotaExceeded
+          ? "AI usage quota limit reached."
+          : fallback
+        : msg;
+    return new GeminiApiError(cleanMsg, {
+      status: response.status,
+      code: quotaExceeded ? "QUOTA_LIMITED" : code,
       quotaExceeded,
-      requiresGoogleLogin,
+      requiresGoogleLogin: Boolean(parsed?.requiresGoogleLogin),
     });
   } catch {
-    const quotaExceeded = status === 429 || isQuotaErrorLike(trimmed);
-    return buildAiServiceError(extractSafeErrorText(trimmed, fallback), {
-      status,
-      quotaExceeded,
-    });
+    const quota = isQuotaTextOrStatus(response.status, undefined, trimmed);
+    return new GeminiApiError(
+      quota || trimmed.startsWith("{") ? (quota ? "AI usage quota limit reached." : fallback) : trimmed.slice(0, 180),
+      {
+        status: response.status,
+        code: quota ? "QUOTA_LIMITED" : undefined,
+        quotaExceeded: quota,
+      }
+    );
   }
 }
 
@@ -121,17 +139,14 @@ export async function streamGeminiChat(
     persona: ChatPersona;
     mode: ChatMode;
     language: string;
-    isGoogleUser?: boolean;
+    authMode?: GeminiAuthMode;
   },
-  onChunk: (partialText: string, model: string, switchedToFreeModel?: boolean) => void,
+  onChunk: (partialText: string, model: string) => void,
   signal?: AbortSignal
-): Promise<{ fullText: string; model: string; switchedToFreeModel: boolean }> {
+): Promise<{ fullText: string; model: string }> {
   const response = await fetch("/api/gemini/chat", {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...(params.isGoogleUser ? { "X-Iqro-Auth-Type": "google" } : {}),
-    },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ...params, stream: true }),
     signal,
   });
@@ -149,7 +164,6 @@ export async function streamGeminiChat(
   let buffer = "";
   let accumulated = "";
   let activeModel = params.mode === "fast" ? "gemini-3.5-flash-lite" : "gemini-4-hydrogen";
-  let switchedToFreeModel = false;
 
   while (true) {
     const { done, value } = await reader.read();
@@ -174,45 +188,36 @@ export async function streamGeminiChat(
           quotaExceeded?: boolean;
           requiresGoogleLogin?: boolean;
           model?: string;
-          switchedToFreeModel?: boolean;
         };
         if (parsed.error) {
-          throw buildAiServiceError(extractSafeErrorText(parsed.error, "Failed to reach AI Chatbot"), {
-            status: parsed.quotaExceeded ? 429 : 500,
+          throw new GeminiApiError(parsed.error, {
             code: parsed.code,
-            quotaExceeded: parsed.quotaExceeded,
-            requiresGoogleLogin: parsed.requiresGoogleLogin,
+            quotaExceeded: Boolean(parsed.quotaExceeded) || isQuotaTextOrStatus(0, parsed.code, parsed.error),
+            requiresGoogleLogin: Boolean(parsed.requiresGoogleLogin),
           });
         }
         if (parsed.model) {
           activeModel = parsed.model;
         }
-        if (parsed.switchedToFreeModel) {
-          switchedToFreeModel = true;
-          onChunk(accumulated, activeModel, true);
-        }
         if (parsed.text) {
           accumulated += parsed.text;
-          onChunk(accumulated, activeModel, switchedToFreeModel);
+          onChunk(accumulated, activeModel);
         }
       }
     }
   }
 
-  return { fullText: accumulated, model: activeModel, switchedToFreeModel };
+  return { fullText: accumulated, model: activeModel };
 }
 
 export async function runGeminiDecisions(params: {
   input: string | Array<{ type: string; text?: string }>;
   questions: Record<string, DecisionQuestionInput>;
-  isGoogleUser?: boolean;
+  authMode?: GeminiAuthMode;
 }): Promise<{ model: string; answers: Record<string, DecisionAnswerResult> }> {
   const response = await fetch("/api/gemini/decisions", {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...(params.isGoogleUser ? { "X-Iqro-Auth-Type": "google" } : {}),
-    },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(params),
   });
   if (!response.ok) {
@@ -231,7 +236,7 @@ export async function runSemanticEmbedSearch(params: {
   customCandidates?: string[];
   topK?: number;
   targetLanguage?: string;
-  isGoogleUser?: boolean;
+  authMode?: GeminiAuthMode;
 }): Promise<{
   model: string;
   mode: "corpus" | "custom";
@@ -241,10 +246,7 @@ export async function runSemanticEmbedSearch(params: {
 }> {
   const response = await fetch("/api/gemini/embed-search", {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...(params.isGoogleUser ? { "X-Iqro-Auth-Type": "google" } : {}),
-    },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(params),
   });
   if (!response.ok) {

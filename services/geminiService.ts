@@ -3,7 +3,6 @@ import {
   speakWithWebSpeech,
   stopWebSpeech,
 } from '../utils/webSpeech';
-import { extractSafeErrorText, isQuotaErrorLike } from '../utils/aiQuotaAuth';
 
 // Audio Decoding Functions (as per guidelines)
 export function decodeAudio(base64: string): Uint8Array {
@@ -62,7 +61,7 @@ async function parseJsonResponse<T>(response: Response, context: string): Promis
   const contentType = response.headers.get('content-type') || '';
 
   if (!response.ok) {
-    let errMsg = `${context} error`;
+    let errMsg = context;
     let errCode: string | undefined;
     let quotaExceeded = response.status === 429;
     let requiresGoogleLogin = false;
@@ -70,40 +69,40 @@ async function parseJsonResponse<T>(response: Response, context: string): Promis
     if (trimmed && !trimmed.startsWith('<')) {
       try {
         const errData = JSON.parse(trimmed);
-        errCode =
-          typeof errData?.code === 'string'
-            ? errData.code
-            : typeof errData?.error?.status === 'string'
-            ? errData.error.status
-            : undefined;
-        requiresGoogleLogin = Boolean(errData?.requiresGoogleLogin);
+        errCode = typeof errData?.code === 'string' ? errData.code : undefined;
         quotaExceeded =
           quotaExceeded ||
           Boolean(errData?.quotaExceeded) ||
-          requiresGoogleLogin ||
-          isQuotaErrorLike(errData);
-
+          errCode === 'QUOTA_LIMITED' ||
+          errCode === 'RESOURCE_EXHAUSTED';
+        requiresGoogleLogin = Boolean(errData?.requiresGoogleLogin);
         const rawErr = errData?.error?.message || errData?.error || errData?.message;
         if (typeof rawErr === 'string' && rawErr.trim()) {
           if (rawErr.trim().startsWith('{')) {
             try {
               const nested = JSON.parse(rawErr.trim());
-              const nestedMsg = nested?.error?.message || nested?.message || rawErr.trim();
-              quotaExceeded = quotaExceeded || isQuotaErrorLike(nestedMsg);
-              errMsg = extractSafeErrorText(nestedMsg, errMsg);
+              errMsg = nested?.error?.message || nested?.message || context;
             } catch {
-              errMsg = extractSafeErrorText(rawErr.trim(), errMsg);
+              errMsg = context;
             }
           } else {
-            quotaExceeded = quotaExceeded || isQuotaErrorLike(rawErr);
-            errMsg = extractSafeErrorText(rawErr.trim(), errMsg);
+            errMsg = rawErr.trim();
           }
         }
       } catch {
-        quotaExceeded = quotaExceeded || isQuotaErrorLike(trimmed);
-        errMsg = extractSafeErrorText(trimmed, errMsg);
+        if (!quotaExceeded && !trimmed.startsWith('{')) {
+          errMsg = trimmed.slice(0, 140);
+        }
       }
     }
+
+    if (quotaExceeded || /\b429\b|quota|resource_exhausted/i.test(errMsg)) {
+      quotaExceeded = true;
+      if (/\b429\b/.test(errMsg) || errMsg.startsWith('{')) {
+        errMsg = 'AI usage quota limit reached.';
+      }
+    }
+
     const err = new Error(errMsg) as Error & {
       status?: number;
       code?: string;
@@ -111,7 +110,7 @@ async function parseJsonResponse<T>(response: Response, context: string): Promis
       requiresGoogleLogin?: boolean;
     };
     err.status = response.status;
-    err.code = errCode;
+    err.code = quotaExceeded ? 'QUOTA_LIMITED' : errCode;
     err.quotaExceeded = quotaExceeded;
     err.requiresGoogleLogin = requiresGoogleLogin;
     throw err;
@@ -401,20 +400,17 @@ let transcriptionApiUnavailable = false;
 export interface TranscriptionResult {
   transcription: string;
   unavailable: boolean;
-  message?: string;
   quotaExceeded?: boolean;
   requiresGoogleLogin?: boolean;
-  model?: string;
-  switchedToFreeModel?: boolean;
+  message?: string;
 }
 
 export const transcribeAudioWithStatus = async (
   audioBase64: string,
   mimeType: string,
   languageHint?: string,
-  options?: { isGoogleUser?: boolean }
+  authMode: 'google' | 'guest' = 'guest'
 ): Promise<TranscriptionResult> => {
-  const isGoogleUser = Boolean(options?.isGoogleUser);
   if (transcriptionApiUnavailable) {
     return {
       transcription: '',
@@ -426,11 +422,8 @@ export const transcribeAudioWithStatus = async (
   try {
     const response = await fetch('/api/gemini/transcribe', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(isGoogleUser ? { 'X-Iqro-Auth-Type': 'google' } : {}),
-      },
-      body: JSON.stringify({ audioBase64, mimeType, languageHint, isGoogleUser }),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ audioBase64, mimeType, languageHint, authMode }),
     });
 
     if (response.status === 401 || response.status === 403) {
@@ -445,15 +438,13 @@ export const transcribeAudioWithStatus = async (
     const data = await parseJsonResponse<{
       transcription?: string | null;
       unavailable?: boolean;
-      message?: string;
-      model?: string;
-      switchedToFreeModel?: boolean;
       quotaExceeded?: boolean;
       requiresGoogleLogin?: boolean;
+      message?: string;
     }>(response, 'Transcription API');
 
     if (data.unavailable) {
-      if (!data.quotaExceeded && !data.requiresGoogleLogin) {
+      if (!data.quotaExceeded) {
         transcriptionApiUnavailable = true;
       }
       return {
@@ -461,27 +452,24 @@ export const transcribeAudioWithStatus = async (
         unavailable: true,
         quotaExceeded: Boolean(data.quotaExceeded),
         requiresGoogleLogin: Boolean(data.requiresGoogleLogin),
-        message: extractSafeErrorText(data.message, 'Cloud transcription unavailable.'),
+        message: data.message,
       };
     }
 
     return {
       transcription: data.transcription ?? '',
       unavailable: false,
-      model: data.model,
-      switchedToFreeModel: Boolean(data.switchedToFreeModel),
     };
   } catch (err: any) {
-    const quotaExceeded = err?.status === 429 || Boolean(err?.quotaExceeded) || isQuotaErrorLike(err);
-    const requiresGoogleLogin =
-      Boolean(err?.requiresGoogleLogin) || (quotaExceeded && !isGoogleUser);
-    console.warn('Cloud transcription request failed:', err?.code || err?.status || 'network');
+    const quotaExceeded = Boolean(err?.quotaExceeded || err?.status === 429);
+    const requiresGoogleLogin = Boolean(err?.requiresGoogleLogin || (quotaExceeded && authMode !== 'google'));
+    console.warn('Cloud transcription request failed; using local fallback:', err?.message || err);
     return {
       transcription: '',
       unavailable: true,
       quotaExceeded,
       requiresGoogleLogin,
-      message: extractSafeErrorText(err?.message, ''),
+      message: err?.message,
     };
   }
 };
@@ -490,8 +478,8 @@ export const transcribeAudio = async (
   audioBase64: string,
   mimeType: string,
   languageHint?: string,
-  options?: { isGoogleUser?: boolean }
+  authMode: 'google' | 'guest' = 'guest'
 ): Promise<string> => {
-  const res = await transcribeAudioWithStatus(audioBase64, mimeType, languageHint, options);
+  const res = await transcribeAudioWithStatus(audioBase64, mimeType, languageHint, authMode);
   return res.transcription;
 };
