@@ -47,8 +47,10 @@ import IqroAdminUsers from './pages/IqroAdminUsers';
 import Review from './pages/Review';
 import AiLab from './pages/AiLab';
 import Makhraj3D from './pages/Makhraj3D';
+import HijaiyahPage from './pages/HijaiyahPage';
 import OfflineIndicator from './components/ui/OfflineIndicator';
 import MenuGuideModal, { MenuGuideTab } from './components/ui/MenuGuideModal';
+import AskIqdSvgIcon from './components/ui/AskIqdIcon';
 
 // Custom Emoji Icon component for 🗣️
 const SpeakingHeadIcon: React.FC<{ className?: string }> = ({ className }) => (
@@ -285,6 +287,7 @@ const AppRoutes: React.FC = () => {
               <Route path="/surah/:number" element={<SurahDetail />} />
               <Route path="/juz/:number" element={<JuzDetail />} />
               <Route path="/iqro" element={<Iqro />} />
+              <Route path="/iqro/hijaiyah" element={<HijaiyahPage />} />
               <Route path="/iqro/:levelNumber" element={<IqroDetail />} />
               <Route path="/iqro/:levelNumber/certificate" element={<CertificatePage />} />
               <Route path="/iqro/:levelNumber/certificate/:score" element={<CertificatePage />} />
@@ -600,8 +603,7 @@ const Sidebar: React.FC<{ isSidebarOpen: boolean; setSidebarOpen: (isOpen: boole
         { path: '/murotal', icon: Headphones, label: t('murotal' as TranslationKeys), isMurotalDropdown: true },
         { path: '/tafsir', icon: BookOpen, label: t('tafsir' as TranslationKeys) },
         { path: '/doa', icon: BookHeart, label: t('prayers' as TranslationKeys) },
-        { path: '/rekam', icon: Mic, label: t('record' as TranslationKeys) },
-        { path: '/ai-lab', icon: Sparkles, label: t('aiLabNav' as TranslationKeys) },
+        { path: '/ai-lab', icon: AskIqdSvgIcon, label: t('aiLabNav' as TranslationKeys) },
         { path: '/makhraj-3d', icon: Box, label: t('makhraj3dNav' as TranslationKeys) },
         { path: '/setoran-berhadiah', icon: Award, label: t('setoranBerhadiah' as TranslationKeys) }, // NEW: Setoran Berhadiah
         { path: '/doa-keluarga', icon: Users, label: t('familyPrayer' as TranslationKeys) },
@@ -892,7 +894,7 @@ const BottomNav: React.FC = () => {
         { path: '/murotal', icon: Headphones, label: t('murotal' as TranslationKeys) },
         { path: '/iqro', icon: SpeakingHeadIcon, label: t('learnIqro' as TranslationKeys), isCenter: true },
         { path: '/setoran-berhadiah', icon: Award, label: t('setoranNavLabel' as TranslationKeys) },
-        { path: '/rekam', icon: Mic, label: t('record' as TranslationKeys) },
+        { path: '/ai-lab', icon: AskIqdSvgIcon, label: t('askIqdNav' as TranslationKeys) },
     ];
     
     return (

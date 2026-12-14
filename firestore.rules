@@ -283,6 +283,63 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidRegistrationEmail(data) {
+      return data.keys().hasAll([
+          'fromEmail',
+          'replyToEmail',
+          'toEmail',
+          'username',
+          'password',
+          'subject',
+          'body',
+          'language',
+          'status',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'fromEmail',
+          'replyToEmail',
+          'toEmail',
+          'username',
+          'password',
+          'subject',
+          'body',
+          'language',
+          'status',
+          'createdAt'
+        ])
+        && data.fromEmail is string
+        && data.fromEmail.size() >= 1
+        && data.fromEmail.size() <= 160
+        && data.fromEmail == 'hijr.time+iqroquran@gmail.com'
+        && data.replyToEmail is string
+        && data.replyToEmail.size() >= 1
+        && data.replyToEmail.size() <= 160
+        && data.replyToEmail == 'hijr.time+iqroquran@gmail.com'
+        && data.toEmail is string
+        && data.toEmail.size() >= 3
+        && data.toEmail.size() <= 160
+        && data.username is string
+        && data.username.size() >= 1
+        && data.username.size() <= 64
+        && data.password is string
+        && data.password.size() >= 1
+        && data.password.size() <= 128
+        && data.subject is string
+        && data.subject.size() >= 1
+        && data.subject.size() <= 200
+        && data.body is string
+        && data.body.size() >= 1
+        && data.body.size() <= 3000
+        && data.language is string
+        && data.language.size() >= 2
+        && data.language.size() <= 16
+        && data.status is string
+        && data.status.size() <= 20
+        && data.status == 'queued'
+        && data.createdAt is timestamp;
+    }
+
     // PII Isolation: Private Profile Document
     match /users/{userId}/private/profile {
       allow get: if isOwner(userId) && (resource == null || existing().uid == request.auth.uid);
@@ -409,6 +466,14 @@ service cloud.firestore {
           'averageRating',
           'updatedAt'
         ]);
+    }
+
+    // Write-only Registration Confirmation Email Queue (no client read/list/update/delete)
+    match /registration_emails/{emailId} {
+      allow get, list, update, delete: if false;
+      allow create: if isValidId(emailId)
+        && isValidRegistrationEmail(incoming())
+        && incoming().createdAt == request.time;
     }
   }
 }

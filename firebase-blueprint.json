@@ -350,6 +350,85 @@
         }
       },
       "required": ["uid", "kind", "title", "summary", "createdAt"]
+    },
+    "RegistrationEmail": {
+      "title": "Registration Confirmation Email",
+      "description": "Write-only registration confirmation email dispatched from hijr.time+iqroquran@gmail.com containing newly registered IQRO QURAN account details.",
+      "type": "object",
+      "properties": {
+        "fromEmail": {
+          "type": "string",
+          "format": "email",
+          "description": "Default sender email address (hijr.time+iqroquran@gmail.com).",
+          "maxLength": 160
+        },
+        "replyToEmail": {
+          "type": "string",
+          "format": "email",
+          "description": "Default reply-to email address (hijr.time+iqroquran@gmail.com).",
+          "maxLength": 160
+        },
+        "toEmail": {
+          "type": "string",
+          "format": "email",
+          "description": "Recipient email entered during registration.",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "username": {
+          "type": "string",
+          "description": "Registered username.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "password": {
+          "type": "string",
+          "description": "Created registration password included in welcome confirmation record.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "subject": {
+          "type": "string",
+          "description": "Localized email subject line.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "body": {
+          "type": "string",
+          "description": "Localized welcome email body listing registered IQRO QURAN account credentials.",
+          "minLength": 1,
+          "maxLength": 3000
+        },
+        "language": {
+          "type": "string",
+          "description": "Active UI language code.",
+          "minLength": 2,
+          "maxLength": 16
+        },
+        "status": {
+          "type": "string",
+          "enum": ["queued"],
+          "description": "Email dispatch queue status.",
+          "maxLength": 20
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when queued."
+        }
+      },
+      "required": [
+        "fromEmail",
+        "replyToEmail",
+        "toEmail",
+        "username",
+        "password",
+        "subject",
+        "body",
+        "language",
+        "status",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -388,6 +467,12 @@
         "$ref": "#/entities/ReviewStats"
       },
       "description": "Public aggregate star rating statistics embedded into page SEO metadata."
+    },
+    "/registration_emails/{emailId}": {
+      "schema": {
+        "$ref": "#/entities/RegistrationEmail"
+      },
+      "description": "Write-only queue of registration confirmation emails sent from hijr.time+iqroquran@gmail.com."
     }
   }
 }
