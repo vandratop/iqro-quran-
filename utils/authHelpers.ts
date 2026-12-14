@@ -10,8 +10,8 @@ export function isGoogleOrGmailUser(
   const hasFirebaseGoogle = Boolean(
     firebaseUser &&
       !firebaseUser.isAnonymous &&
-      (Boolean(firebaseUser.email) ||
-        firebaseUser.providerData?.some((provider) => provider.providerId === 'google.com'))
+      (firebaseUser.providerData?.some((provider) => provider.providerId === 'google.com') ||
+        /@gmail\.com$/i.test(firebaseUser.email || ''))
   );
   const hasAccountGoogle = Boolean(
     currentAccount &&
@@ -26,6 +26,17 @@ export function getGeminiAuthMode(
   currentAccount: AccountUser | null | undefined
 ): GeminiAuthMode {
   return isGoogleOrGmailUser(firebaseUser, currentAccount) ? 'google' : 'guest';
+}
+
+export function isServerConfigOrKeyError(err: unknown): boolean {
+  if (!err) return false;
+  const text =
+    typeof err === 'object'
+      ? `${String((err as { code?: unknown }).code || '')} ${String((err as { message?: unknown }).message || '')} ${String((err as { error?: unknown }).error || '')}`
+      : String(err);
+  return /gemini_key_missing|gemini_key_unavailable|gemini_api_key|settings\s*>\s*secrets|permission_denied|api_key_invalid|api[\s_-]?key.*(?:missing|invalid|not configured|unavailable|rejected)|not configured on the server/i.test(
+    text
+  );
 }
 
 export function isQuotaLimitError(err: unknown): boolean {
@@ -65,14 +76,16 @@ export function formatGeminiUiError(
   t: (key: any) => string,
   fallbackText: string
 ): string {
-  const obj = typeof err === 'object' && err !== null
-    ? (err as { requiresGoogleLogin?: boolean; message?: string; error?: string })
-    : null;
+  const obj =
+    typeof err === 'object' && err !== null
+      ? (err as { requiresGoogleLogin?: boolean; message?: string; error?: string })
+      : null;
 
-  if (isQuotaLimitError(err)) {
-    if (!isGoogleUser || obj?.requiresGoogleLogin) {
-      return t('aiLabGoogleLoginRequired');
-    }
+  if (!isGoogleUser || obj?.requiresGoogleLogin) {
+    return t('aiLabGoogleLoginRequired');
+  }
+
+  if (isQuotaLimitError(err) || isServerConfigOrKeyError(err)) {
     return t('aiLabQuotaBusyRetry');
   }
 
@@ -86,9 +99,11 @@ export function formatGeminiUiError(
     trimmed.startsWith('{') ||
     trimmed.startsWith('[') ||
     /\b429\b/.test(trimmed) ||
-    /resource_exhausted|quota/i.test(trimmed)
+    /resource_exhausted|quota|gemini_api_key|settings\s*>\s*secrets|api[\s_-]?key|permission_denied/i.test(
+      trimmed
+    )
   ) {
-    return fallbackText;
+    return fallbackText || t('aiLabQuotaBusyRetry');
   }
 
   return trimmed;
