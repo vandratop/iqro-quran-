@@ -6,68 +6,30 @@ import {
 } from 'firebase/auth';
 import { auth } from './firebase';
 
+// Scopes strictly aligned with active Guru Ngaji & Drive Sync API calls
 export const WORKSPACE_SCOPES: readonly string[] = [
   // Google Classroom
-  'https://www.googleapis.com/auth/classroom.addons.student',
-  'https://www.googleapis.com/auth/classroom.addons.teacher',
-  'https://www.googleapis.com/auth/classroom.announcements',
-  'https://www.googleapis.com/auth/classroom.announcements.readonly',
   'https://www.googleapis.com/auth/classroom.courses',
-  'https://www.googleapis.com/auth/classroom.courses.readonly',
-  'https://www.googleapis.com/auth/classroom.coursework.me',
-  'https://www.googleapis.com/auth/classroom.coursework.me.readonly',
+  'https://www.googleapis.com/auth/classroom.announcements',
   'https://www.googleapis.com/auth/classroom.coursework.students',
-  'https://www.googleapis.com/auth/classroom.coursework.students.readonly',
-  'https://www.googleapis.com/auth/classroom.courseworkmaterials',
-  'https://www.googleapis.com/auth/classroom.courseworkmaterials.readonly',
-  'https://www.googleapis.com/auth/classroom.guardianlinks.me.readonly',
-  'https://www.googleapis.com/auth/classroom.guardianlinks.students',
-  'https://www.googleapis.com/auth/classroom.guardianlinks.students.readonly',
+  'https://www.googleapis.com/auth/classroom.rosters',
+  'https://www.googleapis.com/auth/classroom.student-submissions.students.readonly',
   'https://www.googleapis.com/auth/classroom.profile.emails',
   'https://www.googleapis.com/auth/classroom.profile.photos',
-  'https://www.googleapis.com/auth/classroom.push-notifications',
-  'https://www.googleapis.com/auth/classroom.rosters',
-  'https://www.googleapis.com/auth/classroom.rosters.readonly',
-  'https://www.googleapis.com/auth/classroom.student-submissions.me.readonly',
-  'https://www.googleapis.com/auth/classroom.student-submissions.students.readonly',
-  'https://www.googleapis.com/auth/classroom.topics',
-  'https://www.googleapis.com/auth/classroom.topics.readonly',
-  // Google Drive (for browsing/creating Forms)
-  'https://www.googleapis.com/auth/drive',
+  // Google Drive (IQRO progress, audio backup, Forms & Slides lookup)
   'https://www.googleapis.com/auth/drive.file',
   'https://www.googleapis.com/auth/drive.readonly',
   // Google Forms
   'https://www.googleapis.com/auth/forms.body',
-  'https://www.googleapis.com/auth/forms.body.readonly',
   'https://www.googleapis.com/auth/forms.responses.readonly',
   // Google Meet
   'https://www.googleapis.com/auth/meetings.space.created',
-  'https://www.googleapis.com/auth/meetings.space.readonly',
   'https://www.googleapis.com/auth/meetings.space.settings',
   // Google Calendar
-  'https://www.googleapis.com/auth/calendar',
-  'https://www.googleapis.com/auth/calendar.acls',
-  'https://www.googleapis.com/auth/calendar.acls.readonly',
-  'https://www.googleapis.com/auth/calendar.app.created',
-  'https://www.googleapis.com/auth/calendar.calendarlist',
-  'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
-  'https://www.googleapis.com/auth/calendar.calendars',
-  'https://www.googleapis.com/auth/calendar.calendars.readonly',
-  'https://www.googleapis.com/auth/calendar.events',
-  'https://www.googleapis.com/auth/calendar.events.freebusy',
-  'https://www.googleapis.com/auth/calendar.events.owned',
-  'https://www.googleapis.com/auth/calendar.events.owned.readonly',
-  'https://www.googleapis.com/auth/calendar.events.public.readonly',
-  'https://www.googleapis.com/auth/calendar.events.readonly',
-  'https://www.googleapis.com/auth/calendar.freebusy',
   'https://www.googleapis.com/auth/calendar.readonly',
-  'https://www.googleapis.com/auth/calendar.settings.readonly',
+  'https://www.googleapis.com/auth/calendar.events',
   // Google Slides
   'https://www.googleapis.com/auth/presentations',
-  'https://www.googleapis.com/auth/presentations.readonly',
-  // Google Sheets
-  'https://www.googleapis.com/auth/spreadsheets',
-  'https://www.googleapis.com/auth/spreadsheets.readonly',
 ];
 
 export const AUTHORIZED_APP_URLS: readonly string[] = [
@@ -131,6 +93,7 @@ export const sanitizeWorkspaceAuthMessage = (raw: unknown, fallback: string): st
     /firebase:\s*error\s*\(/i.test(rawStr) ||
     /firebaseapp\.com/i.test(rawStr) ||
     /gen-lang-client/i.test(rawStr) ||
+    /access_denied|access blocked/i.test(rawStr) ||
     rawStr.trim().startsWith('{')
   ) {
     return fallback;
@@ -139,6 +102,10 @@ export const sanitizeWorkspaceAuthMessage = (raw: unknown, fallback: string): st
 };
 
 let workspaceLoginHint: string | null = null;
+// Access token is strictly cached in memory only (never localStorage or sessionStorage).
+let cachedAccessToken: string | null = null;
+type TokenListener = (token: string | null) => void;
+const tokenListeners = new Set<TokenListener>();
 
 export const setWorkspaceLoginHint = (email: string | null | undefined): void => {
   const trimmed = typeof email === 'string' ? email.trim() : '';
@@ -147,10 +114,35 @@ export const setWorkspaceLoginHint = (email: string | null | undefined): void =>
 
 export const getWorkspaceLoginHint = (): string | null => workspaceLoginHint;
 
-const createGoogleProvider = (loginHintOverride?: string | null): GoogleAuthProvider => {
+export const setWorkspaceAccessToken = (
+  token: string | null | undefined,
+  email?: string | null
+): void => {
+  const next = typeof token === 'string' && token.trim() ? token.trim() : null;
+  cachedAccessToken = next;
+  if (email) {
+    setWorkspaceLoginHint(email);
+  }
+  tokenListeners.forEach((listener) => {
+    try {
+      listener(cachedAccessToken);
+    } catch {
+      // Ignore subscriber errors
+    }
+  });
+};
+
+const createGoogleProvider = (
+  loginHintOverride?: string | null,
+  includeWorkspaceScopes = true
+): GoogleAuthProvider => {
   const provider = new GoogleAuthProvider();
-  for (const scope of WORKSPACE_SCOPES) {
-    provider.addScope(scope);
+  provider.addScope('email');
+  provider.addScope('profile');
+  if (includeWorkspaceScopes) {
+    for (const scope of WORKSPACE_SCOPES) {
+      provider.addScope(scope);
+    }
   }
   const activeHint =
     (typeof loginHintOverride === 'string' && loginHintOverride.trim()) ||
@@ -168,20 +160,17 @@ const createGoogleProvider = (loginHintOverride?: string | null): GoogleAuthProv
 };
 
 let isSigningIn = false;
-// Access token is strictly cached in memory only (never localStorage or sessionStorage).
-let cachedAccessToken: string | null = null;
 
 export const initGoogleWorkspaceAuth = (
   onAuthSuccess?: (user: User, token: string) => void,
   onAuthFailure?: (user: User | null) => void
 ): (() => void) => {
-  return onAuthStateChanged(auth, (user: User | null) => {
+  const notifyForCurrentState = (user: User | null) => {
     if (user) {
       setWorkspaceLoginHint(user.email || user.providerData?.[0]?.email || null);
       if (cachedAccessToken) {
         onAuthSuccess?.(user, cachedAccessToken);
       } else if (!isSigningIn) {
-        cachedAccessToken = null;
         onAuthFailure?.(user);
       }
     } else {
@@ -189,7 +178,23 @@ export const initGoogleWorkspaceAuth = (
       setWorkspaceLoginHint(null);
       onAuthFailure?.(null);
     }
-  });
+  };
+
+  const unsubscribeAuth = onAuthStateChanged(auth, notifyForCurrentState);
+  const handleTokenUpdate: TokenListener = (token) => {
+    const currentUser = auth.currentUser;
+    if (currentUser && token) {
+      onAuthSuccess?.(currentUser, token);
+    } else if (!token && !isSigningIn) {
+      onAuthFailure?.(currentUser);
+    }
+  };
+  tokenListeners.add(handleTokenUpdate);
+
+  return () => {
+    unsubscribeAuth();
+    tokenListeners.delete(handleTokenUpdate);
+  };
 };
 
 export const googleWorkspaceSignIn = async (
@@ -200,8 +205,23 @@ export const googleWorkspaceSignIn = async (
   }
   try {
     isSigningIn = true;
-    const provider = createGoogleProvider(loginHint);
-    const result = await signInWithPopup(auth, provider);
+    const provider = createGoogleProvider(loginHint, true);
+    let result;
+    try {
+      result = await signInWithPopup(auth, provider);
+    } catch (primaryErr) {
+      const code = getWorkspaceAuthErrorCode(primaryErr);
+      if (
+        code === 'auth/access-denied' ||
+        code === 'auth/admin-restricted-operation'
+      ) {
+        // Fallback cleanly to lean Drive/Workspace essentials or basic profile if test-mode OAuth blocks full scope set
+        const basicProvider = createGoogleProvider(loginHint, false);
+        result = await signInWithPopup(auth, basicProvider);
+      } else {
+        throw primaryErr;
+      }
+    }
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) {
       throw new WorkspaceAuthError(
@@ -211,9 +231,11 @@ export const googleWorkspaceSignIn = async (
         true
       );
     }
-    cachedAccessToken = credential.accessToken;
-    setWorkspaceLoginHint(result.user.email || result.user.providerData?.[0]?.email || null);
-    return { user: result.user, accessToken: cachedAccessToken };
+    setWorkspaceAccessToken(
+      credential.accessToken,
+      result.user.email || result.user.providerData?.[0]?.email || null
+    );
+    return { user: result.user, accessToken: credential.accessToken };
   } catch (err: any) {
     if (err instanceof WorkspaceAuthError) {
       throw err;
@@ -277,11 +299,11 @@ export const getWorkspaceAccessToken = (): string | null => cachedAccessToken;
 export const getCurrentWorkspaceUser = (): User | null => auth.currentUser;
 
 export const invalidateWorkspaceAccessToken = (): void => {
-  cachedAccessToken = null;
+  setWorkspaceAccessToken(null);
 };
 
 export const googleWorkspaceLogout = async (): Promise<void> => {
-  cachedAccessToken = null;
+  setWorkspaceAccessToken(null);
   setWorkspaceLoginHint(null);
   await auth.signOut();
 };

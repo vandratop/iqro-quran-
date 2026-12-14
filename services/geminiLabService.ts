@@ -64,10 +64,17 @@ export class GeminiApiError extends Error {
 }
 
 function isQuotaTextOrStatus(status: number, code?: string, msg?: string): boolean {
-  if (status === 429 || code === "QUOTA_LIMITED" || code === "RESOURCE_EXHAUSTED") {
+  if (
+    status === 429 ||
+    code === "QUOTA_LIMITED" ||
+    code === "RESOURCE_EXHAUSTED" ||
+    code === "GEMINI_KEY_MISSING" ||
+    code === "GEMINI_KEY_UNAVAILABLE" ||
+    code === "PERMISSION_DENIED"
+  ) {
     return true;
   }
-  return /\b429\b|quota|resource_exhausted|rate[\s_-]?limit|too many requests|exhausted/i.test(
+  return /\b429\b|quota|resource_exhausted|rate[\s_-]?limit|too many requests|exhausted|gemini_api_key|settings\s*>\s*secrets|permission_denied|not configured/i.test(
     msg || ""
   );
 }
@@ -76,9 +83,9 @@ async function parseApiError(response: Response, fallback: string): Promise<Gemi
   const raw = await response.text().catch(() => "");
   const trimmed = raw.trim();
   if (!trimmed || trimmed.startsWith("<")) {
-    const quota = response.status === 429;
+    const quota = response.status === 429 || response.status === 503;
     return new GeminiApiError(
-      quota ? "AI usage quota limit reached." : fallback,
+      quota ? "Quota is currently limited, please try again." : fallback,
       {
         status: response.status,
         code: quota ? "QUOTA_LIMITED" : undefined,
@@ -108,9 +115,9 @@ async function parseApiError(response: Response, fallback: string): Promise<Gemi
     const quotaExceeded =
       Boolean(parsed?.quotaExceeded) || isQuotaTextOrStatus(response.status, code, msg);
     const cleanMsg =
-      !msg || msg.startsWith("{") || /\b429\b/.test(msg)
+      !msg || msg.startsWith("{") || /\b429\b|gemini_api_key|settings\s*>\s*secrets|permission_denied/i.test(msg)
         ? quotaExceeded
-          ? "AI usage quota limit reached."
+          ? "Quota is currently limited, please try again."
           : fallback
         : msg;
     return new GeminiApiError(cleanMsg, {
@@ -122,7 +129,11 @@ async function parseApiError(response: Response, fallback: string): Promise<Gemi
   } catch {
     const quota = isQuotaTextOrStatus(response.status, undefined, trimmed);
     return new GeminiApiError(
-      quota || trimmed.startsWith("{") ? (quota ? "AI usage quota limit reached." : fallback) : trimmed.slice(0, 180),
+      quota || trimmed.startsWith("{")
+        ? quota
+          ? "Quota is currently limited, please try again."
+          : fallback
+        : trimmed.slice(0, 180),
       {
         status: response.status,
         code: quota ? "QUOTA_LIMITED" : undefined,
