@@ -14,7 +14,9 @@ import {
 } from '../services/firebaseSyncService';
 import {
   invalidateWorkspaceAccessToken,
+  setWorkspaceAccessToken,
   setWorkspaceLoginHint,
+  WORKSPACE_SCOPES,
 } from '../services/googleWorkspaceAuth';
 import { IQRO_SCORES_EVENT } from '../utils/iqroScores';
 import { getSingletonContext } from '../utils/singletonContext';
@@ -175,11 +177,49 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setIsSigningIn(true);
     setCloudSyncError(null);
     try {
-      const provider = new GoogleAuthProvider();
-      provider.addScope('email');
-      provider.addScope('profile');
-      provider.setCustomParameters({ prompt: 'select_account' });
-      const result = await signInWithPopup(auth, provider);
+      const buildProvider = (includeWorkspace: boolean) => {
+        const provider = new GoogleAuthProvider();
+        provider.addScope('email');
+        provider.addScope('profile');
+        if (includeWorkspace) {
+          for (const scope of WORKSPACE_SCOPES) {
+            provider.addScope(scope);
+          }
+        }
+        provider.setCustomParameters({
+          prompt: 'select_account',
+          ...(includeWorkspace ? { include_granted_scopes: 'true' } : {}),
+        });
+        return provider;
+      };
+
+      let result;
+      try {
+        result = await signInWithPopup(auth, buildProvider(true));
+      } catch (primaryErr: any) {
+        const primaryCode = typeof primaryErr?.code === 'string' ? primaryErr.code : '';
+        if (
+          primaryCode === 'auth/access-denied' ||
+          primaryCode === 'auth/admin-restricted-operation'
+        ) {
+          result = await signInWithPopup(auth, buildProvider(false));
+        } else {
+          throw primaryErr;
+        }
+      }
+
+      const credential = GoogleAuthProvider.credentialFromResult(result);
+      if (credential?.accessToken) {
+        setWorkspaceAccessToken(
+          credential.accessToken,
+          result.user.email || result.user.providerData?.[0]?.email || null
+        );
+      } else {
+        setWorkspaceLoginHint(
+          result.user.email || result.user.providerData?.[0]?.email || null
+        );
+      }
+
       return { user: result.user };
     } catch (err: any) {
       const code = typeof err?.code === 'string' ? err.code : '';
@@ -196,6 +236,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         message = 'An account already exists with this email using a different sign-in method.';
       } else if (code === 'auth/operation-not-allowed') {
         message = 'Google sign-in provider is not enabled in Firebase Authentication.';
+      } else if (code === 'auth/access-denied' || code === 'auth/admin-restricted-operation') {
+        message = 'Google sign-in permission could not be completed. Please try again with a Gmail account.';
       } else if (code === 'auth/internal-error') {
         message = 'Google sign-in popup could not complete on this browser. Please allow popups or open in your main browser and try again.';
       } else if (
@@ -206,7 +248,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       } else {
         const raw = err instanceof Error ? err.message : '';
         message =
-          !raw || /firebase:\s*error/i.test(raw) || /firebaseapp\.com/i.test(raw)
+          !raw || /firebase:\s*error/i.test(raw) || /firebaseapp\.com/i.test(raw) || /gen-lang-client/i.test(raw)
             ? 'Google sign-in could not be completed. Please try again.'
             : raw;
       }
