@@ -102,6 +102,10 @@ const ChatbotPanel: React.FC<ChatbotPanelProps> = ({ onSaveNote }) => {
   const sendMessage = async (promptOverride?: string) => {
     const text = (promptOverride ?? input).trim();
     if (!text || isStreaming) return;
+    if (!isGoogleUser) {
+      setError(t('aiLabGoogleLoginRequired'));
+      return;
+    }
 
     setError(null);
     if (!promptOverride) setInput('');

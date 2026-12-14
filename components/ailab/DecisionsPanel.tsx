@@ -53,6 +53,7 @@ const DecisionsPanel: React.FC<DecisionsPanelProps> = ({ onSaveNote }) => {
   const [error, setError] = useState<string | null>(null);
   const [results, setResults] = useState<Record<string, DecisionAnswerResult> | null>(null);
   const [translatedLegend, setTranslatedLegend] = useState<Record<string, Record<string, string>>>({});
+  const [translatedChoices, setTranslatedChoices] = useState<Record<string, Record<string, string>>>({});
   const [isSaving, setIsSaving] = useState(false);
 
   const prevSamplesRef = useRef({
@@ -91,16 +92,51 @@ const DecisionsPanel: React.FC<DecisionsPanelProps> = ({ onSaveNote }) => {
     prevSamplesRef.current = nextSamples;
   }, [t, preset, inputText, customNoulPrompt, customChoicesRaw, customScoreRaw]);
 
+  const getStaticChoiceLabel = (rawKey: string): string => {
+    const normalized = rawKey.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_');
+    const knownMap: Record<string, any> = {
+      iqro_1: 'aiLabDecChoiceIqro1',
+      iqro_2_3: 'aiLabDecChoiceIqro23',
+      iqro_4: 'aiLabDecChoiceIqro4',
+      iqro_5_6: 'aiLabDecChoiceIqro56',
+      mushaf_quran: 'aiLabDecChoiceMushaf',
+      izhar_halqi: 'aiLabDecChoiceIzharHalqi',
+      idgham: 'aiLabDecChoiceIdgham',
+      iqlab: 'aiLabDecChoiceIqlab',
+      ikhfa_haqiqi: 'aiLabDecChoiceIkhfaHaqiqi',
+      mad_waqaf: 'aiLabDecChoiceMadWaqaf',
+      pemula_dasar: 'aiLabDecChoiceBeginner',
+      menengah_lancar: 'aiLabDecChoiceIntermediate',
+      mahir_tajwid: 'aiLabDecChoiceAdvancedTajwid',
+      lainnya: 'aiLabDecChoiceOther',
+      other: 'aiLabDecChoiceOther',
+      option_a: 'aiLabDecChoiceOptionA',
+    };
+    const key = knownMap[normalized];
+    if (key) {
+      return t(key);
+    }
+    return rawKey.replace(/_/g, ' ');
+  };
+
   useEffect(() => {
     if (!results) {
       setTranslatedLegend({});
+      setTranslatedChoices({});
       return;
     }
     const payload: Record<string, string> = {};
     for (const [qKey, ans] of Object.entries(results) as Array<[string, DecisionAnswerResult]>) {
       if (ans.legend) {
         for (const [lvlIdx, desc] of Object.entries(ans.legend)) {
-          payload[`${qKey}::${lvlIdx}`] = desc;
+          payload[`legend::${qKey}::${lvlIdx}`] = desc;
+        }
+      }
+      if (ans.type === 'choice') {
+        const optionKeys = new Set<string>(Object.keys(ans.probabilities || {}));
+        if (ans.choice) optionKeys.add(ans.choice);
+        for (const optKey of optionKeys) {
+          payload[`choice::${qKey}::${optKey}`] = getStaticChoiceLabel(optKey);
         }
       }
     }
@@ -110,13 +146,20 @@ const DecisionsPanel: React.FC<DecisionsPanelProps> = ({ onSaveNote }) => {
     translateTexts(payload, activeLanguageName)
       .then((tr) => {
         if (cancelled || !tr) return;
-        const nextMap: Record<string, Record<string, string>> = {};
+        const nextLegend: Record<string, Record<string, string>> = {};
+        const nextChoices: Record<string, Record<string, string>> = {};
         for (const [compound, val] of Object.entries(tr)) {
-          const [qKey, lvlIdx] = compound.split('::');
-          if (!nextMap[qKey]) nextMap[qKey] = {};
-          nextMap[qKey][lvlIdx] = val;
+          const [kind, qKey, subKey] = compound.split('::');
+          if (kind === 'legend') {
+            if (!nextLegend[qKey]) nextLegend[qKey] = {};
+            nextLegend[qKey][subKey] = val;
+          } else if (kind === 'choice') {
+            if (!nextChoices[qKey]) nextChoices[qKey] = {};
+            nextChoices[qKey][subKey] = val;
+          }
         }
-        setTranslatedLegend(nextMap);
+        setTranslatedLegend(nextLegend);
+        setTranslatedChoices(nextChoices);
       })
       .catch(() => {});
 
@@ -130,6 +173,7 @@ const DecisionsPanel: React.FC<DecisionsPanelProps> = ({ onSaveNote }) => {
     setInputText(presetSamples[next].sampleInput);
     setResults(null);
     setTranslatedLegend({});
+    setTranslatedChoices({});
     setError(null);
   };
 
@@ -270,6 +314,10 @@ const DecisionsPanel: React.FC<DecisionsPanelProps> = ({ onSaveNote }) => {
   const handleEvaluate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!inputText.trim() || isLoading) return;
+    if (!isGoogleUser) {
+      setError(t('aiLabGoogleLoginRequired'));
+      return;
+    }
     setError(null);
     setIsLoading(true);
     try {
@@ -287,6 +335,11 @@ const DecisionsPanel: React.FC<DecisionsPanelProps> = ({ onSaveNote }) => {
     }
   };
 
+  const getChoiceDisplayLabel = (qKey: string, optKey?: string): string => {
+    if (!optKey) return '';
+    return translatedChoices[qKey]?.[optKey] || getStaticChoiceLabel(optKey);
+  };
+
   const buildReadableSummary = (resMap: Record<string, DecisionAnswerResult>): string => {
     return (Object.entries(resMap) as Array<[string, DecisionAnswerResult]>)
       .map(([k, ans]) => {
@@ -296,7 +349,7 @@ const DecisionsPanel: React.FC<DecisionsPanelProps> = ({ onSaveNote }) => {
           return `${title}: ${verdict} (${t('aiLabDecProbYes')} ${Math.round((ans.noul ?? 0) * 100)}%, ${t('aiLabDecConfidence', { pct: Math.round((ans.confidence ?? 0) * 100) })})`;
         }
         if (ans.type === 'choice') {
-          return `${title}: ${ans.choice?.replace(/_/g, ' ')} (${Math.round((ans.confidence ?? 0) * 100)}%)`;
+          return `${title}: ${getChoiceDisplayLabel(k, ans.choice)} (${Math.round((ans.confidence ?? 0) * 100)}%)`;
         }
         const maxIdx = Math.max(1, Object.keys(ans.legend || {}).length - 1);
         return `${title}: ${ans.score?.toFixed(2)} / ${maxIdx}`;
@@ -494,7 +547,7 @@ const DecisionsPanel: React.FC<DecisionsPanelProps> = ({ onSaveNote }) => {
                     <p className="text-base font-bold text-slate-900 dark:text-white">
                       {t('aiLabDecChoiceLabel')}{' '}
                       <span className="text-emerald-dark dark:text-emerald-light">
-                        {ans.choice?.replace(/_/g, ' ')}
+                        {getChoiceDisplayLabel(qKey, ans.choice)}
                       </span>
                     </p>
                     <div className="space-y-1.5">
@@ -503,7 +556,7 @@ const DecisionsPanel: React.FC<DecisionsPanelProps> = ({ onSaveNote }) => {
                         .map(([opt, prob]) => (
                           <div key={opt} className="space-y-0.5">
                             <div className="flex justify-between text-[11px] text-slate-600 dark:text-slate-300">
-                              <span className="font-medium">{opt.replace(/_/g, ' ')}</span>
+                              <span className="font-medium">{getChoiceDisplayLabel(qKey, opt)}</span>
                               <span>{Math.round(prob * 100)}%</span>
                             </div>
                             <div className="h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">

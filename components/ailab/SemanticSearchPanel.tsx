@@ -166,6 +166,10 @@ const SemanticSearchPanel: React.FC<SemanticSearchPanelProps> = ({ onSaveNote })
       setError(t('aiLabSearchEmptyQueryErr'));
       return;
     }
+    if (!isGoogleUser) {
+      setError(t('aiLabGoogleLoginRequired'));
+      return;
+    }
     if (overrideQuery) setQueryText(overrideQuery);
     setError(null);
     setIsSearching(true);
