@@ -4,7 +4,8 @@ import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
 import { fetchAllSurahs } from '../services/quranService';
 import { LoadingSpinner } from '../components/ui/Feedback';
 import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
-import { HeartHandshake, Heart, ClipboardCheck, ArrowRight, BookOpen, Mic, Award, BarChart3 } from 'lucide-react';
+import { HeartHandshake, Heart, ClipboardCheck, ArrowRight, BookOpen, Award, BarChart3 } from 'lucide-react';
+import AskIqdSvgIcon from '../components/ui/AskIqdIcon';
 import { useLastLearning } from '../hooks/useLastLearning';
 import { triggerHaptic } from '../utils/haptics';
 import ReflectionOfTheDay from '../components/dashboard/ReflectionOfTheDay';
@@ -183,14 +184,14 @@ const Dashboard: React.FC = () => {
             <ArrowRight className={`w-4 h-4 text-emerald-light shrink-0 ${isRTL ? 'rotate-180' : ''}`} />
           </Link>
           <Link
-            to="/rekam"
+            to="/ai-lab"
             onClick={() => triggerHaptic('tap')}
             className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-[#024d4d] dark:bg-[#013b3b] hover:bg-[#013b3b] border border-[#0d9488] transition-colors min-h-[48px]"
           >
             <div className="flex items-center gap-3 min-w-0">
-              <Mic className="w-5 h-5 text-emerald-light shrink-0" />
+              <AskIqdSvgIcon className="w-5 h-5 shrink-0" />
               <span className="font-bold text-sm text-white truncate">
-                {t('quickAccessRecord' as TranslationKeys)}
+                {t('askIqdNav' as TranslationKeys)} — {t('aiLabNav' as TranslationKeys)}
               </span>
             </div>
             <ArrowRight className={`w-4 h-4 text-emerald-light shrink-0 ${isRTL ? 'rotate-180' : ''}`} />

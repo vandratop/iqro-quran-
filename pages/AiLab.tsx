@@ -1,10 +1,9 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   MessageSquare,
   Scale,
   Search,
-  Languages,
   Bookmark,
   Trash2,
   Cloud,
@@ -15,12 +14,15 @@ import {
   ChevronUp,
   LogIn,
   Volume2,
+  ShieldAlert,
 } from 'lucide-react';
 import ChatbotPanel from '../components/ailab/ChatbotPanel';
 import DecisionsPanel from '../components/ailab/DecisionsPanel';
 import SemanticSearchPanel from '../components/ailab/SemanticSearchPanel';
-import LiveTranslatePanel from '../components/ailab/LiveTranslatePanel';
+import VoiceStudioPanel from '../components/ailab/VoiceStudioPanel';
 import { useFirebase } from '../contexts/FirebaseContext';
+import { useUserAccount } from '../contexts/UserAccountContext';
+import { isGoogleOrGmailUser } from '../utils/authHelpers';
 import { languages, TranslationKeys, useTranslation } from '../contexts/LanguageContext';
 import { translateTexts } from '../services/geminiService';
 import { mapLanguageToBcp47, speakWithWebSpeech } from '../utils/webSpeech';
@@ -32,7 +34,7 @@ import {
   saveAiLabRecord,
 } from '../services/aiLabStorage';
 
-type AiLabTab = 'chat' | 'decisions' | 'search' | 'translate';
+export type AiLabTab = 'chat' | 'decisions' | 'search' | 'voice';
 
 const KIND_BADGE_MAP: Record<AiLabRecordKind, { labelKey: TranslationKeys; badgeClass: string }> = {
   chat: {
@@ -53,10 +55,21 @@ const KIND_BADGE_MAP: Record<AiLabRecordKind, { labelKey: TranslationKeys; badge
   },
 };
 
-const AiLab: React.FC = () => {
+const AiLab: React.FC<{ defaultTab?: AiLabTab }> = ({ defaultTab = 'chat' }) => {
   const { firebaseUser, isSigningIn, signInWithGoogle } = useFirebase();
+  const { currentAccount } = useUserAccount();
   const { t, currentLanguage, isRTL } = useTranslation();
-  const [activeTab, setActiveTab] = useState<AiLabTab>('chat');
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const initialTab = useMemo<AiLabTab>(() => {
+    const q = searchParams.get('tab');
+    if (q === 'chat' || q === 'decisions' || q === 'search' || q === 'voice') {
+      return q;
+    }
+    return defaultTab;
+  }, [searchParams, defaultTab]);
+
+  const [activeTab, setActiveTab] = useState<AiLabTab>(initialTab);
   const [savedNotes, setSavedNotes] = useState<SavedAiLabRecord[]>([]);
   const [translatedNotesMap, setTranslatedNotesMap] = useState<
     Record<string, { title: string; summary: string }>
@@ -65,11 +78,16 @@ const AiLab: React.FC = () => {
   const [isNotesDrawerOpen, setIsNotesDrawerOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
+  const isGoogleUser = isGoogleOrGmailUser(firebaseUser, currentAccount);
   const uid = firebaseUser?.emailVerified ? firebaseUser.uid : null;
   const activeLanguageName = useMemo(
     () => languages.find((l) => l.code === currentLanguage)?.name || 'English',
     [currentLanguage]
   );
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
 
   const refreshNotes = useCallback(async () => {
     setIsLoadingNotes(true);
@@ -85,7 +103,6 @@ const AiLab: React.FC = () => {
     void refreshNotes();
   }, [refreshNotes]);
 
-  // Translate saved archive notes into active language when notes drawer is open
   useEffect(() => {
     if (!isNotesDrawerOpen || savedNotes.length === 0) {
       return;
@@ -109,9 +126,7 @@ const AiLab: React.FC = () => {
         }
         setTranslatedNotesMap(nextMap);
       })
-      .catch(() => {
-        // Keep original text if translation service is temporarily busy
-      });
+      .catch(() => {});
 
     return () => {
       cancelled = true;
@@ -137,11 +152,16 @@ const AiLab: React.FC = () => {
     showToast(t('aiLabToastDeleted'));
   };
 
+  const handleTabSelect = (next: AiLabTab) => {
+    setActiveTab(next);
+    setSearchParams(next === 'chat' ? {} : { tab: next }, { replace: true });
+  };
+
   const tabs: { id: AiLabTab; label: string; icon: React.ComponentType<{ size?: number }> }[] = [
     { id: 'chat', label: t('aiLabTabChat'), icon: MessageSquare },
     { id: 'decisions', label: t('aiLabTabDecisions'), icon: Scale },
     { id: 'search', label: t('aiLabTabSearch'), icon: Search },
-    { id: 'translate', label: t('aiLabTabTranslate'), icon: Languages },
+    { id: 'voice', label: t('recordingStudio'), icon: Mic },
   ];
 
   return (
@@ -168,13 +188,6 @@ const AiLab: React.FC = () => {
             <Box size={15} />
             <span>{t('aiLabBtnMakhraj3d')}</span>
           </Link>
-          <Link
-            to="/rekam"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold transition min-h-[42px]"
-          >
-            <Mic size={15} />
-            <span>{t('aiLabBtnVoiceStudio')}</span>
-          </Link>
         </div>
       </div>
 
@@ -185,145 +198,163 @@ const AiLab: React.FC = () => {
         </div>
       )}
 
-      {/* Feature Navigation Tabs + Cloud Notes Toggle */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-1.5 p-1 rounded-2xl bg-white dark:bg-dark-blue-card border border-slate-200 dark:border-slate-700 shadow-sm">
-          {tabs.map((tab) => {
-            const Icon = tab.icon;
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition min-h-[40px] ${
-                  active
-                    ? 'bg-emerald-dark text-white shadow-sm'
-                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                }`}
-              >
-                <Icon size={16} />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setIsNotesDrawerOpen((prev) => !prev)}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white dark:bg-dark-blue-card border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm min-h-[42px]"
-        >
-          <Bookmark size={15} className="text-emerald-dark dark:text-emerald-light" />
-          <span>{t('aiLabSavedNotesBtn', { count: savedNotes.length })}</span>
-          {isNotesDrawerOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-        </button>
-      </div>
-
-      {/* Collapsible Saved Notes Drawer (Cloud Firestore / Local Sync) */}
-      {isNotesDrawerOpen && (
-        <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-4 sm:p-5 shadow-sm space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Cloud size={17} className="text-emerald-dark dark:text-emerald-light" />
-              <div>
-                <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                  {t('aiLabArchiveTitle')}
-                </h2>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  {uid
-                    ? t('aiLabSyncCloudActive', {
-                        email: firebaseUser?.email || t('aiLabYourGoogleAccount'),
-                      })
-                    : t('aiLabSyncLocalHint')}
-                </p>
-              </div>
-            </div>
-
-            {!uid && (
-              <button
-                type="button"
-                disabled={isSigningIn}
-                onClick={() => void signInWithGoogle()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-dark text-white text-xs font-bold hover:opacity-90 disabled:opacity-50"
-              >
-                <LogIn size={13} />
-                <span>{isSigningIn ? t('aiLabConnectingBtn') : t('aiLabGoogleSignInBtn')}</span>
-              </button>
-            )}
+      {/* Strict Access Control Gate: Guest & Non-Gmail users cannot access Lab AI Qurani */}
+      {!isGoogleUser ? (
+        <div className="bg-white dark:bg-dark-blue-card rounded-3xl border border-amber-200 dark:border-amber-800/70 p-6 sm:p-10 text-center space-y-4 shadow-sm">
+          <div className="mx-auto w-14 h-14 rounded-2xl bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 flex items-center justify-center">
+            <ShieldAlert size={28} />
           </div>
-
-          {isLoadingNotes ? (
-            <p className="text-xs text-slate-500">{t('aiLabLoadingNotes')}</p>
-          ) : savedNotes.length === 0 ? (
-            <p className="text-xs text-slate-500 dark:text-slate-400 py-3">
-              {t('aiLabNoSavedNotes')}
+          <div className="space-y-2 max-w-lg mx-auto">
+            <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white">
+              {t('wsGoogleGmailOnlyTitle')}
+            </h2>
+            <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+              {t('aiLabGoogleLoginRequired')}
             </p>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-80 overflow-y-auto pr-1">
-              {savedNotes.map((item) => {
-                const badge = KIND_BADGE_MAP[item.kind] || KIND_BADGE_MAP.chat;
-                const displayTitle = translatedNotesMap[item.id]?.title || item.title;
-                const displaySummary = translatedNotesMap[item.id]?.summary || item.summary;
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+            <button
+              type="button"
+              disabled={isSigningIn}
+              onClick={() => void signInWithGoogle()}
+              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-emerald-dark text-white text-sm font-bold hover:opacity-90 disabled:opacity-50 min-h-[44px]"
+            >
+              <LogIn size={16} />
+              <span>{isSigningIn ? t('aiLabConnectingBtn') : t('aiLabGoogleSignInBtn')}</span>
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* Feature Navigation Tabs + Cloud Notes Toggle */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-wrap gap-1.5 p-1 rounded-2xl bg-white dark:bg-dark-blue-card border border-slate-200 dark:border-slate-700 shadow-sm">
+              {tabs.map((tab) => {
+                const Icon = tab.icon;
+                const active = activeTab === tab.id;
                 return (
-                  <div
-                    key={item.id}
-                    className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 space-y-2"
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => handleTabSelect(tab.id)}
+                    className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition min-h-[40px] ${
+                      active
+                        ? 'bg-emerald-dark text-white shadow-sm'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="space-y-1 min-w-0">
-                        <span
-                          className={`inline-block text-[10px] font-bold uppercase px-2 py-0.5 rounded-md ${badge.badgeClass}`}
-                        >
-                          {t(badge.labelKey)}
-                        </span>
-                        <h3 className="text-xs font-bold text-slate-900 dark:text-white break-words">
-                          {displayTitle}
-                        </h3>
-                      </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void speakWithWebSpeech({
-                              text: `${displayTitle}. ${displaySummary}`.slice(0, 500),
-                              lang: mapLanguageToBcp47(currentLanguage),
-                              isArabic: currentLanguage === 'ar',
-                            })
-                          }
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-900/20"
-                          aria-label={t('aiLabBtnListen')}
-                          title={t('aiLabBtnListen')}
-                        >
-                          <Volume2 size={14} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleDeleteNote(item.id)}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20"
-                          aria-label={t('aiLabDeleteNoteAria')}
-                          title={t('aiLabDeleteNoteAria')}
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
-                    </div>
-                    <p className="text-xs text-slate-600 dark:text-slate-300 whitespace-pre-wrap line-clamp-4">
-                      {displaySummary}
-                    </p>
-                  </div>
+                    <Icon size={16} />
+                    <span>{tab.label}</span>
+                  </button>
                 );
               })}
             </div>
-          )}
-        </div>
-      )}
 
-      {/* Active Feature Panel */}
-      {activeTab === 'chat' && <ChatbotPanel onSaveNote={handleSaveNote} />}
-      {activeTab === 'decisions' && <DecisionsPanel onSaveNote={handleSaveNote} />}
-      {activeTab === 'search' && <SemanticSearchPanel onSaveNote={handleSaveNote} />}
-      {activeTab === 'translate' && <LiveTranslatePanel onSaveNote={handleSaveNote} />}
+            <button
+              type="button"
+              onClick={() => setIsNotesDrawerOpen((prev) => !prev)}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white dark:bg-dark-blue-card border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm min-h-[42px]"
+            >
+              <Bookmark size={15} className="text-emerald-dark dark:text-emerald-light" />
+              <span>{t('aiLabSavedNotesBtn', { count: savedNotes.length })}</span>
+              {isNotesDrawerOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+            </button>
+          </div>
+
+          {/* Collapsible Saved Notes Drawer */}
+          {isNotesDrawerOpen && (
+            <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-4 sm:p-5 shadow-sm space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Cloud size={17} className="text-emerald-dark dark:text-emerald-light" />
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                      {t('aiLabArchiveTitle')}
+                    </h2>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {uid
+                        ? t('aiLabSyncCloudActive', {
+                            email: firebaseUser?.email || t('aiLabYourGoogleAccount'),
+                          })
+                        : t('aiLabSyncLocalHint')}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {isLoadingNotes ? (
+                <p className="text-xs text-slate-500">{t('aiLabLoadingNotes')}</p>
+              ) : savedNotes.length === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-slate-400 py-3">
+                  {t('aiLabNoSavedNotes')}
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-80 overflow-y-auto pr-1">
+                  {savedNotes.map((item) => {
+                    const badge = KIND_BADGE_MAP[item.kind] || KIND_BADGE_MAP.chat;
+                    const displayTitle = translatedNotesMap[item.id]?.title || item.title;
+                    const displaySummary = translatedNotesMap[item.id]?.summary || item.summary;
+                    return (
+                      <div
+                        key={item.id}
+                        className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 space-y-2"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="space-y-1 min-w-0">
+                            <span
+                              className={`inline-block text-[10px] font-bold uppercase px-2 py-0.5 rounded-md ${badge.badgeClass}`}
+                            >
+                              {t(badge.labelKey)}
+                            </span>
+                            <h3 className="text-xs font-bold text-slate-900 dark:text-white break-words">
+                              {displayTitle}
+                            </h3>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void speakWithWebSpeech({
+                                  text: `${displayTitle}. ${displaySummary}`.slice(0, 500),
+                                  lang: mapLanguageToBcp47(currentLanguage),
+                                  isArabic: currentLanguage === 'ar',
+                                })
+                              }
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-900/20"
+                              aria-label={t('aiLabBtnListen')}
+                              title={t('aiLabBtnListen')}
+                            >
+                              <Volume2 size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteNote(item.id)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20"
+                              aria-label={t('aiLabDeleteNoteAria')}
+                              title={t('aiLabDeleteNoteAria')}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        </div>
+                        <p className="text-xs text-slate-600 dark:text-slate-300 whitespace-pre-wrap line-clamp-4">
+                          {displaySummary}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Active Feature Panel */}
+          {activeTab === 'chat' && <ChatbotPanel onSaveNote={handleSaveNote} />}
+          {activeTab === 'decisions' && <DecisionsPanel onSaveNote={handleSaveNote} />}
+          {activeTab === 'search' && <SemanticSearchPanel onSaveNote={handleSaveNote} />}
+          {activeTab === 'voice' && <VoiceStudioPanel onSaveNote={handleSaveNote} />}
+        </>
+      )}
     </div>
   );
 };

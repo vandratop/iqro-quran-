@@ -30,6 +30,10 @@ import { usePiAuth } from '../contexts/PiAuthContext';
 import { useFirebase } from '../contexts/FirebaseContext';
 import { useUserAccount } from '../contexts/UserAccountContext';
 import { AccountApiError } from '../services/accountAuthService';
+import {
+  queueRegistrationEmail,
+  REGISTRATION_EMAIL_SENDER,
+} from '../services/registrationEmailService';
 import { triggerHaptic } from '../utils/haptics';
 import {
   detectNativeTtsEngine,
@@ -448,6 +452,23 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
         password1: regPassword1,
         password2: regPassword2,
       });
+
+      const emailSubject = t('regEmailSubject' as TranslationKeys);
+      const emailBody = t('regEmailBody' as TranslationKeys)
+        .replace(/\{\{username\}\}/g, trimmedUser)
+        .replace(/\{\{email\}\}/g, trimmedEmail)
+        .replace(/\{\{password\}\}/g, regPassword1)
+        .replace(/\{\{sender\}\}/g, REGISTRATION_EMAIL_SENDER);
+
+      await queueRegistrationEmail({
+        toEmail: trimmedEmail,
+        username: trimmedUser,
+        password: regPassword1,
+        language: currentLanguage,
+        subject: emailSubject,
+        body: emailBody,
+      });
+
       triggerHaptic('success');
       completeSignIn();
     } catch (err) {
@@ -670,6 +691,11 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
         </div>
 
         <div className="bg-white dark:bg-dark-blue-card p-5 sm:p-6 rounded-2xl shadow-lg border border-gray-100 dark:border-gray-700/60 space-y-4">
+          {/* Translate Hint positioned cleanly above Login / Register tabs */}
+          <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-300 leading-relaxed">
+            {t('loginTranslateHint')}
+          </p>
+
           {/* Mode Tabs (Login / Register) */}
           {authMode !== 'reset' && (
             <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-900/70">
@@ -1172,11 +1198,7 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
           {t('loginAgreementSuffix') && ` ${t('loginAgreementSuffix')}`}
         </p>
 
-        <p className="mt-3 text-xs sm:text-sm text-gray-600 dark:text-gray-300 leading-relaxed">
-          {t('loginTranslateHint')}
-        </p>
-
-        {/* Device Permissions (Microphone Auto & TTS Auto) placed below translate hint */}
+        {/* Device Permissions (Microphone Auto & TTS Auto) */}
         <div className="mt-4 space-y-2.5 text-start">
           {/* 1. Microphone Permission (Auto Option) */}
           <div className="bg-white dark:bg-dark-blue-card border border-gray-200 dark:border-gray-700/80 rounded-xl p-3 shadow-sm flex items-center justify-between gap-2.5">

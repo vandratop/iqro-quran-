@@ -86,6 +86,7 @@ import {
   updateMeetSpaceConfig,
 } from '../services/googleWorkspaceApi';
 import GoogleDriveSyncPanel from '../components/drive/GoogleDriveSyncPanel';
+import { isGoogleOrGmailUser } from '../utils/authHelpers';
 
 type WorkspaceTab = 'classroom' | 'meet' | 'forms' | 'calendar' | 'slides' | 'drive';
 
@@ -167,7 +168,13 @@ const GuruNgaji: React.FC = () => {
     currentAccount?.username ||
     activeEmail ||
     null;
+  const hasGoogleOrGmailAccess = isGoogleOrGmailUser(activeGoogleUser, currentAccount);
   const isAppUserLoggedIn = Boolean(activeGoogleUser || activeEmail);
+  const [avatarError, setAvatarError] = useState(false);
+
+  useEffect(() => {
+    setAvatarError(false);
+  }, [activeGoogleUser?.photoURL]);
 
   // Navigation & Feedback State
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('classroom');
@@ -1170,11 +1177,13 @@ const GuruNgaji: React.FC = () => {
           {isAppUserLoggedIn || (workspaceUser && !needsAuth && accessToken) ? (
             <>
               <div className="flex items-center gap-3 min-w-0">
-                {activeGoogleUser?.photoURL ? (
+                {activeGoogleUser?.photoURL && !avatarError ? (
                   <img
                     src={activeGoogleUser.photoURL}
                     alt={activeDisplayName || 'Google'}
-                    className="w-9 h-9 rounded-full border border-slate-200 dark:border-slate-700 shrink-0"
+                    referrerPolicy="no-referrer"
+                    onError={() => setAvatarError(true)}
+                    className="w-9 h-9 rounded-full object-cover border border-slate-200 dark:border-slate-700 shrink-0"
                   />
                 ) : (
                   <div className="w-9 h-9 rounded-full bg-emerald-dark/15 text-emerald-dark dark:text-emerald-light flex items-center justify-center font-bold text-sm shrink-0">
@@ -1268,8 +1277,44 @@ const GuruNgaji: React.FC = () => {
         </div>
       )}
 
-      {/* Auth Gate Card when user is a Guest without any Google/Gmail session */}
-      {!isAppUserLoggedIn && (needsAuth || !accessToken) ? (
+      {/* Access Control Gate: Guest & Non-Gmail users cannot access Guru Ngaji */}
+      {!hasGoogleOrGmailAccess ? (
+        <div className="bg-white dark:bg-dark-blue-card rounded-3xl border border-amber-200 dark:border-amber-800/70 overflow-hidden shadow-sm">
+          <div className="px-6 py-4 bg-amber-50/70 dark:bg-amber-900/20 border-b border-amber-200/70 dark:border-amber-800/60 flex items-center justify-center gap-2.5">
+            <ShieldAlert size={18} className="text-amber-700 dark:text-amber-300 shrink-0" />
+            <span className="text-sm font-extrabold tracking-wide uppercase text-amber-800 dark:text-amber-200">
+              {tr('wsGoogleGmailOnlyTitle')}
+            </span>
+          </div>
+          <div className="p-6 sm:p-10 text-center space-y-5">
+            <div className="mx-auto w-14 h-14 rounded-2xl bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 flex items-center justify-center">
+              <GraduationCap size={28} />
+            </div>
+            <div className="space-y-2 max-w-lg mx-auto">
+              <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white">
+                {tr('wsGoogleGmailOnlyTitle')}
+              </h2>
+              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                {tr('wsGoogleGmailOnlyDesc')}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+              <GoogleSignInButton
+                label={tr('wsSignInGoogleBtn')}
+                loading={isLoggingIn}
+                onClick={handleGoogleLogin}
+              />
+              <Link
+                to="/login"
+                className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-dark-blue-card text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-semibold transition min-h-[46px]"
+              >
+                <ArrowLeft size={16} />
+                <span>{tr('wsBackToLoginBtn')}</span>
+              </Link>
+            </div>
+          </div>
+        </div>
+      ) : !isAppUserLoggedIn && (needsAuth || !accessToken) ? (
         <div className="bg-white dark:bg-dark-blue-card rounded-3xl border border-slate-200 dark:border-slate-700 overflow-hidden shadow-sm">
           <div className="px-6 py-4 bg-slate-50/80 dark:bg-slate-900/40 border-b border-slate-200/80 dark:border-slate-700 flex items-center justify-center gap-2.5">
             <img

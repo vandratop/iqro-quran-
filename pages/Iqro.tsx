@@ -5,7 +5,7 @@ import { useIqroProgress } from '../hooks/useIqroProgress';
 import Introduction from '../components/iqro/Introduction';
 import HowToGuide from '../components/iqro/HowToGuide';
 import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
-import { Trash2, AlertTriangle, X } from 'lucide-react';
+import { Trash2, AlertTriangle, X, ArrowRight, BookOpen } from 'lucide-react';
 
 const Iqro: React.FC = () => {
     const { calculateLevelCompletion, resetProgress } = useIqroProgress();
@@ -37,6 +37,33 @@ const Iqro: React.FC = () => {
             <Introduction />
 
             <HowToGuide />
+
+            <Link
+                to="/iqro/hijaiyah"
+                className="group flex items-center justify-between gap-4 p-4 sm:p-5 bg-gradient-to-r from-emerald-dark to-[#0d9488] text-white rounded-2xl shadow-md border border-emerald-500/40 hover:shadow-lg transition-all sm:hover:scale-[1.01] min-w-0"
+            >
+                <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+                    <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+                        <span dir="rtl" lang="ar" className="font-arabic text-2xl sm:text-3xl font-bold text-amber-200">
+                            ا ب
+                        </span>
+                    </div>
+                    <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2">
+                            <BookOpen size={15} className="text-amber-300 shrink-0" />
+                            <h2 className="font-extrabold text-base sm:text-lg text-white truncate">
+                                {t('hijaiyahCardTitle' as TranslationKeys)}
+                            </h2>
+                        </div>
+                        <p className="text-xs sm:text-sm text-emerald-50/90 leading-snug line-clamp-2">
+                            {t('hijaiyahCardDesc' as TranslationKeys)}
+                        </p>
+                    </div>
+                </div>
+                <div className="w-9 h-9 rounded-full bg-white/15 group-hover:bg-white/25 flex items-center justify-center shrink-0 transition">
+                    <ArrowRight size={18} className="text-white" />
+                </div>
+            </Link>
 
             <div className="space-y-3">
                 {iqroData.map(level => {

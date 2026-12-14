@@ -68,6 +68,7 @@ import SystemStatusStrip from '../components/ui/SystemStatusStrip';
 import RecordingTipsButton from '../components/ui/RecordingTipsButton';
 import {
     resolveAccentLocale,
+    speakWithWebSpeech,
     startAutoSpeak,
     stopWebSpeech,
 } from '../utils/webSpeech';
@@ -157,6 +158,7 @@ const SetoranBerhadiah: React.FC = () => {
     const [showSurahCompleteModal, setShowSurahCompleteModal] = useState(false);
     const [completedSurahPopupName, setCompletedSurahPopupName] = useState('');
     const surahCompleteSpeakStopRef = useRef<(() => void) | null>(null);
+    const lastSpokenFeedbackKeyRef = useRef<string | null>(null);
     const micCardRef = useRef<HTMLDivElement | null>(null);
 
     const [activeSubTab, setActiveSubTab] = useState<'setoran' | 'recap'>('setoran');
@@ -748,6 +750,37 @@ const SetoranBerhadiah: React.FC = () => {
         }
         return analysisResult.feedback;
     }, [analysisResult, t]);
+
+    useEffect(() => {
+        if (!analysisResult || !resolvedAnalysisFeedback.trim()) {
+            lastSpokenFeedbackKeyRef.current = null;
+            return;
+        }
+        const key = `${analysisResult.recognizedTranscript || ''}|${analysisResult.score ?? ''}|${resolvedAnalysisFeedback}`;
+        if (lastSpokenFeedbackKeyRef.current === key) return;
+        lastSpokenFeedbackKeyRef.current = key;
+
+        let cancelled = false;
+        void (async () => {
+            const locale = await resolveAccentLocale({
+                selectedLangCode: currentLanguage,
+                hasExplicitTarget: true,
+            });
+            if (cancelled) return;
+            await speakWithWebSpeech({
+                text: resolvedAnalysisFeedback,
+                lang: locale,
+                isArabic:
+                    currentLanguage === 'ar' && /[\u0600-\u06FF]/.test(resolvedAnalysisFeedback),
+                rate: 0.94,
+            });
+        })();
+
+        return () => {
+            cancelled = true;
+            stopWebSpeech();
+        };
+    }, [analysisResult, resolvedAnalysisFeedback, currentLanguage]);
 
     const getFallbackNoticeKey = (
         reason?: RecitationFallbackReason | null,

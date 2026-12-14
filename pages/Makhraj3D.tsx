@@ -63,7 +63,7 @@ const Makhraj3D: React.FC = () => {
   const [autoOrbit, setAutoOrbit] = useState(false);
   const autoOrbitRef = useRef(false);
 
-  const [dockExpanded, setDockExpanded] = useState(false);
+  const [dockExpanded, setDockExpanded] = useState(true);
   const [activePreset, setActivePreset] = useState<ViewPreset>('overview');
 
   useEffect(() => {
@@ -395,188 +395,201 @@ const Makhraj3D: React.FC = () => {
   const spotGuide = t(selectedHotspot.guideKey);
 
   return (
-    <div className="max-w-6xl mx-auto">
-      <div className="relative w-full h-[calc(100vh-8.5rem)] min-h-[540px] rounded-2xl overflow-hidden border border-slate-700/80 shadow-xl bg-[#0c191e]">
-        {/* Fullscreen Three.js Canvas Mount (strictly empty of React children) */}
-        <div ref={mountRef} className="w-full h-full" aria-label={t('makhraj3dCanvasAria')} />
-
-        {/* Compact Top-Left Scene Badge */}
-        <div
-          dir={isRTL ? 'rtl' : 'ltr'}
-          className="absolute top-3 left-3 z-10 px-3 py-2 rounded-xl border border-emerald-500/30 text-white pointer-events-none"
-          style={{ backgroundColor: 'rgba(12, 25, 30, 0.88)' }}
-        >
-          <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
-            {t('makhraj3dTopTitle')}
-          </p>
-          <p className="text-xs text-slate-300 hidden sm:block">
-            {t('makhraj3dTopHint')}
-          </p>
-        </div>
-
-        {/* Compact Collapsible Bottom Dock (solid/alpha tint, no backdrop-blur) */}
-        <div
-          dir={isRTL ? 'rtl' : 'ltr'}
-          className="absolute bottom-3 left-3 right-3 z-10 rounded-2xl border border-slate-700/90 text-white shadow-lg"
-          style={{ backgroundColor: 'rgba(11, 22, 27, 0.92)' }}
-        >
-          {/* Dock Header Bar */}
-          <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-700/70">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(
-                [
-                  { id: 'overview', label: t('makhraj3dPresetOverview') },
-                  { id: 'makhraj', label: t('makhraj3dPresetMakhraj') },
-                  { id: 'mushaf', label: t('makhraj3dPresetMushaf') },
-                ] as { id: ViewPreset; label: string }[]
-              ).map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => handlePreset(preset.id)}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition ${
-                    activePreset === preset.id
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                  }`}
-                >
-                  <Eye size={12} />
-                  <span>{preset.label}</span>
-                </button>
-              ))}
-
-              <button
-                type="button"
-                onClick={() => setAnimateAirflow((prev) => !prev)}
-                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition ${
-                  animateAirflow
-                    ? 'bg-amber-600/80 text-white'
-                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                }`}
-              >
-                <Waves size={12} />
-                <span>{t('makhraj3dBtnAirflow')}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setAutoOrbit((prev) => !prev)}
-                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition ${
-                  autoOrbit
-                    ? 'bg-sky-600/80 text-white'
-                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                }`}
-              >
-                <RefreshCw size={12} />
-                <span>{t('makhraj3dBtnAutoRotate')}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handlePreset('overview')}
-                className="p-1.5 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700"
-                title={t('makhraj3dBtnResetCam')}
-                aria-label={t('makhraj3dBtnResetCam')}
-              >
-                <RotateCcw size={13} />
-              </button>
+    <div dir={isRTL ? 'rtl' : 'ltr'} className="max-w-7xl mx-auto space-y-3 sm:space-y-4">
+      {/* Top Header & Camera Control Bar (outside canvas so nothing overlaps the 3D scene) */}
+      <div className="rounded-2xl border border-slate-700/80 bg-[#0b161b] text-white p-3.5 sm:p-4 shadow-md space-y-3">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-sm sm:text-base font-extrabold uppercase tracking-wider text-emerald-300">
+                {t('makhraj3dTopTitle')}
+              </h1>
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-200 text-[11px] font-bold whitespace-nowrap shrink-0">
+                {t('makhraj3dBetaNotice')}
+              </span>
             </div>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              {t('makhraj3dTopHint')}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full pb-0.5 shrink-0">
+            {(
+              [
+                { id: 'overview', label: t('makhraj3dPresetOverview') },
+                { id: 'makhraj', label: t('makhraj3dPresetMakhraj') },
+                { id: 'mushaf', label: t('makhraj3dPresetMushaf') },
+              ] as { id: ViewPreset; label: string }[]
+            ).map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => handlePreset(preset.id)}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition min-h-[38px] ${
+                  activePreset === preset.id
+                    ? 'bg-emerald-600 text-white shadow-sm'
+                    : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                }`}
+              >
+                <Eye size={14} className="shrink-0" />
+                <span>{preset.label}</span>
+              </button>
+            ))}
 
             <button
               type="button"
-              onClick={() => setDockExpanded((prev) => !prev)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-200"
+              onClick={() => setAnimateAirflow((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition min-h-[38px] ${
+                animateAirflow
+                  ? 'bg-amber-600 text-white shadow-sm'
+                  : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+              }`}
             >
-              <span>{dockExpanded ? t('makhraj3dBtnCollapse') : t('makhraj3dBtnExpand')}</span>
-              {dockExpanded ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+              <Waves size={14} className="shrink-0" />
+              <span>{t('makhraj3dBtnAirflow')}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setAutoOrbit((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition min-h-[38px] ${
+                autoOrbit
+                  ? 'bg-sky-600 text-white shadow-sm'
+                  : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+              }`}
+            >
+              <RefreshCw size={14} className="shrink-0" />
+              <span>{t('makhraj3dBtnAutoRotate')}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handlePreset('overview')}
+              className="inline-flex items-center justify-center p-2 rounded-xl bg-slate-800 text-slate-200 hover:bg-slate-700 shrink-0 min-h-[38px] min-w-[38px]"
+              title={t('makhraj3dBtnResetCam')}
+              aria-label={t('makhraj3dBtnResetCam')}
+            >
+              <RotateCcw size={15} />
             </button>
           </div>
+        </div>
+      </div>
 
-          {/* Expandable Compact Makhraj Inspector */}
-          {dockExpanded && (
-            <div className="p-3.5 space-y-2.5">
-              {/* Hotspot quick selector */}
-              <div className="flex flex-wrap gap-1.5">
-                {MAKHRAJ_HOTSPOTS.map((spot) => {
-                  const selected = spot.id === selectedHotspot.id;
-                  const chipTitle = t(spot.titleKey).split(' (')[0];
-                  return (
-                    <button
-                      key={spot.id}
-                      type="button"
-                      onClick={() => handleSelectHotspot(spot)}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
-                        selected
-                          ? 'bg-emerald-500 text-slate-950'
-                          : 'bg-slate-800/90 text-slate-300 hover:bg-slate-700'
-                      }`}
-                    >
-                      {chipTitle}
-                    </button>
-                  );
-                })}
+      {/* Main Responsive Split: 3D Viewport + Side/Bottom Makhraj Inspector */}
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[minmax(0,1fr)_390px] gap-4 items-stretch">
+        {/* Three.js Canvas Box (strictly clean unobstructed view across all screen sizes) */}
+        <div className="relative w-full h-[340px] sm:h-[430px] md:h-[480px] lg:h-[calc(100vh-14.5rem)] lg:min-h-[480px] lg:max-h-[680px] rounded-2xl overflow-hidden border border-slate-700/80 shadow-xl bg-[#0c191e]">
+          <div ref={mountRef} className="w-full h-full" aria-label={t('makhraj3dCanvasAria')} />
+        </div>
+
+        {/* Dedicated Inspector Card (never overlaps 3D scene on mobile/iPhone/tablet) */}
+        <div className="rounded-2xl border border-slate-700/90 bg-[#0b161b] text-white p-4 shadow-lg flex flex-col justify-between gap-4">
+          <div className="space-y-3.5">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-800">
+              <h2 className="text-xs font-extrabold uppercase tracking-wider text-emerald-300">
+                {t('makhraj3dPresetMakhraj')}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setDockExpanded((prev) => !prev)}
+                className="lg:hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-slate-200 whitespace-nowrap shrink-0"
+              >
+                <span>{dockExpanded ? t('makhraj3dBtnCollapse') : t('makhraj3dBtnExpand')}</span>
+                {dockExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+              </button>
+            </div>
+
+            {/* Horizontal-scrollable on mobile, clean wrap on desktop/tablet — never wraps char-by-char */}
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar lg:flex-wrap lg:overflow-visible pb-1">
+              {MAKHRAJ_HOTSPOTS.map((spot) => {
+                const selected = spot.id === selectedHotspot.id;
+                const chipTitle = t(spot.titleKey).split(' (')[0];
+                return (
+                  <button
+                    key={spot.id}
+                    type="button"
+                    onClick={() => handleSelectHotspot(spot)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition min-h-[36px] ${
+                      selected
+                        ? 'bg-emerald-500 text-slate-950 shadow-sm'
+                        : 'bg-slate-800/90 text-slate-200 hover:bg-slate-700'
+                    }`}
+                  >
+                    {chipTitle}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Hotspot Details (always expanded on lg+, toggleable on mobile) */}
+            <div className={`${dockExpanded ? 'block' : 'hidden lg:block'} space-y-3 pt-1`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-base sm:text-lg font-extrabold text-white leading-snug">
+                  {spotTitle}
+                </h3>
+                <span className="font-arabic text-xl text-amber-300" dir="rtl" lang="ar">
+                  {selectedHotspot.arabicTitle}
+                </span>
               </div>
 
-              {/* Selected Hotspot Details */}
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-                <div className="space-y-1 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-sm font-bold text-white">{spotTitle}</h2>
-                    <span className="font-arabic text-base text-amber-300" dir="rtl">
-                      {selectedHotspot.arabicTitle}
-                    </span>
-                    <span className="text-[11px] text-emerald-300 font-semibold">
-                      • {spotSubtitle}
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-300 leading-relaxed">
-                    {spotGuide}
+              <p className="text-xs font-bold text-emerald-300">
+                {spotSubtitle}
+              </p>
+
+              <p className="text-xs sm:text-sm text-slate-200 leading-relaxed bg-slate-900/70 p-3 rounded-xl border border-slate-800">
+                {spotGuide}
+              </p>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-slate-900/60 border border-slate-800">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-bold text-amber-200/90 uppercase tracking-wider">
+                    {t('makhraj3dLettersLabel')}
                   </p>
-                  <p className="text-[11px] text-amber-200/90 font-semibold">
-                    {t('makhraj3dLettersLabel')}{' '}
-                    <span className="font-arabic text-sm">{spotLetters}</span>
+                  <p className="font-arabic text-lg text-white mt-0.5 leading-relaxed" dir="rtl" lang="ar">
+                    {spotLetters}
                   </p>
                 </div>
-
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <div className="text-right hidden sm:block mr-1">
-                    <p className="font-arabic text-base text-white" dir="rtl">
-                      {selectedHotspot.exampleArabic}
-                    </p>
-                    <p className="text-[11px] text-slate-400">{selectedHotspot.exampleLatin}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void speakWithWebSpeech({
-                        text: `${spotTitle}. ${spotSubtitle}. ${spotGuide}`,
-                        lang: mapLanguageToBcp47(currentLanguage),
-                        isArabic: currentLanguage === 'ar',
-                      })
-                    }
-                    className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-bold min-h-[40px]"
-                  >
-                    <Volume2 size={14} />
-                    <span>{t('makhraj3dBtnListenGuide')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void speakWithWebSpeech({
-                        text: selectedHotspot.spokenSample,
-                        lang: 'ar-SA',
-                        isArabic: true,
-                      })
-                    }
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold min-h-[40px]"
-                  >
-                    <Volume2 size={15} />
-                    <span>{t('makhraj3dBtnListenArabic')}</span>
-                  </button>
+                <div className="text-end shrink-0">
+                  <p className="font-arabic text-lg text-emerald-300" dir="rtl" lang="ar">
+                    {selectedHotspot.exampleArabic}
+                  </p>
+                  <p className="text-[11px] text-slate-400">{selectedHotspot.exampleLatin}</p>
                 </div>
               </div>
             </div>
-          )}
+          </div>
+
+          {/* Audio Buttons (whitespace-nowrap + full flex wrap so text never stacks vertically) */}
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800">
+            <button
+              type="button"
+              onClick={() =>
+                void speakWithWebSpeech({
+                  text: `${spotTitle}. ${spotSubtitle}. ${spotGuide}`,
+                  lang: mapLanguageToBcp47(currentLanguage),
+                  isArabic: currentLanguage === 'ar',
+                })
+              }
+              className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-bold whitespace-nowrap shrink-0 min-h-[42px]"
+            >
+              <Volume2 size={15} className="shrink-0" />
+              <span>{t('makhraj3dBtnListenGuide')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                void speakWithWebSpeech({
+                  text: selectedHotspot.spokenSample,
+                  lang: 'ar-SA',
+                  isArabic: true,
+                })
+              }
+              className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold whitespace-nowrap shrink-0 min-h-[42px]"
+            >
+              <Volume2 size={15} className="shrink-0" />
+              <span>{t('makhraj3dBtnListenArabic')}</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>
