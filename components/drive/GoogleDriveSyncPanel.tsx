@@ -27,10 +27,12 @@ import {
   getCurrentWorkspaceUser,
   getWorkspaceAccessToken,
   googleWorkspaceSignIn,
+  initGoogleWorkspaceAuth,
   invalidateWorkspaceAccessToken,
   isWorkspaceAuthCancelled,
   sanitizeWorkspaceAuthMessage,
 } from '../../services/googleWorkspaceAuth';
+import { isGoogleOrGmailUser } from '../../utils/authHelpers';
 import {
   downloadDriveFileBlob,
   DriveSyncFile,
@@ -139,8 +141,22 @@ const GoogleDriveSyncPanel: React.FC<GoogleDriveSyncPanelProps> = ({
     }
   }, [firebaseUser, localUser]);
 
+  useEffect(() => {
+    return initGoogleWorkspaceAuth(
+      (user, token) => {
+        setLocalUser(user);
+        setLocalToken(token);
+      },
+      (user) => {
+        setLocalUser(user);
+        setLocalToken(null);
+      }
+    );
+  }, []);
+
   const effectiveToken = externalAccessToken ?? localToken;
   const effectiveUser = externalUser ?? localUser ?? firebaseUser ?? null;
+  const hasGoogleOrGmailAccess = isGoogleOrGmailUser(effectiveUser, currentAccount);
   const signedInEmail =
     effectiveUser?.email ||
     effectiveUser?.providerData?.[0]?.email ||
@@ -555,6 +571,23 @@ const GoogleDriveSyncPanel: React.FC<GoogleDriveSyncPanelProps> = ({
   const remoteRecordings = inventory?.remoteRecordings ?? [];
   const unsyncedCount =
     inventory?.unsyncedLocalRecordings.length ?? localSummary.unsyncedRecordingsCount;
+
+  if (!hasGoogleOrGmailAccess) {
+    return (
+      <div
+        dir={isRTL ? 'rtl' : 'ltr'}
+        className="bg-amber-50/70 dark:bg-amber-900/20 rounded-2xl border border-amber-200 dark:border-amber-800/70 p-5 space-y-2 shadow-sm"
+      >
+        <div className="flex items-center gap-2 text-amber-800 dark:text-amber-200 font-extrabold text-sm">
+          <ShieldAlert size={18} className="shrink-0" />
+          <span>{tr('wsGoogleGmailOnlyTitle')}</span>
+        </div>
+        <p className="text-xs sm:text-sm text-amber-900/90 dark:text-amber-100/80 leading-relaxed">
+          {tr('wsGoogleGmailOnlyDesc')}
+        </p>
+      </div>
+    );
+  }
 
   if (!effectiveToken && !isAppSignedIn) {
     return (
