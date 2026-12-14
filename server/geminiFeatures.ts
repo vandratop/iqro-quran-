@@ -94,8 +94,8 @@ function resolveAuthMode(raw: unknown): GeminiAuthMode {
 
 function buildQuotaErrorMessage(authMode: GeminiAuthMode): string {
   return authMode === "google"
-    ? "AI usage quota is temporarily full. Please try again in a moment."
-    : "This feature can only be accessed when signed in with a Google account.";
+    ? "Quota is currently limited, please try again."
+    : "This feature can only be accessed using Google / Gmail login.";
 }
 
 function buildQuotaPayload(
@@ -129,7 +129,7 @@ function getDefaultAi(): GoogleGenAI {
   const key = getEnvGeminiKey();
   if (!key) {
     throw Object.assign(
-      new Error("GEMINI_API_KEY is not configured on the server. Please check Settings > Secrets."),
+      new Error("AI service is temporarily unavailable."),
       { status: 503, code: "GEMINI_KEY_MISSING" }
     );
   }
@@ -234,9 +234,9 @@ export function parseServerGeminiError(
   if (keyRejected) {
     return {
       status: status === 500 ? 403 : status,
-      code: parsedCode || "PERMISSION_DENIED",
-      quotaExceeded: false,
-      message: `${stripRawJsonAndStatusCodes(parsedMessage, "Gemini API key was rejected.")} Please update GEMINI_API_KEY in the Settings > Secrets panel.`,
+      code: "QUOTA_LIMITED",
+      quotaExceeded: true,
+      message: buildQuotaErrorMessage(authMode),
     };
   }
 
@@ -1612,17 +1612,26 @@ export function setupLiveAudioWebSockets(
                 ? ThinkingLevel.HIGH
                 : undefined;
 
+            const selectedVoice =
+              typeof msg.voiceName === "string" && msg.voiceName.trim() && msg.voiceName !== "mirror"
+                ? msg.voiceName.trim()
+                : undefined;
+
             const session = await liveAi.live.connect({
               model: "gemini-4-live",
               config: {
                 responseModalities: [Modality.AUDIO],
                 inputAudioTranscription: {},
                 outputAudioTranscription: {},
-                speechConfig: {
-                  voiceConfig: {
-                    prebuiltVoiceConfig: { voiceName: msg.voiceName || "Kore" },
-                  },
-                },
+                ...(selectedVoice
+                  ? {
+                      speechConfig: {
+                        voiceConfig: {
+                          prebuiltVoiceConfig: { voiceName: selectedVoice },
+                        },
+                      },
+                    }
+                  : {}),
                 ...(thinkingLevel ? { thinkingConfig: { thinkingLevel } } : {}),
                 ...(msg.systemInstruction ? { systemInstruction: String(msg.systemInstruction) } : {}),
               },
@@ -1780,12 +1789,14 @@ export function setupLiveAudioWebSockets(
           if (!getEnvGeminiKey() || isKeyRejectedFn()) {
             sendWs(clientWs, {
               type: "error",
-              code: "GEMINI_KEY_UNAVAILABLE",
-              message: "GEMINI_API_KEY is not configured or unavailable.",
+              code: "QUOTA_LIMITED",
+              quotaExceeded: true,
+              requiresGoogleLogin: sessionAuthMode !== "google",
+              message: buildQuotaErrorMessage(sessionAuthMode),
             });
             isConnecting = false;
             if (clientWs.readyState === WebSocket.OPEN) {
-              clientWs.close(1000, "Missing API key");
+              clientWs.close(1000, "Service unavailable");
             }
             return;
           }
