@@ -115,6 +115,7 @@ const PracticeView: React.FC<PracticeViewProps> = ({
     const [isRecording, setIsRecording] = useState(false);
     const [isProcessing, setIsProcessing] = useState(false);
     const [lastAnalysis, setLastAnalysis] = useState<RecitationAnalysisResponse | null>(null);
+    const lastSpokenAnalysisKeyRef = useRef<string | null>(null);
     const [recordingStatusError, setRecordingStatusError] = useState<string | null>(null);
     const [recordedAudioURL, setRecordedAudioURL] = useState<string | null>(null);
     const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null);
@@ -540,6 +541,37 @@ const PracticeView: React.FC<PracticeViewProps> = ({
         }
         return lastAnalysis.feedback;
     }, [lastAnalysis, t]);
+
+    useEffect(() => {
+        if (!lastAnalysis || !resolvedFeedbackText.trim()) {
+            lastSpokenAnalysisKeyRef.current = null;
+            return;
+        }
+        const key = `${lastAnalysis.recognizedTranscript || ''}|${lastAnalysis.score ?? ''}|${resolvedFeedbackText}`;
+        if (lastSpokenAnalysisKeyRef.current === key) return;
+        lastSpokenAnalysisKeyRef.current = key;
+
+        let cancelled = false;
+        void (async () => {
+            const locale = await resolveAccentLocale({
+                selectedLangCode: currentLanguage,
+                hasExplicitTarget: true,
+            });
+            if (cancelled) return;
+            await speakWithWebSpeech({
+                text: resolvedFeedbackText,
+                lang: locale,
+                isArabic:
+                    currentLanguage === 'ar' && /[\u0600-\u06FF]/.test(resolvedFeedbackText),
+                rate: 0.94,
+            });
+        })();
+
+        return () => {
+            cancelled = true;
+            stopWebSpeech();
+        };
+    }, [lastAnalysis, resolvedFeedbackText, currentLanguage]);
 
     const getFallbackNoticeKey = (
         reason?: RecitationFallbackReason | null,
