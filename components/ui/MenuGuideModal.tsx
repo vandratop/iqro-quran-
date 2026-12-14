@@ -27,6 +27,7 @@ import {
   LogOut,
 } from 'lucide-react';
 import { useTranslation, TranslationKeys } from '../../contexts/LanguageContext';
+import AskIqdSvgIcon from './AskIqdIcon';
 
 export type MenuGuideTab = 'sidebar' | 'header' | 'footer' | 'settings';
 
@@ -107,7 +108,7 @@ const MenuGuideModal: React.FC<MenuGuideModalProps> = ({
       { icon: Headphones, titleKey: 'guideSidebarMurotalTitle' as TranslationKeys, descKey: 'guideSidebarMurotalDesc' as TranslationKeys },
       { icon: BookOpen, titleKey: 'guideSidebarTafsirTitle' as TranslationKeys, descKey: 'guideSidebarTafsirDesc' as TranslationKeys },
       { icon: BookHeart, titleKey: 'guideSidebarDoaTitle' as TranslationKeys, descKey: 'guideSidebarDoaDesc' as TranslationKeys },
-      { icon: Mic, titleKey: 'guideSidebarRekamTitle' as TranslationKeys, descKey: 'guideSidebarRekamDesc' as TranslationKeys },
+      { icon: AskIqdSvgIcon, titleKey: 'guideSidebarRekamTitle' as TranslationKeys, descKey: 'guideSidebarRekamDesc' as TranslationKeys },
       { icon: Award, titleKey: 'guideSidebarSetoranTitle' as TranslationKeys, descKey: 'guideSidebarSetoranDesc' as TranslationKeys },
       { icon: Users, titleKey: 'guideSidebarFamilyTitle' as TranslationKeys, descKey: 'guideSidebarFamilyDesc' as TranslationKeys },
       { icon: Bookmark, titleKey: 'guideSidebarOtherTitle' as TranslationKeys, descKey: 'guideSidebarOtherDesc' as TranslationKeys },
@@ -126,7 +127,7 @@ const MenuGuideModal: React.FC<MenuGuideModalProps> = ({
       { icon: Headphones, titleKey: 'guideFooterMurotalTitle' as TranslationKeys, descKey: 'guideFooterMurotalDesc' as TranslationKeys },
       { icon: GraduationCap, titleKey: 'guideFooterIqroTitle' as TranslationKeys, descKey: 'guideFooterIqroDesc' as TranslationKeys },
       { icon: Award, titleKey: 'guideFooterSetoranTitle' as TranslationKeys, descKey: 'guideFooterSetoranDesc' as TranslationKeys },
-      { icon: Mic, titleKey: 'guideFooterRekamTitle' as TranslationKeys, descKey: 'guideFooterRekamDesc' as TranslationKeys },
+      { icon: AskIqdSvgIcon, titleKey: 'guideFooterRekamTitle' as TranslationKeys, descKey: 'guideFooterRekamDesc' as TranslationKeys },
     ],
     settings: [
       { icon: Languages, titleKey: 'guideSettingsLangTitle' as TranslationKeys, descKey: 'guideSettingsLangDesc' as TranslationKeys },
