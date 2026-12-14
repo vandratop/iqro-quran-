@@ -14,6 +14,8 @@ import {
 } from 'lucide-react';
 import { useTranslation, TranslationKeys } from '../../contexts/LanguageContext';
 import { useFirebase } from '../../contexts/FirebaseContext';
+import { useUserAccount } from '../../contexts/UserAccountContext';
+import { isGoogleOrGmailUser } from '../../utils/authHelpers';
 import {
   getSyncSnapshot,
   syncOfflineDataNow,
@@ -60,6 +62,8 @@ const SyncStatusWidget: React.FC = () => {
     cloudSyncError,
     syncNowWithCloud,
   } = useFirebase();
+  const { currentAccount } = useUserAccount();
+  const hasGoogleOrGmailAccess = isGoogleOrGmailUser(firebaseUser, currentAccount);
   const [snapshot, setSnapshot] = useState<SyncSnapshot>(getSyncSnapshot);
   const [localRecordingsCount, setLocalRecordingsCount] = useState(
     () => listOfflineRecordings().length
@@ -254,11 +258,11 @@ const SyncStatusWidget: React.FC = () => {
         </div>
       </div>
 
-      {/* Google Drive Sync Bar (Quran Progress & Voice Recordings) */}
+      {/* Google Drive Sync Bar (Google / Gmail only) */}
       <div className="space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700">
           <div className="min-w-0">
-            <p className="text-xs font-bold text-slate-800 dark:text-white flex items-center gap-1.5">
+            <p className="text-xs font-bold text-slate-800 dark:text-white flex items-center gap-1.5 flex-wrap">
               <HardDrive size={14} className="text-emerald-dark dark:text-emerald-light shrink-0" />
               <span>{t('driveSyncTitle' as TranslationKeys)}</span>
               <span className="font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
@@ -266,24 +270,32 @@ const SyncStatusWidget: React.FC = () => {
               </span>
             </p>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
-              {t('driveSyncSubtitle' as TranslationKeys)}
+              {hasGoogleOrGmailAccess
+                ? t('driveSyncSubtitle' as TranslationKeys)
+                : t('aiLabGoogleLoginRequired' as TranslationKeys)}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowDriveSync((prev) => !prev)}
-            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-dark/30 dark:border-emerald-light/30 bg-white dark:bg-dark-blue-card text-emerald-dark dark:text-emerald-light hover:bg-emerald-50 dark:hover:bg-slate-800 text-xs font-bold transition shrink-0 min-h-[40px]"
-          >
-            <HardDrive size={14} />
-            <span>
-              {showDriveSync
-                ? t('driveWidgetHidePanelBtn' as TranslationKeys)
-                : t('driveWidgetOpenPanelBtn' as TranslationKeys)}
+          {hasGoogleOrGmailAccess ? (
+            <button
+              type="button"
+              onClick={() => setShowDriveSync((prev) => !prev)}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-dark/30 dark:border-emerald-light/30 bg-white dark:bg-dark-blue-card text-emerald-dark dark:text-emerald-light hover:bg-emerald-50 dark:hover:bg-slate-800 text-xs font-bold transition shrink-0 min-h-[40px]"
+            >
+              <HardDrive size={14} />
+              <span>
+                {showDriveSync
+                  ? t('driveWidgetHidePanelBtn' as TranslationKeys)
+                  : t('driveWidgetOpenPanelBtn' as TranslationKeys)}
+              </span>
+            </button>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-900/25 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-xs font-bold shrink-0">
+              {t('wsGoogleGmailOnlyBadge' as TranslationKeys)}
             </span>
-          </button>
+          )}
         </div>
 
-        {showDriveSync && <GoogleDriveSyncPanel compact />}
+        {hasGoogleOrGmailAccess && showDriveSync && <GoogleDriveSyncPanel compact />}
       </div>
 
       {formattedCloudError && (
