@@ -298,7 +298,14 @@ async function startServer() {
         `connect-src 'self' ws: wss: https://socialchain.app https://sdk.minepi.com https://*.minepi.com https://*.pinet.com https://*.googleapis.com https://googleapis.com https://apis.google.com https://accounts.google.com https://www.google.com https://*.gstatic.com https://*.firebaseapp.com https://*.firebaseio.com https://*.firebase.com ${ALLOWED_APP_ORIGINS_STR} https://api.alquran.cloud https://cdn.islamic.network https://everyayah.com https://www.mp3quran.net https://mp3quran.net https://*.mp3quran.net https://win.holol.com https://esm.sh https://raw.githubusercontent.com https://github.com https://cdn.tailwindcss.com https://fonts.googleapis.com https://fonts.gstatic.com`,
       ].join("; ")
     );
-    if (req.path === "/sw.js" || req.path === "/" || req.path === "/index.html") {
+    if (
+      req.path === "/sw.js" ||
+      req.path === "/" ||
+      req.path === "/index.html" ||
+      req.path === "/page.html" ||
+      req.path === "/privacy.html" ||
+      req.path === "/terms.html"
+    ) {
       res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
     }
     next();
