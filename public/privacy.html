@@ -1,77 +1,104 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Privacy Policy - IQRO Quran Digital</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
-    <style>
-        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap');
-        body { font-family: 'Inter', sans-serif; background-color: #fdfdfb; color: #1e293b; }
-        .content-card { background: white; border-radius: 24px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); }
-        .lang-btn { transition: all 0.2s; }
-        .lang-btn:hover { background-color: #f1f5f9; }
-        .active-lang { border: 2px solid #15803d; background-color: #f0fdf4; }
-    </style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="google-site-verification" content="Cts4CX9EQrvFQOutlKZm81sx25Sdz8ynra-Cel46C2E" />
+  <title>Privacy Policy – IQRO Quran Digital</title>
+  <meta name="description" content="Privacy Policy for IQRO Quran Digital detailing authentication, audio recording analysis, local storage, and Google Workspace data usage." />
+  <link rel="canonical" href="https://iqroalquran.vercel.app/privacy.html" />
+  <link rel="icon" type="image/jpeg" href="/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg" />
+  <style>
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+      background: #fdfbf7;
+      color: #0f172a;
+      line-height: 1.7;
+    }
+    .wrap {
+      max-width: 820px;
+      margin: 0 auto;
+      padding: 40px 20px 64px;
+    }
+    .nav {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 20px;
+      margin-bottom: 28px;
+      border-bottom: 1px solid rgba(15, 23, 42, 0.1);
+    }
+    .brand {
+      font-weight: 800;
+      font-size: 1.1rem;
+      color: #036666;
+      text-decoration: none;
+    }
+    .nav-links {
+      display: flex;
+      gap: 18px;
+      flex-wrap: wrap;
+      font-size: 0.92rem;
+    }
+    .nav-links a {
+      color: #334155;
+      text-decoration: none;
+      font-weight: 600;
+    }
+    .nav-links a:hover { color: #036666; text-decoration: underline; }
+    .card {
+      background: #ffffff;
+      border: 1px solid rgba(15, 23, 42, 0.1);
+      border-radius: 20px;
+      padding: 32px 28px;
+    }
+    h1 { margin: 0 0 10px; font-size: 1.9rem; color: #036666; }
+    h2 { margin: 26px 0 8px; font-size: 1.15rem; color: #0f172a; }
+    p { margin: 0 0 12px; color: #334155; }
+    .meta { font-size: 0.86rem; color: #64748b; margin-bottom: 22px; }
+  </style>
 </head>
-<body class="p-4 md:p-8">
-    <div class="max-w-4xl mx-auto">
-        <!-- Header & Lang Selector -->
-        <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4">
-            <div>
-                <a href="page.html" class="text-green-700 font-bold flex items-center gap-2 mb-2">
-                    <i class="fa-solid fa-arrow-left"></i> Kembali ke Beranda
-                </a>
-                <h1 id="page-title" class="text-3xl font-black text-slate-900">Privacy Policy</h1>
-            </div>
-            <div class="relative inline-block text-left w-full md:w-auto">
-                <select id="langSelect" onchange="changeLanguage(this.value)" class="block w-full bg-white border border-gray-300 rounded-lg px-4 py-2 focus:outline-none focus:ring-2 focus:ring-green-500">
-                    <option value="id">🇮🇩 Bahasa Indonesia</option>
-                    <option value="en">🇺🇸 English</option>
-                    <option value="ar">🇸🇦 العربية</option>
-                    <option value="ru">🇷🇺 Русский</option>
-                    <option value="zh">🇨🇳 中文</option>
-                    <option value="ja">🇯🇵 日本語</option>
-                </select>
-            </div>
-        </div>
+<body>
+  <div class="wrap">
+    <header class="nav">
+      <a href="/page.html" class="brand">IQRO QURAN DIGITAL</a>
+      <nav class="nav-links">
+        <a href="/page.html">Home</a>
+        <a href="/terms.html">Terms of Service</a>
+        <a href="/">Open App</a>
+      </nav>
+    </header>
 
-        <!-- Main Content -->
-        <div class="content-card p-6 md:p-10 border border-gray-100">
-            <div id="main-content" class="prose prose-slate max-w-none">
-                <!-- Content will be injected here -->
-            </div>
-        </div>
+    <main class="card">
+      <h1>Privacy Policy</h1>
+      <p class="meta">Effective Date: 2026 &middot; Contact: hijr.time+iqroquran@gmail.com</p>
 
-        <footer class="mt-12 text-center text-sm text-gray-400 font-bold">
-            &copy; 2026 IQRO QURAN DIGITAL by Te_eR™ Innovative
-        </footer>
-    </div>
+      <p>IQRO Quran Digital is committed to protecting user privacy. This Privacy Policy explains how we collect, use, and safeguard your information when using our website (https://iqroalquran.vercel.app) and progressive web application.</p>
 
-    <script>
-        const translations = {"id": {"title": "Kebijakan Privasi", "body": "<h3>1. Pengumpulan Data</h3><p>IQRO Quran Digital menggunakan akun Google Anda untuk personalisasi fitur (progres belajar & bookmark). Kami tidak menyimpan kata sandi Anda.</p>\n                   <h3>2. Rekaman Suara</h3><p>Fitur 'Rekam Bacaan' menggunakan mikrofon untuk analisis makhraj secara lokal atau via API Vocal Studio TTSPro. Data dikirim secara anonim dan tidak dibagikan.</p>\n                   <h3>3. Keamanan</h3><p>Kami menjaga data Muslim dan Muslimah di seluruh dunia dengan standar keamanan terbaik.</p>"}, "en": {"title": "Privacy Policy", "body": "<h3>1. Data Collection</h3><p>IQRO Quran Digital uses your Google account for feature personalization (learning progress & bookmarks). We do not store your password.</p>\n                   <h3>2. Audio Recordings</h3><p>The 'Read Record' feature uses the microphone for makhraj analysis locally or via Vocal Studio TTSPro API. Data is sent anonymously.</p>\n                   <h3>3. Security</h3><p>We protect the data of Muslims worldwide with high security standards.</p>"}, "ar": {"title": "\u0633\u064a\u0627\u0633\u0629 \u0627\u0644\u062e\u0635\u0648\u0635\u064a\u0629", "body": "<h3>\u0661. \u062c\u0645\u0639 \u0627\u0644\u0628\u064a\u0627\u0646\u0627\u062a</h3><p>\u064a\u0633\u062a\u062e\u062f\u0645 \"\u0627\u0642\u0631\u0623 \u0642\u0631\u0622\u0646 \u062f\u064a\u062c\u064a\u062a\u0627\u0644\" \u062d\u0633\u0627\u0628 \u062c\u0648\u062c\u0644 \u0627\u0644\u062e\u0627\u0635 \u0628\u0643 \u0644\u062a\u062e\u0635\u064a\u0635 \u0627\u0644\u0645\u064a\u0632\u0627\u062a (\u062a\u0642\u062f\u0645 \u0627\u0644\u062a\u0639\u0644\u0645 \u0648\u0627\u0644\u0625\u0634\u0627\u0631\u0627\u062a \u0627\u0644\u0645\u0631\u062c\u0639\u064a\u0629). \u0646\u062d\u0646 \u0644\u0627 \u0646\u062e\u0632\u0646 \u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631 \u0627\u0644\u062e\u0627\u0635\u0629 \u0628\u0643.</p>\n                   <h3>\u0662. \u0627\u0644\u062a\u0633\u062c\u064a\u0644\u0627\u062a \u0627\u0644\u0635\u0648\u062a\u064a\u0629</h3><p>\u062a\u0633\u062a\u062e\u062f\u0645 \u0645\u064a\u0632\u0629 \"\u062a\u0633\u062c\u064a\u0644 \u0627\u0644\u0642\u0631\u0627\u0621\u0629\" \u0627\u0644\u0645\u064a\u0643\u0631\u0648\u0641\u0648\u0646 \u0644\u062a\u062d\u0644\u064a\u0644 \u0627\u0644\u0645\u062e\u0627\u0631\u062c \u0645\u062d\u0644\u064a\u064b\u0627 \u0623\u0648 \u0639\u0628\u0631 \u0648\u0627\u062c\u0647\u0629 \u0628\u0631\u0645\u062c\u0629 \u062a\u0637\u0628\u064a\u0642\u0627\u062a Vocal Studio TTSPro.</p>"}};
+      <h2>1. Google, IQRO Account &amp; Pi Network Authentication</h2>
+      <p>IQRO Quran Digital supports sign-in and account creation via Google Sign-In, IQRO username/email registration, Pi Network, or Guest mode. Basic profile information (display name, email address, profile avatar, and username) is used solely to authenticate your session, enable access to personal learning features, and personalize your learning experience. We never store your Google password or Pi wallet passphrase.</p>
 
-        function changeLanguage(lang) {
-            const contentArea = document.getElementById('main-content');
-            const pageTitle = document.getElementById('page-title');
-            
-            const data = translations[lang] || translations['id'];
-            pageTitle.innerText = data.title;
-            contentArea.innerHTML = data.body;
-            
-            document.documentElement.lang = lang;
-            if(lang === 'ar') {
-                contentArea.style.direction = 'rtl';
-                contentArea.style.textAlign = 'right';
-            } else {
-                contentArea.style.direction = 'ltr';
-                contentArea.style.textAlign = 'left';
-            }
-        }
+      <h2>2. Data Security</h2>
+      <p>We implement industry-standard security safeguards, HTTPS encryption, and Firebase Security Rules to protect your information from unauthorized access, alteration, disclosure, or destruction.</p>
 
-        // Initial Load
-        changeLanguage('id');
-    </script>
+      <h2>3. Audio Recordings &amp; AI Recitation Analysis</h2>
+      <p>Recitation evaluation features (Iqro Practice, Setoran Berhadiah, and Ask IQD Voice Studio) analyze your voice recordings using AI and acoustic feedback. Voice recordings are processed strictly to return recitation feedback and are not permanently stored on our servers—you may download recordings to your own device or back them up to your personal Google Drive.</p>
+
+      <h2>4. Anonymous Usage Data</h2>
+      <p>We may collect aggregated, non-personally-identifying usage metrics such as lesson progress counts or interface reliability diagnostics solely to improve educational quality and application stability.</p>
+
+      <h2>5. Cloud &amp; Local Storage</h2>
+      <p>Preferences, Surah/Ayah bookmarks, Score Recap records, and offline Murotal audio caches stored in your browser remain under your direct control and can be cleared at any time. Optional cloud backups go directly to your personal Google Drive.</p>
+
+      <h2>6. Google Classroom, Meet, Forms, Calendar, Slides &amp; Drive (Limited Use)</h2>
+      <p>When you connect Google Workspace inside Guru Ngaji or back up learning progress to Google Drive, OAuth access tokens are used strictly on-demand within your active browser session for the specific feature you initiate (viewing or managing classes, scheduling mentoring sessions, or saving your IQRO QURAN progress to your Drive). IQRO Quran Digital's use and transfer of information received from Google APIs adheres to the Google API Services User Data Policy, including the Limited Use requirements.</p>
+
+      <h2>7. Data Deletion &amp; Contact</h2>
+      <p>You may clear local session data, disconnect Google permissions from your Google Account security settings, or request deletion of stored account records by contacting us at <a href="mailto:hijr.time+iqroquran@gmail.com">hijr.time+iqroquran@gmail.com</a>.</p>
+    </main>
+  </div>
 </body>
 </html>
