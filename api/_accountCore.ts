@@ -3,8 +3,17 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { FieldValue } from 'firebase-admin/firestore';
+import {
+  getAdminAuth,
+  getAdminDb,
+  getAdminProjectId,
+  isFirebaseAdminReady,
+  logAdminAudit,
+} from '../server/firebaseAdmin.js';
 
 export type IqroUserRole = 'siswa' | 'guru_admin' | 'kepala_sekolah';
+export type IqroUserStatus = 'active' | 'suspended';
 
 export interface StoredUserAccount {
   id: string;
@@ -18,6 +27,8 @@ export interface StoredUserAccount {
   passwordHash?: string;
   passwordSalt?: string;
   role: IqroUserRole;
+  status?: IqroUserStatus;
+  sessionVersion?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -28,7 +39,26 @@ export interface PublicUserAccount {
   email: string;
   displayName?: string;
   authProvider: 'local' | 'google';
+  firebaseUid?: string;
   role: IqroUserRole;
+  status: IqroUserStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TeacherStudentRelationship {
+  id: string;
+  teacherId: string;
+  teacherUid: string;
+  teacherUsername: string;
+  teacherEmail: string;
+  studentId: string;
+  studentUid: string;
+  studentUsername: string;
+  studentEmail: string;
+  studentName: string;
+  status: 'active' | 'inactive';
+  assignedBy: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -44,18 +74,22 @@ interface StoredAdminDeveloper {
 interface AccountStoreData {
   version: 1;
   users: StoredUserAccount[];
+  relationships: TeacherStudentRelationship[];
   adminDeveloper: StoredAdminDeveloper | null;
 }
 
-interface UserSessionPayload {
+export interface UserSessionPayload {
   type: 'user';
   sub: string;
   username: string;
+  role?: IqroUserRole;
+  sv?: number;
+  jti?: string;
   iat: number;
   exp: number;
 }
 
-interface AdminDevSessionPayload {
+export interface AdminDevSessionPayload {
   type: 'admin_dev';
   sub: string;
   iat: number;
@@ -66,7 +100,48 @@ export interface AccountRequest extends IncomingMessage {
   body?: unknown;
 }
 
-const FIREBASE_PROJECT_ID = 'gen-lang-client-0034257006';
+function cleanQuotedValue(val?: string): string {
+  const s = (val || '').trim();
+  if (
+    (s.startsWith('"') && s.endsWith('"') && s.length >= 2) ||
+    (s.startsWith("'") && s.endsWith("'") && s.length >= 2)
+  ) {
+    return s.slice(1, -1).trim();
+  }
+  return s;
+}
+
+function readAppletProjectId(): string | undefined {
+  try {
+    const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(cfgPath)) {
+      const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as { projectId?: unknown };
+      if (typeof parsed?.projectId === 'string' && parsed.projectId.trim()) {
+        return parsed.projectId.trim();
+      }
+    }
+  } catch {
+    // Ignore read error
+  }
+  return undefined;
+}
+
+export function getAllowedFirebaseProjectIds(): string[] {
+  const ids = new Set<string>();
+  const appletId = readAppletProjectId();
+  const envId = cleanQuotedValue(process.env.FIREBASE_PROJECT_ID);
+  const adminId = cleanQuotedValue(getAdminProjectId());
+  if (appletId) ids.add(appletId);
+  if (envId) ids.add(envId);
+  if (adminId) ids.add(adminId);
+  if (ids.size === 0) ids.add('gen-lang-client-0034257006');
+  return Array.from(ids);
+}
+
+const FIREBASE_PROJECT_ID =
+  readAppletProjectId() ||
+  cleanQuotedValue(process.env.FIREBASE_PROJECT_ID) ||
+  'gen-lang-client-0034257006';
 const GOOGLE_CERTS_URL =
   'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 
@@ -77,10 +152,12 @@ const VALID_ROLES: ReadonlyArray<IqroUserRole> = [
   'guru_admin',
   'kepala_sekolah',
 ];
+const VALID_STATUSES: ReadonlyArray<IqroUserStatus> = ['active', 'suspended'];
 
 let cachedStore: AccountStoreData | null = null;
 let googleCertsCache: { certs: Record<string, string>; expiresAt: number } | null = null;
 const rateLimitBuckets = new Map<string, { count: number; resetAt: number }>();
+const revokedTokenJtis = new Map<string, number>();
 
 function resolveStoreDir(): string {
   const localDir = path.resolve(process.cwd(), '.data');
@@ -107,8 +184,6 @@ export function getSharedSessionSecret(): string {
   const envSecret = process.env.SESSION_SECRET?.trim();
   if (envSecret) return envSecret;
 
-  // Deterministic deployment-scoped fallback so separate serverless endpoints
-  // validate the exact same HMAC session tokens when SESSION_SECRET is unset.
   const seed = [
     process.env.VERCEL_PROJECT_ID || '',
     process.env.VERCEL_URL || '',
@@ -172,6 +247,7 @@ function loadStore(): AccountStoreData {
       cachedStore = {
         version: 1,
         users: Array.isArray(parsed.users) ? parsed.users : [],
+        relationships: Array.isArray(parsed.relationships) ? parsed.relationships : [],
         adminDeveloper: parsed.adminDeveloper || null,
       };
       return cachedStore;
@@ -179,7 +255,7 @@ function loadStore(): AccountStoreData {
   } catch (err) {
     console.warn('[AccountStore] Could not read existing store, initializing fresh:', err);
   }
-  cachedStore = { version: 1, users: [], adminDeveloper: null };
+  cachedStore = { version: 1, users: [], relationships: [], adminDeveloper: null };
   return cachedStore;
 }
 
@@ -198,6 +274,208 @@ function saveStore(store: AccountStoreData): void {
   } catch (err) {
     console.warn('[AccountStore] Unable to persist store to disk; keeping in-memory copy:', err);
   }
+}
+
+function getEffectiveUid(user: StoredUserAccount): string {
+  return (user.firebaseUid && user.firebaseUid.trim()) || user.id;
+}
+
+async function syncUserToFirestoreAdmin(user: StoredUserAccount): Promise<void> {
+  const db = getAdminDb();
+  if (!db) return;
+
+  const cleanRole: IqroUserRole = VALID_ROLES.includes(user.role) ? user.role : 'siswa';
+  const cleanStatus: IqroUserStatus =
+    user.status === 'suspended' ? 'suspended' : 'active';
+  const effectiveUid = getEffectiveUid(user);
+
+  try {
+    await db
+      .collection('userDirectory')
+      .doc(user.id)
+      .set(
+        {
+          id: user.id,
+          username: user.username,
+          usernameLower: user.usernameLower,
+          email: user.email,
+          emailLower: user.emailLower,
+          displayName: user.displayName || '',
+          authProvider: user.authProvider,
+          firebaseUid: user.firebaseUid || '',
+          passwordHash: user.passwordHash || '',
+          passwordSalt: user.passwordSalt || '',
+          role: cleanRole,
+          status: cleanStatus,
+          sessionVersion: user.sessionVersion || 1,
+          createdAt: user.createdAt,
+          updatedAt: user.updatedAt,
+        },
+        { merge: true }
+      );
+
+    await db
+      .collection('userRoles')
+      .doc(effectiveUid)
+      .set(
+        {
+          uid: effectiveUid,
+          role: cleanRole,
+          status: cleanStatus,
+          displayName: (user.displayName || user.username).slice(0, 120),
+          email: user.email.slice(0, 160),
+          emailVerified: true,
+          authProvider: user.authProvider,
+          createdAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+
+    if (user.firebaseUid) {
+      const adminAuth = getAdminAuth();
+      if (adminAuth) {
+        const claimsRole =
+          cleanRole === 'guru_admin' || cleanRole === 'kepala_sekolah' ? 'teacher' : 'student';
+        await adminAuth
+          .setCustomUserClaims(user.firebaseUid, {
+            role: claimsRole,
+            iqroRole: cleanRole,
+            iqroAccountId: user.id,
+          })
+          .catch(() => undefined);
+      }
+    }
+  } catch (err) {
+    console.warn('[AccountStore] Firestore Admin user sync failed:', err);
+  }
+}
+
+async function deleteUserFromFirestoreAdmin(user: StoredUserAccount): Promise<void> {
+  const db = getAdminDb();
+  if (!db) return;
+  try {
+    await db.collection('userDirectory').doc(user.id).delete().catch(() => undefined);
+    const effectiveUid = getEffectiveUid(user);
+    await db.collection('userRoles').doc(effectiveUid).delete().catch(() => undefined);
+  } catch (err) {
+    console.warn('[AccountStore] Firestore Admin delete failed:', err);
+  }
+}
+
+async function hydrateStoreFromFirestoreAdmin(): Promise<AccountStoreData> {
+  const store = loadStore();
+  const db = getAdminDb();
+  if (!db) return store;
+
+  try {
+    const [dirSnap, rolesSnap] = await Promise.all([
+      db.collection('userDirectory').limit(500).get(),
+      db.collection('userRoles').limit(500).get(),
+    ]);
+
+    const byId = new Map<string, StoredUserAccount>();
+    for (const u of store.users) {
+      byId.set(u.id, u);
+    }
+
+    for (const docSnap of dirSnap.docs) {
+      const d = docSnap.data() as Partial<StoredUserAccount>;
+      if (!d.id || !d.username || !d.email) continue;
+      const normalized: StoredUserAccount = {
+        id: String(d.id),
+        username: String(d.username),
+        usernameLower: String(d.usernameLower || d.username).toLowerCase(),
+        email: String(d.email),
+        emailLower: String(d.emailLower || d.email).toLowerCase(),
+        ...(d.displayName ? { displayName: String(d.displayName) } : {}),
+        authProvider: d.authProvider === 'google' ? 'google' : 'local',
+        ...(d.firebaseUid ? { firebaseUid: String(d.firebaseUid) } : {}),
+        ...(d.passwordHash ? { passwordHash: String(d.passwordHash) } : {}),
+        ...(d.passwordSalt ? { passwordSalt: String(d.passwordSalt) } : {}),
+        role: VALID_ROLES.includes(d.role as IqroUserRole)
+          ? (d.role as IqroUserRole)
+          : 'siswa',
+        status: d.status === 'suspended' ? 'suspended' : 'active',
+        sessionVersion: typeof d.sessionVersion === 'number' ? d.sessionVersion : 1,
+        createdAt: String(d.createdAt || new Date().toISOString()),
+        updatedAt: String(d.updatedAt || new Date().toISOString()),
+      };
+      const existing = byId.get(normalized.id);
+      if (
+        !existing ||
+        new Date(normalized.updatedAt).getTime() >= new Date(existing.updatedAt).getTime()
+      ) {
+        byId.set(normalized.id, normalized);
+      }
+    }
+
+    // Backfill any verified Google users present in userRoles who signed in before Admin SDK was enabled
+    const byFirebaseOrEmail = new Set(
+      Array.from(byId.values()).flatMap((u) => [
+        u.id,
+        ...(u.firebaseUid ? [u.firebaseUid] : []),
+        u.emailLower,
+      ])
+    );
+
+    const nowIso = new Date().toISOString();
+    for (const roleDoc of rolesSnap.docs) {
+      const r = roleDoc.data() as Record<string, unknown>;
+      const uid = String(r.uid || roleDoc.id || '').trim();
+      const email = String(r.email || '').trim();
+      if (!uid || !email) continue;
+      if (byFirebaseOrEmail.has(uid) || byFirebaseOrEmail.has(email.toLowerCase())) continue;
+
+      const currentUsers = Array.from(byId.values());
+      const username = generateUniqueUsernameFromEmail(
+        email,
+        typeof r.displayName === 'string' ? r.displayName : undefined,
+        currentUsers
+      );
+      const created: StoredUserAccount = {
+        id: uid,
+        username,
+        usernameLower: username.toLowerCase(),
+        email,
+        emailLower: email.toLowerCase(),
+        ...(typeof r.displayName === 'string' && r.displayName
+          ? { displayName: r.displayName }
+          : {}),
+        authProvider: r.authProvider === 'local' ? 'local' : 'google',
+        firebaseUid: uid,
+        role: VALID_ROLES.includes(r.role as IqroUserRole)
+          ? (r.role as IqroUserRole)
+          : 'siswa',
+        status: r.status === 'suspended' ? 'suspended' : 'active',
+        sessionVersion: 1,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      byId.set(created.id, created);
+    }
+
+    store.users = Array.from(byId.values());
+
+    // Hydrate relationships from Firestore
+    const relSnap = await db.collection('admin').doc('relationships').collection('links').limit(500).get();
+    if (!relSnap.empty) {
+      const relMap = new Map<string, TeacherStudentRelationship>();
+      for (const rel of store.relationships) relMap.set(rel.id, rel);
+      for (const docSnap of relSnap.docs) {
+        const rel = docSnap.data() as Partial<TeacherStudentRelationship>;
+        if (!rel.id || !rel.teacherUid || !rel.studentUid) continue;
+        relMap.set(String(rel.id), rel as TeacherStudentRelationship);
+      }
+      store.relationships = Array.from(relMap.values());
+    }
+
+    saveStore(store);
+  } catch (err) {
+    console.warn('[AccountStore] Could not hydrate from Firestore Admin:', err);
+  }
+
+  return store;
 }
 
 function hashPassword(password: string, existingSalt?: string): {
@@ -225,7 +503,7 @@ function verifyPasswordHash(
   }
 }
 
-function timingSafeStringEqual(a: string, b: string): boolean {
+export function timingSafeStringEqual(a: string, b: string): boolean {
   const digestA = crypto.createHash('sha256').update(a, 'utf8').digest();
   const digestB = crypto.createHash('sha256').update(b, 'utf8').digest();
   return crypto.timingSafeEqual(digestA, digestB);
@@ -254,20 +532,22 @@ function validatePasswordStrength(password: string): {
   return { valid: true };
 }
 
-function sanitizeUser(user: StoredUserAccount): PublicUserAccount {
+export function sanitizeUser(user: StoredUserAccount): PublicUserAccount {
   return {
     id: user.id,
     username: user.username,
     email: user.email,
     ...(user.displayName ? { displayName: user.displayName } : {}),
     authProvider: user.authProvider,
+    ...(user.firebaseUid ? { firebaseUid: user.firebaseUid } : {}),
     role: VALID_ROLES.includes(user.role) ? user.role : 'siswa',
+    status: user.status === 'suspended' ? 'suspended' : 'active',
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
   };
 }
 
-function signToken(
+export function signToken(
   payload: UserSessionPayload | AdminDevSessionPayload,
   secret: string
 ): string {
@@ -279,7 +559,14 @@ function signToken(
   return `${encoded}.${sig}`;
 }
 
-function verifyToken<T extends UserSessionPayload | AdminDevSessionPayload>(
+function pruneRevokedTokens(): void {
+  const nowSec = Math.floor(Date.now() / 1000);
+  for (const [jti, exp] of revokedTokenJtis.entries()) {
+    if (exp <= nowSec) revokedTokenJtis.delete(jti);
+  }
+}
+
+export function verifyToken<T extends UserSessionPayload | AdminDevSessionPayload>(
   token: string | undefined,
   secret: string,
   expectedType: T['type']
@@ -311,9 +598,15 @@ function verifyToken<T extends UserSessionPayload | AdminDevSessionPayload>(
       parsed.type !== expectedType ||
       typeof parsed.sub !== 'string' ||
       typeof parsed.exp !== 'number' ||
-      parsed.exp < now
+      parsed.exp <= now
     ) {
       return null;
+    }
+    if (expectedType === 'user') {
+      const uPayload = parsed as UserSessionPayload;
+      if (uPayload.jti && revokedTokenJtis.has(uPayload.jti)) {
+        return null;
+      }
     }
     return parsed;
   } catch {
@@ -321,7 +614,46 @@ function verifyToken<T extends UserSessionPayload | AdminDevSessionPayload>(
   }
 }
 
-function extractBearerToken(req: IncomingMessage): string | undefined {
+export function verifyUserSessionToken(
+  token: string | undefined,
+  sessionSecret = getSharedSessionSecret()
+): UserSessionPayload | null {
+  const payload = verifyToken<UserSessionPayload>(token, sessionSecret, 'user');
+  if (!payload) return null;
+  const store = loadStore();
+  const user = store.users.find((u) => u.id === payload.sub);
+  if (user) {
+    if (user.status === 'suspended') return null;
+    const expectedSv = user.sessionVersion || 1;
+    if (typeof payload.sv === 'number' && payload.sv !== expectedSv) {
+      return null;
+    }
+  }
+  return payload;
+}
+
+export function revokeUserSessionToken(
+  token: string | undefined,
+  sessionSecret = getSharedSessionSecret()
+): boolean {
+  const payload = verifyToken<UserSessionPayload>(token, sessionSecret, 'user');
+  if (!payload) return false;
+  pruneRevokedTokens();
+  if (payload.jti) {
+    revokedTokenJtis.set(payload.jti, payload.exp);
+  }
+  const store = loadStore();
+  const user = store.users.find((u) => u.id === payload.sub);
+  if (user) {
+    user.sessionVersion = (user.sessionVersion || 1) + 1;
+    user.updatedAt = new Date().toISOString();
+    saveStore(store);
+    void syncUserToFirestoreAdmin(user);
+  }
+  return true;
+}
+
+export function extractBearerToken(req: IncomingMessage): string | undefined {
   const header = req.headers.authorization;
   if (!header || typeof header !== 'string' || !header.startsWith('Bearer ')) {
     return undefined;
@@ -358,16 +690,50 @@ async function fetchGooglePublicCerts(): Promise<Record<string, string>> {
   }
 }
 
-interface VerifiedFirebaseTokenClaims {
+export interface VerifiedFirebaseTokenClaims {
   sub: string;
   email: string;
   email_verified?: boolean;
   name?: string;
 }
 
-async function verifyFirebaseIdToken(
+export async function verifyFirebaseIdToken(
   idToken: string
 ): Promise<VerifiedFirebaseTokenClaims> {
+  // Prefer Firebase Admin Auth when explicit service account is configured
+  const adminAuth = getAdminAuth();
+  if (adminAuth) {
+    try {
+      const decoded = await adminAuth.verifyIdToken(idToken, true);
+      const rawEmail = typeof decoded.email === 'string' ? decoded.email.trim() : '';
+      if (!rawEmail || !EMAIL_REGEX.test(rawEmail)) {
+        throw new Error('Google account email is required.');
+      }
+      return {
+        sub: decoded.uid,
+        email: rawEmail,
+        email_verified: Boolean(decoded.email_verified),
+        name: typeof decoded.name === 'string' ? decoded.name.trim() : undefined,
+      };
+    } catch (adminErr: any) {
+      const code = typeof adminErr?.code === 'string' ? adminErr.code : '';
+      if (
+        code === 'auth/id-token-expired' ||
+        code === 'auth/id-token-revoked' ||
+        code === 'auth/user-disabled' ||
+        adminErr?.message === 'Google account email is required.'
+      ) {
+        throw adminErr;
+      }
+      // Fall through to stateless RS256 Google public cert verification on credential/IAM/project mismatch
+      console.warn(
+        '[verifyFirebaseIdToken] Falling back to RS256 public certificate verification:',
+        adminErr?.message || code || 'admin verify unavailable'
+      );
+    }
+  }
+
+  // Fallback RS256 verification against Google public x509 certs (works without Service Account)
   const segments = idToken.split('.');
   if (segments.length !== 3) {
     throw new Error('Invalid Firebase ID token format.');
@@ -406,10 +772,14 @@ async function verifyFirebaseIdToken(
   ) as Record<string, unknown>;
 
   const now = Math.floor(Date.now() / 1000);
-  if (payload.aud !== FIREBASE_PROJECT_ID) {
-    throw new Error('Firebase ID token audience mismatch.');
+  const allowedAudiences = getAllowedFirebaseProjectIds();
+  const aud = typeof payload.aud === 'string' ? payload.aud.trim() : '';
+  if (!aud || !allowedAudiences.includes(aud)) {
+    throw new Error(
+      `Firebase ID token audience mismatch (got "${aud || 'none'}", expected ${allowedAudiences.join(' or ')}).`
+    );
   }
-  if (payload.iss !== `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`) {
+  if (payload.iss !== `https://securetoken.google.com/${aud}`) {
     throw new Error('Firebase ID token issuer mismatch.');
   }
   if (typeof payload.exp !== 'number' || payload.exp <= now) {
@@ -466,7 +836,7 @@ function generateUniqueUsernameFromEmail(
   return `user_${crypto.randomBytes(4).toString('hex')}`;
 }
 
-function checkRateLimit(
+export function checkRateLimit(
   req: IncomingMessage,
   bucketKey: string,
   maxAttempts: number,
@@ -515,6 +885,23 @@ function requireAdminDevPayload(
     return null;
   }
   return verified;
+}
+
+function issueUserSessionToken(user: StoredUserAccount, sessionSecret: string): string {
+  const nowSec = Math.floor(Date.now() / 1000);
+  return signToken(
+    {
+      type: 'user',
+      sub: user.id,
+      username: user.username,
+      role: user.role,
+      sv: user.sessionVersion || 1,
+      jti: crypto.randomBytes(12).toString('hex'),
+      iat: nowSec,
+      exp: nowSec + 60 * 60 * 24 * 7,
+    },
+    sessionSecret
+  );
 }
 
 export async function handleAuthRegister(
@@ -572,7 +959,7 @@ export async function handleAuthRegister(
     return;
   }
 
-  const store = loadStore();
+  const store = await hydrateStoreFromFirestoreAdmin();
   const usernameLower = username.toLowerCase();
   const emailLower = email.toLowerCase();
 
@@ -603,24 +990,17 @@ export async function handleAuthRegister(
     passwordHash: hash,
     passwordSalt: salt,
     role: 'siswa',
+    status: 'active',
+    sessionVersion: 1,
     createdAt: nowIso,
     updatedAt: nowIso,
   };
 
   store.users.push(newUser);
   saveStore(store);
+  await syncUserToFirestoreAdmin(newUser);
 
-  const nowSec = Math.floor(Date.now() / 1000);
-  const token = signToken(
-    {
-      type: 'user',
-      sub: newUser.id,
-      username: newUser.username,
-      iat: nowSec,
-      exp: nowSec + 60 * 60 * 24 * 7,
-    },
-    sessionSecret
-  );
+  const token = issueUserSessionToken(newUser, sessionSecret);
 
   sendAccountJson(res, 201, {
     token,
@@ -657,7 +1037,7 @@ export async function handleAuthLogin(
     return;
   }
 
-  const store = loadStore();
+  const store = await hydrateStoreFromFirestoreAdmin();
   const usernameLower = username.toLowerCase();
   const found = store.users.find((u) => u.usernameLower === usernameLower);
 
@@ -669,17 +1049,15 @@ export async function handleAuthLogin(
     return;
   }
 
-  const nowSec = Math.floor(Date.now() / 1000);
-  const token = signToken(
-    {
-      type: 'user',
-      sub: found.id,
-      username: found.username,
-      iat: nowSec,
-      exp: nowSec + 60 * 60 * 24 * 7,
-    },
-    sessionSecret
-  );
+  if (found.status === 'suspended') {
+    sendAccountJson(res, 403, {
+      code: 'ACCOUNT_SUSPENDED',
+      error: 'This account has been suspended by an administrator.',
+    });
+    return;
+  }
+
+  const token = issueUserSessionToken(found, sessionSecret);
 
   sendAccountJson(res, 200, {
     token,
@@ -717,7 +1095,7 @@ export async function handleAuthResetPassword(
     return;
   }
 
-  const store = loadStore();
+  const store = await hydrateStoreFromFirestoreAdmin();
   const usernameLower = username.toLowerCase();
   const emailLower = email.toLowerCase();
   const found = store.users.find(
@@ -752,8 +1130,10 @@ export async function handleAuthResetPassword(
   const { hash, salt } = hashPassword(password1);
   found.passwordHash = hash;
   found.passwordSalt = salt;
+  found.sessionVersion = (found.sessionVersion || 1) + 1;
   found.updatedAt = new Date().toISOString();
   saveStore(store);
+  await syncUserToFirestoreAdmin(found);
 
   sendAccountJson(res, 200, {
     success: true,
@@ -790,17 +1170,25 @@ export async function handleAuthGoogleLogin(
 
   try {
     const claims = await verifyFirebaseIdToken(idToken);
-    const store = loadStore();
+    const store = await hydrateStoreFromFirestoreAdmin();
     const emailLower = claims.email.toLowerCase();
     const nowIso = new Date().toISOString();
 
     let account = store.users.find(
       (u) =>
         u.firebaseUid === claims.sub ||
+        u.id === claims.sub ||
         (Boolean(claims.email_verified) && u.emailLower === emailLower)
     );
 
     if (account) {
+      if (account.status === 'suspended') {
+        sendAccountJson(res, 403, {
+          code: 'ACCOUNT_SUSPENDED',
+          error: 'This account has been suspended by an administrator.',
+        });
+        return;
+      }
       account.firebaseUid = claims.sub;
       account.email = claims.email;
       account.emailLower = emailLower;
@@ -815,7 +1203,7 @@ export async function handleAuthGoogleLogin(
         store.users
       );
       account = {
-        id: crypto.randomUUID(),
+        id: claims.sub,
         username,
         usernameLower: username.toLowerCase(),
         email: claims.email,
@@ -824,6 +1212,8 @@ export async function handleAuthGoogleLogin(
         authProvider: 'google',
         firebaseUid: claims.sub,
         role: 'siswa',
+        status: 'active',
+        sessionVersion: 1,
         createdAt: nowIso,
         updatedAt: nowIso,
       };
@@ -831,18 +1221,9 @@ export async function handleAuthGoogleLogin(
     }
 
     saveStore(store);
+    await syncUserToFirestoreAdmin(account);
 
-    const nowSec = Math.floor(Date.now() / 1000);
-    const token = signToken(
-      {
-        type: 'user',
-        sub: account.id,
-        username: account.username,
-        iat: nowSec,
-        exp: nowSec + 60 * 60 * 24 * 7,
-      },
-      sessionSecret
-    );
+    const token = issueUserSessionToken(account, sessionSecret);
 
     sendAccountJson(res, 200, {
       token,
@@ -850,9 +1231,10 @@ export async function handleAuthGoogleLogin(
     });
   } catch (err: any) {
     const errMsg = typeof err?.message === 'string' ? err.message : '';
-    const isUpstreamCertErr = /fetch Google signing certificates|fetch failed|timeout|ENOTFOUND|ECONNRESET/i.test(
-      errMsg
-    );
+    const isUpstreamCertErr =
+      /fetch Google signing certificates|fetch failed|timeout|ENOTFOUND|ECONNRESET/i.test(
+        errMsg
+      );
     console.warn('[auth/google-login] Verification failed:', errMsg || err);
     sendAccountJson(res, isUpstreamCertErr ? 503 : 401, {
       code: isUpstreamCertErr ? 'GOOGLE_CERTS_UNAVAILABLE' : 'GOOGLE_TOKEN_INVALID',
@@ -863,24 +1245,42 @@ export async function handleAuthGoogleLogin(
   }
 }
 
-export function handleAuthMe(
+export function handleAuthLogout(
   req: AccountRequest,
   res: ServerResponse,
   sessionSecret = getSharedSessionSecret()
 ): void {
+  if (req.method !== 'POST') {
+    sendAccountJson(res, 405, { error: 'Method not allowed.' });
+    return;
+  }
+  const token = extractBearerToken(req);
+  revokeUserSessionToken(token, sessionSecret);
+  sendAccountJson(res, 200, { success: true });
+}
+
+export async function handleAuthMe(
+  req: AccountRequest,
+  res: ServerResponse,
+  sessionSecret = getSharedSessionSecret()
+): Promise<void> {
   if (req.method !== 'GET') {
     sendAccountJson(res, 405, { error: 'Method not allowed.' });
     return;
   }
   const token = extractBearerToken(req);
-  const verified = verifyToken<UserSessionPayload>(token, sessionSecret, 'user');
+  const verified = verifyUserSessionToken(token, sessionSecret);
   if (!verified) {
     sendAccountJson(res, 401, { authenticated: false });
     return;
   }
-  const store = loadStore();
+  const store = await hydrateStoreFromFirestoreAdmin();
   const user = store.users.find((u) => u.id === verified.sub);
-  if (!user) {
+  if (!user || user.status === 'suspended') {
+    sendAccountJson(res, 401, { authenticated: false });
+    return;
+  }
+  if (typeof verified.sv === 'number' && verified.sv !== (user.sessionVersion || 1)) {
     sendAccountJson(res, 401, { authenticated: false });
     return;
   }
@@ -890,6 +1290,9 @@ export function handleAuthMe(
   });
 }
 
+// --- Administrator Back-End ("/iqro-sign-in" & "/iqro-admin-users") ---
+// Self-registration is strictly disabled; only configured Admin accounts can sign in.
+
 export function handleAdminDevStatus(req: AccountRequest, res: ServerResponse): void {
   if (req.method !== 'GET') {
     sendAccountJson(res, 405, { error: 'Method not allowed.' });
@@ -898,95 +1301,27 @@ export function handleAdminDevStatus(req: AccountRequest, res: ServerResponse): 
   const envCreds = getEnvAdminCredentials();
   const store = loadStore();
   const configuredByEnv = Boolean(envCreds);
-  const setupRequired = !configuredByEnv && !store.adminDeveloper;
+  const hasConfiguredAdmin = Boolean(envCreds || store.adminDeveloper);
   sendAccountJson(res, 200, {
     configuredByEnv,
-    setupRequired,
+    hasConfiguredAdmin,
+    setupRequired: false,
+    firestoreAdminReady: isFirebaseAdminReady(),
   });
 }
 
 export async function handleAdminDevSetup(
   req: AccountRequest,
-  res: ServerResponse,
-  sessionSecret = getSharedSessionSecret()
+  res: ServerResponse
 ): Promise<void> {
   if (req.method !== 'POST') {
     sendAccountJson(res, 405, { error: 'Method not allowed.' });
     return;
   }
-  if (!checkRateLimit(req, 'admin', 15, 15 * 60 * 1000)) {
-    sendAccountJson(res, 429, {
-      code: 'TOO_MANY_ATTEMPTS',
-      error: 'Too many attempts. Please wait a few minutes and try again.',
-    });
-    return;
-  }
-
-  const envCreds = getEnvAdminCredentials();
-  const store = loadStore();
-
-  if (envCreds || store.adminDeveloper) {
-    sendAccountJson(res, 403, {
-      code: 'ADMIN_ALREADY_CONFIGURED',
-      error: 'Admin developer credentials are already configured.',
-    });
-    return;
-  }
-
-  const body = await readAccountJsonBody(req);
-  const username = typeof body.username === 'string' ? body.username.trim() : '';
-  const password = typeof body.password === 'string' ? body.password : '';
-  const passwordConfirm =
-    typeof body.passwordConfirm === 'string' ? body.passwordConfirm : '';
-
-  if (!USERNAME_REGEX.test(username)) {
-    sendAccountJson(res, 400, {
-      code: 'INVALID_USERNAME',
-      error:
-        'Admin username must be 3–32 characters using letters, numbers, dots, underscores, or hyphens.',
-    });
-    return;
-  }
-  if (password !== passwordConfirm) {
-    sendAccountJson(res, 400, {
-      code: 'PASSWORD_MISMATCH',
-      error: 'Passwords do not match.',
-    });
-    return;
-  }
-  const strength = validatePasswordStrength(password);
-  if (!strength.valid) {
-    sendAccountJson(res, 400, {
-      code: 'PASSWORD_WEAK',
-      error: strength.reason || 'Weak password.',
-    });
-    return;
-  }
-
-  const { hash, salt } = hashPassword(password);
-  store.adminDeveloper = {
-    username,
-    usernameLower: username.toLowerCase(),
-    passwordHash: hash,
-    passwordSalt: salt,
-    claimedAt: new Date().toISOString(),
-  };
-  saveStore(store);
-
-  const nowSec = Math.floor(Date.now() / 1000);
-  const token = signToken(
-    {
-      type: 'admin_dev',
-      sub: username,
-      iat: nowSec,
-      exp: nowSec + 60 * 60 * 12,
-    },
-    sessionSecret
-  );
-
-  sendAccountJson(res, 201, {
-    token,
-    admin: { username },
+  sendAccountJson(res, 403, {
+    code: 'ADMIN_SETUP_DISABLED',
+    error:
+      'Self-registration is disabled for Administrator access. Sign in with configured ADMIN_USERNAME and ADMIN_PASSWORD credentials.',
   });
 }
 
@@ -1011,9 +1346,10 @@ export async function handleAdminDevLogin(
   const store = loadStore();
 
   if (!envCreds && !store.adminDeveloper) {
-    sendAccountJson(res, 403, {
-      code: 'ADMIN_SETUP_REQUIRED',
-      error: 'Initial admin developer setup is required before signing in.',
+    sendAccountJson(res, 503, {
+      code: 'ADMIN_NOT_CONFIGURED',
+      error:
+        'Administrator credentials are not configured on the server. Set ADMIN_USERNAME and ADMIN_PASSWORD in environment variables.',
     });
     return;
   }
@@ -1071,6 +1407,8 @@ export async function handleAdminDevLogin(
     sessionSecret
   );
 
+  await logAdminAudit('admin_login', resolvedUsername, resolvedUsername);
+
   sendAccountJson(res, 200, {
     token,
     admin: { username: resolvedUsername },
@@ -1094,11 +1432,15 @@ export function handleAdminDevMe(
   });
 }
 
-export function handleAdminDevUsers(
+export async function handleAdminDevUsers(
   req: AccountRequest,
   res: ServerResponse,
   sessionSecret = getSharedSessionSecret()
-): void {
+): Promise<void> {
+  if (req.method === 'POST') {
+    await handleAdminDevCreateUser(req, res, sessionSecret);
+    return;
+  }
   if (req.method !== 'GET') {
     sendAccountJson(res, 405, { error: 'Method not allowed.' });
     return;
@@ -1106,7 +1448,7 @@ export function handleAdminDevUsers(
   const verified = requireAdminDevPayload(req, res, sessionSecret);
   if (!verified) return;
 
-  const store = loadStore();
+  const store = await hydrateStoreFromFirestoreAdmin();
   const sorted = [...store.users]
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
     .map(sanitizeUser);
@@ -1121,7 +1463,298 @@ export function handleAdminDevUsers(
   sendAccountJson(res, 200, {
     users: sorted,
     summary,
+    relationships: store.relationships.filter((r) => r.status === 'active'),
+    storageSource: isFirebaseAdminReady() ? 'firestore' : 'local_store',
   });
+}
+
+export async function handleAdminDevCreateUser(
+  req: AccountRequest,
+  res: ServerResponse,
+  sessionSecret = getSharedSessionSecret()
+): Promise<void> {
+  if (req.method !== 'POST') {
+    sendAccountJson(res, 405, { error: 'Method not allowed.' });
+    return;
+  }
+  const verified = requireAdminDevPayload(req, res, sessionSecret);
+  if (!verified) return;
+
+  const body = await readAccountJsonBody(req);
+  const username = typeof body.username === 'string' ? body.username.trim() : '';
+  const email = typeof body.email === 'string' ? body.email.trim() : '';
+  const displayName =
+    typeof body.displayName === 'string' ? body.displayName.trim().slice(0, 120) : '';
+  const password = typeof body.password === 'string' ? body.password : '';
+  const role: IqroUserRole = VALID_ROLES.includes(body.role as IqroUserRole)
+    ? (body.role as IqroUserRole)
+    : 'siswa';
+  const status: IqroUserStatus = VALID_STATUSES.includes(body.status as IqroUserStatus)
+    ? (body.status as IqroUserStatus)
+    : 'active';
+
+  if (!USERNAME_REGEX.test(username)) {
+    sendAccountJson(res, 400, {
+      code: 'INVALID_USERNAME',
+      error:
+        'Username must be 3–32 characters using only letters, numbers, dots, underscores, or hyphens.',
+    });
+    return;
+  }
+  if (!EMAIL_REGEX.test(email)) {
+    sendAccountJson(res, 400, {
+      code: 'INVALID_EMAIL',
+      error: 'Please enter a valid email address.',
+    });
+    return;
+  }
+
+  const strength = validatePasswordStrength(password);
+  if (!strength.valid) {
+    sendAccountJson(res, 400, {
+      code: 'PASSWORD_WEAK',
+      error: strength.reason || 'Weak password.',
+    });
+    return;
+  }
+
+  const store = await hydrateStoreFromFirestoreAdmin();
+  const usernameLower = username.toLowerCase();
+  const emailLower = email.toLowerCase();
+
+  if (store.users.some((u) => u.usernameLower === usernameLower)) {
+    sendAccountJson(res, 409, {
+      code: 'USERNAME_TAKEN',
+      error: 'Username is already taken.',
+    });
+    return;
+  }
+  if (store.users.some((u) => u.emailLower === emailLower)) {
+    sendAccountJson(res, 409, {
+      code: 'EMAIL_TAKEN',
+      error: 'Email address is already registered.',
+    });
+    return;
+  }
+
+  const { hash, salt } = hashPassword(password);
+  const nowIso = new Date().toISOString();
+  const newUser: StoredUserAccount = {
+    id: crypto.randomUUID(),
+    username,
+    usernameLower,
+    email,
+    emailLower,
+    ...(displayName ? { displayName } : {}),
+    authProvider: 'local',
+    passwordHash: hash,
+    passwordSalt: salt,
+    role,
+    status,
+    sessionVersion: 1,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  store.users.push(newUser);
+  saveStore(store);
+  await syncUserToFirestoreAdmin(newUser);
+  await logAdminAudit('admin_create_user', verified.sub, newUser.id, {
+    username: newUser.username,
+    role: newUser.role,
+    status: newUser.status,
+  });
+
+  sendAccountJson(res, 201, { user: sanitizeUser(newUser) });
+}
+
+export async function handleAdminDevUpdateUser(
+  req: AccountRequest,
+  res: ServerResponse,
+  targetId: string,
+  sessionSecret = getSharedSessionSecret()
+): Promise<void> {
+  if (req.method !== 'PATCH') {
+    sendAccountJson(res, 405, { error: 'Method not allowed.' });
+    return;
+  }
+  const verified = requireAdminDevPayload(req, res, sessionSecret);
+  if (!verified) return;
+
+  const cleanId = String(targetId || '').trim();
+  const store = await hydrateStoreFromFirestoreAdmin();
+  const user = store.users.find((u) => u.id === cleanId);
+  if (!user) {
+    sendAccountJson(res, 404, {
+      code: 'USER_NOT_FOUND',
+      error: 'User account not found.',
+    });
+    return;
+  }
+
+  const body = await readAccountJsonBody(req);
+  if (typeof body.username === 'string' && body.username.trim()) {
+    const nextUsername = body.username.trim();
+    if (!USERNAME_REGEX.test(nextUsername)) {
+      sendAccountJson(res, 400, {
+        code: 'INVALID_USERNAME',
+        error: 'Invalid username format.',
+      });
+      return;
+    }
+    const nextLower = nextUsername.toLowerCase();
+    if (store.users.some((u) => u.id !== user.id && u.usernameLower === nextLower)) {
+      sendAccountJson(res, 409, {
+        code: 'USERNAME_TAKEN',
+        error: 'Username is already taken.',
+      });
+      return;
+    }
+    user.username = nextUsername;
+    user.usernameLower = nextLower;
+  }
+
+  if (typeof body.email === 'string' && body.email.trim()) {
+    const nextEmail = body.email.trim();
+    if (!EMAIL_REGEX.test(nextEmail)) {
+      sendAccountJson(res, 400, {
+        code: 'INVALID_EMAIL',
+        error: 'Please enter a valid email address.',
+      });
+      return;
+    }
+    const nextEmailLower = nextEmail.toLowerCase();
+    if (store.users.some((u) => u.id !== user.id && u.emailLower === nextEmailLower)) {
+      sendAccountJson(res, 409, {
+        code: 'EMAIL_TAKEN',
+        error: 'Email address is already registered.',
+      });
+      return;
+    }
+    user.email = nextEmail;
+    user.emailLower = nextEmailLower;
+  }
+
+  if (typeof body.displayName === 'string') {
+    const cleanName = body.displayName.trim().slice(0, 120);
+    if (cleanName) {
+      user.displayName = cleanName;
+    } else {
+      delete user.displayName;
+    }
+  }
+
+  if (body.role !== undefined) {
+    if (!VALID_ROLES.includes(body.role as IqroUserRole)) {
+      sendAccountJson(res, 400, {
+        code: 'INVALID_ROLE',
+        error: 'Role must be one of: siswa, guru_admin, kepala_sekolah.',
+      });
+      return;
+    }
+    user.role = body.role as IqroUserRole;
+  }
+
+  if (body.status !== undefined) {
+    if (!VALID_STATUSES.includes(body.status as IqroUserStatus)) {
+      sendAccountJson(res, 400, {
+        code: 'INVALID_STATUS',
+        error: 'Status must be active or suspended.',
+      });
+      return;
+    }
+    user.status = body.status as IqroUserStatus;
+    if (user.status === 'suspended') {
+      user.sessionVersion = (user.sessionVersion || 1) + 1;
+    }
+  }
+
+  if (typeof body.password === 'string' && body.password.length > 0) {
+    const strength = validatePasswordStrength(body.password);
+    if (!strength.valid) {
+      sendAccountJson(res, 400, {
+        code: 'PASSWORD_WEAK',
+        error: strength.reason || 'Weak password.',
+      });
+      return;
+    }
+    const { hash, salt } = hashPassword(body.password);
+    user.passwordHash = hash;
+    user.passwordSalt = salt;
+    user.sessionVersion = (user.sessionVersion || 1) + 1;
+  }
+
+  user.updatedAt = new Date().toISOString();
+  saveStore(store);
+  await syncUserToFirestoreAdmin(user);
+  await logAdminAudit('admin_update_user', verified.sub, user.id, {
+    username: user.username,
+    role: user.role,
+    status: user.status,
+  });
+
+  sendAccountJson(res, 200, { user: sanitizeUser(user) });
+}
+
+export async function handleAdminDevDeleteUser(
+  req: AccountRequest,
+  res: ServerResponse,
+  targetId: string,
+  sessionSecret = getSharedSessionSecret()
+): Promise<void> {
+  if (req.method !== 'DELETE') {
+    sendAccountJson(res, 405, { error: 'Method not allowed.' });
+    return;
+  }
+  const verified = requireAdminDevPayload(req, res, sessionSecret);
+  if (!verified) return;
+
+  const cleanId = String(targetId || '').trim();
+  const store = await hydrateStoreFromFirestoreAdmin();
+  const idx = store.users.findIndex((u) => u.id === cleanId);
+  if (idx === -1) {
+    sendAccountJson(res, 404, {
+      code: 'USER_NOT_FOUND',
+      error: 'User account not found.',
+    });
+    return;
+  }
+
+  const [removed] = store.users.splice(idx, 1);
+  const removedRels = store.relationships.filter(
+    (r) => r.teacherId === removed.id || r.studentId === removed.id
+  );
+  store.relationships = store.relationships.filter(
+    (r) => r.teacherId !== removed.id && r.studentId !== removed.id
+  );
+  saveStore(store);
+
+  await deleteUserFromFirestoreAdmin(removed);
+  const db = getAdminDb();
+  if (db) {
+    for (const rel of removedRels) {
+      await db
+        .collection('teachers')
+        .doc(rel.teacherUid)
+        .collection('students')
+        .doc(rel.studentUid)
+        .delete()
+        .catch(() => undefined);
+      await db
+        .collection('admin')
+        .doc('relationships')
+        .collection('links')
+        .doc(rel.id)
+        .delete()
+        .catch(() => undefined);
+    }
+  }
+
+  await logAdminAudit('admin_delete_user', verified.sub, removed.id, {
+    username: removed.username,
+  });
+
+  sendAccountJson(res, 200, { success: true, id: removed.id });
 }
 
 export async function handleAdminDevUserRole(
@@ -1149,7 +1782,7 @@ export async function handleAdminDevUserRole(
     return;
   }
 
-  const store = loadStore();
+  const store = await hydrateStoreFromFirestoreAdmin();
   const user = store.users.find((u) => u.id === cleanId);
   if (!user) {
     sendAccountJson(res, 404, {
@@ -1162,8 +1795,158 @@ export async function handleAdminDevUserRole(
   user.role = role;
   user.updatedAt = new Date().toISOString();
   saveStore(store);
+  await syncUserToFirestoreAdmin(user);
+  await logAdminAudit('admin_change_role', verified.sub, user.id, { role });
 
   sendAccountJson(res, 200, {
     user: sanitizeUser(user),
   });
+}
+
+export async function handleAdminDevRelationships(
+  req: AccountRequest,
+  res: ServerResponse,
+  relId?: string,
+  sessionSecret = getSharedSessionSecret()
+): Promise<void> {
+  const verified = requireAdminDevPayload(req, res, sessionSecret);
+  if (!verified) return;
+
+  const store = await hydrateStoreFromFirestoreAdmin();
+  const db = getAdminDb();
+
+  if (req.method === 'GET') {
+    sendAccountJson(res, 200, {
+      relationships: store.relationships.filter((r) => r.status === 'active'),
+    });
+    return;
+  }
+
+  if (req.method === 'POST') {
+    const body = await readAccountJsonBody(req);
+    const teacherId = typeof body.teacherId === 'string' ? body.teacherId.trim() : '';
+    const studentId = typeof body.studentId === 'string' ? body.studentId.trim() : '';
+    const teacher = store.users.find((u) => u.id === teacherId);
+    const student = store.users.find((u) => u.id === studentId);
+
+    if (!teacher || !student || teacher.id === student.id) {
+      sendAccountJson(res, 400, {
+        code: 'INVALID_RELATIONSHIP',
+        error: 'Valid teacher and distinct student accounts are required.',
+      });
+      return;
+    }
+    if (teacher.role !== 'guru_admin' && teacher.role !== 'kepala_sekolah') {
+      sendAccountJson(res, 400, {
+        code: 'INVALID_TEACHER_ROLE',
+        error: 'Selected teacher account must have role guru_admin or kepala_sekolah.',
+      });
+      return;
+    }
+
+    const teacherUid = getEffectiveUid(teacher);
+    const studentUid = getEffectiveUid(student);
+    const id = `${teacherUid}__${studentUid}`;
+    const nowIso = new Date().toISOString();
+
+    const rel: TeacherStudentRelationship = {
+      id,
+      teacherId: teacher.id,
+      teacherUid,
+      teacherUsername: teacher.username,
+      teacherEmail: teacher.email,
+      studentId: student.id,
+      studentUid,
+      studentUsername: student.username,
+      studentEmail: student.email,
+      studentName: student.displayName || student.username,
+      status: 'active',
+      assignedBy: verified.sub,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    const existingIdx = store.relationships.findIndex((r) => r.id === id);
+    if (existingIdx >= 0) {
+      store.relationships[existingIdx] = {
+        ...store.relationships[existingIdx],
+        ...rel,
+        createdAt: store.relationships[existingIdx].createdAt,
+      };
+    } else {
+      store.relationships.push(rel);
+    }
+    saveStore(store);
+
+    if (db) {
+      try {
+        await db
+          .collection('teachers')
+          .doc(teacherUid)
+          .collection('students')
+          .doc(studentUid)
+          .set(
+            {
+              teacherUid,
+              studentUid,
+              studentName: rel.studentName,
+              studentEmail: rel.studentEmail,
+              status: 'active',
+              assignedBy: verified.sub,
+              createdAt: FieldValue.serverTimestamp(),
+              updatedAt: FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+          );
+        await db.collection('admin').doc('relationships').collection('links').doc(id).set(rel);
+      } catch (err) {
+        console.warn('[AccountStore] Firestore relationship write warning:', err);
+      }
+    }
+
+    await logAdminAudit('admin_link_teacher_student', verified.sub, id, {
+      teacherUid,
+      studentUid,
+    });
+
+    sendAccountJson(res, 201, { relationship: rel });
+    return;
+  }
+
+  if (req.method === 'DELETE') {
+    const cleanRelId = String(relId || '').trim();
+    const idx = store.relationships.findIndex((r) => r.id === cleanRelId);
+    if (idx === -1) {
+      sendAccountJson(res, 404, {
+        code: 'RELATIONSHIP_NOT_FOUND',
+        error: 'Relationship not found.',
+      });
+      return;
+    }
+    const [removed] = store.relationships.splice(idx, 1);
+    saveStore(store);
+
+    if (db) {
+      await db
+        .collection('teachers')
+        .doc(removed.teacherUid)
+        .collection('students')
+        .doc(removed.studentUid)
+        .delete()
+        .catch(() => undefined);
+      await db
+        .collection('admin')
+        .doc('relationships')
+        .collection('links')
+        .doc(removed.id)
+        .delete()
+        .catch(() => undefined);
+    }
+
+    await logAdminAudit('admin_unlink_teacher_student', verified.sub, removed.id);
+    sendAccountJson(res, 200, { success: true, id: removed.id });
+    return;
+  }
+
+  sendAccountJson(res, 405, { error: 'Method not allowed.' });
 }

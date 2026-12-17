@@ -2,6 +2,7 @@ import type { ServerResponse } from 'node:http';
 import {
   handleAuthGoogleLogin,
   handleAuthLogin,
+  handleAuthLogout,
   handleAuthMe,
   handleAuthRegister,
   handleAuthResetPassword,
@@ -29,8 +30,11 @@ export default async function handler(req: AccountRequest, res: ServerResponse):
     case 'google-login':
       await handleAuthGoogleLogin(req, res);
       return;
+    case 'logout':
+      handleAuthLogout(req, res);
+      return;
     case 'me':
-      handleAuthMe(req, res);
+      await handleAuthMe(req, res);
       return;
     default:
       sendAccountJson(res, 404, { error: 'Auth route not found.' });
