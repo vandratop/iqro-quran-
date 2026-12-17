@@ -10,7 +10,7 @@ import {
   getAdminProjectId,
   isFirebaseAdminReady,
   logAdminAudit,
-} from '../server/firebaseAdmin.js';
+} from './_firebaseAdmin.js';
 
 export type IqroUserRole = 'siswa' | 'guru_admin' | 'kepala_sekolah';
 export type IqroUserStatus = 'active' | 'suspended';
@@ -208,32 +208,68 @@ export function sendAccountJson(
 }
 
 export async function readAccountJsonBody(req: AccountRequest): Promise<Record<string, any>> {
+  if (Buffer.isBuffer(req.body)) {
+    try {
+      const parsed = JSON.parse(req.body.toString('utf8').trim() || '{}');
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
   if (req.body && typeof req.body === 'object') {
     return req.body as Record<string, any>;
   }
   if (typeof req.body === 'string') {
     try {
-      return JSON.parse(req.body);
+      const parsed = JSON.parse(req.body.trim() || '{}');
+      return parsed && typeof parsed === 'object' ? parsed : {};
     } catch {
       return {};
     }
   }
+  if (req.readableEnded) {
+    return {};
+  }
   return new Promise((resolve) => {
+    let settled = false;
     const chunks: Buffer[] = [];
-    req.on('data', (chunk: Buffer) => chunks.push(chunk));
-    req.on('end', () => {
+    const finish = (val: Record<string, any>) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(val);
+    };
+    const timer = setTimeout(() => {
       const raw = Buffer.concat(chunks).toString('utf8').trim();
       if (!raw) {
-        resolve({});
+        finish({});
         return;
       }
       try {
-        resolve(JSON.parse(raw));
+        const parsed = JSON.parse(raw);
+        finish(parsed && typeof parsed === 'object' ? parsed : {});
       } catch {
-        resolve({});
+        finish({});
+      }
+    }, 3000);
+    req.on('data', (chunk: Buffer | string) => {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    });
+    req.on('end', () => {
+      const raw = Buffer.concat(chunks).toString('utf8').trim();
+      if (!raw) {
+        finish({});
+        return;
+      }
+      try {
+        const parsed = JSON.parse(raw);
+        finish(parsed && typeof parsed === 'object' ? parsed : {});
+      } catch {
+        finish({});
       }
     });
-    req.on('error', () => resolve({}));
+    req.on('error', () => finish({}));
+    req.on('aborted', () => finish({}));
   });
 }
 
