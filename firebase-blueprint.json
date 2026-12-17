@@ -31,16 +31,356 @@
         },
         "createdAt": {
           "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp when the profile record was created."
+          "format": "date-time"
         },
         "updatedAt": {
           "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp when the profile record was last updated."
+          "format": "date-time"
         }
       },
       "required": ["uid", "displayName", "email", "photoURL", "createdAt", "updatedAt"]
+    },
+    "UserRoleRecord": {
+      "title": "Verified User Role & Status Record",
+      "description": "Server/Admin-authoritative role and account status record used by Firestore rules and Guru Ngaji.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["siswa", "guru_admin", "kepala_sekolah", "admin"],
+          "maxLength": 32
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "suspended"],
+          "maxLength": 24
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "emailVerified": {
+          "type": "boolean"
+        },
+        "authProvider": {
+          "type": "string",
+          "enum": ["local", "google"],
+          "maxLength": 16
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "role",
+        "status",
+        "displayName",
+        "email",
+        "emailVerified",
+        "authProvider",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TeacherProfile": {
+      "title": "Teacher Profile",
+      "description": "Public/assigned teacher profile for Guru Ngaji.",
+      "type": "object",
+      "properties": {
+        "teacherUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "inactive"],
+          "maxLength": 24
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["teacherUid", "displayName", "email", "bio", "status", "createdAt", "updatedAt"]
+    },
+    "TeacherStudentRelationship": {
+      "title": "Teacher-Student Relationship",
+      "description": "Verified link authorizing a teacher to inspect and evaluate an assigned student's submissions.",
+      "type": "object",
+      "properties": {
+        "teacherUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "studentEmail": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "inactive"],
+          "maxLength": 24
+        },
+        "assignedBy": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "teacherUid",
+        "studentUid",
+        "studentName",
+        "studentEmail",
+        "status",
+        "assignedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TeachingScheduleItem": {
+      "title": "Teaching Schedule Entry",
+      "description": "Class/Tallaqi schedule created by a verified teacher.",
+      "type": "object",
+      "properties": {
+        "teacherUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "dayLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "timeRange": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "meetLink": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["teacherUid", "title", "dayLabel", "timeRange", "meetLink", "createdAt", "updatedAt"]
+    },
+    "RecitationSubmission": {
+      "title": "Quran Recitation Submission",
+      "description": "Student recitation metadata referencing Firebase Storage audioPath and immutable AI evaluation.",
+      "type": "object",
+      "properties": {
+        "submissionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "ayahReference": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "surahNumber": {
+          "type": "integer"
+        },
+        "ayahStart": {
+          "type": "integer"
+        },
+        "ayahEnd": {
+          "type": "integer"
+        },
+        "audioPath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "audioDuration": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "uploaded", "processing", "reviewed", "revision_required"],
+          "maxLength": 24
+        },
+        "aiAnalysis": {
+          "type": "object",
+          "description": "Immutable AI evaluation snapshot separated from teacherFeedback."
+        },
+        "schemaVersion": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "submissionId",
+        "studentUid",
+        "studentName",
+        "ayahReference",
+        "surahNumber",
+        "ayahStart",
+        "ayahEnd",
+        "audioPath",
+        "audioDuration",
+        "status",
+        "aiAnalysis",
+        "schemaVersion",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TeacherFeedback": {
+      "title": "Teacher Feedback on Submission",
+      "description": "Separate teacher evaluation document that does not mutate original aiAnalysis.",
+      "type": "object",
+      "properties": {
+        "teacherUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "submissionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "teacherName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "rating": {
+          "type": "integer"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "correction": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["reviewed", "revision_required"],
+          "maxLength": 24
+        },
+        "reviewedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "teacherUid",
+        "studentUid",
+        "submissionId",
+        "teacherName",
+        "rating",
+        "notes",
+        "correction",
+        "status",
+        "reviewedAt",
+        "updatedAt"
+      ]
     },
     "LearningProgressSummary": {
       "title": "Learning Progress Summary",
@@ -49,69 +389,55 @@
       "properties": {
         "uid": {
           "type": "string",
-          "description": "Firebase Auth user ID matching the document owner path.",
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "studentName": {
           "type": "string",
-          "description": "Student name displayed on certificates and PDF progress reports.",
           "maxLength": 120
         },
         "readSurahs": {
-          "type": "array",
-          "description": "Bounded list of completed Quran Surah numbers (max 114)."
+          "type": "array"
         },
         "iqroCompletedItems": {
-          "type": "array",
-          "description": "Bounded list of completed Iqro lesson item keys (max 2000)."
+          "type": "array"
         },
         "iqroCompletedPages": {
-          "type": "array",
-          "description": "Bounded list of completed Iqro page keys (max 300)."
+          "type": "array"
         },
         "iqroLastPages": {
-          "type": "object",
-          "description": "Map of Iqro volume number to last visited page index (max 10 keys)."
+          "type": "object"
         },
         "iqroPageScores": {
-          "type": "object",
-          "description": "Compact map of Iqro page scores keyed by volume-page (max 250 keys)."
+          "type": "object"
         },
         "dailyGoalUnit": {
           "type": "string",
           "enum": ["pages", "surahs"],
-          "description": "Daily reading goal unit.",
           "maxLength": 16
         },
         "dailyGoalTarget": {
-          "type": "integer",
-          "description": "Daily reading target count (1 to 200)."
+          "type": "integer"
         },
         "quizXp": {
-          "type": "integer",
-          "description": "Accumulated Quran quiz XP (0 to 1000000)."
+          "type": "integer"
         },
         "currentStreak": {
-          "type": "integer",
-          "description": "Current consecutive active days count (0 to 10000)."
+          "type": "integer"
         },
         "lastSyncedAt": {
           "type": "string",
           "format": "date-time",
-          "description": "ISO timestamp of the latest sync snapshot.",
           "maxLength": 40
         },
         "createdAt": {
           "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp when the summary document was created."
+          "format": "date-time"
         },
         "updatedAt": {
           "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp when the summary document was last updated."
+          "format": "date-time"
         }
       },
       "required": [
@@ -131,6 +457,143 @@
         "updatedAt"
       ]
     },
+    "LearningProgressUnit": {
+      "title": "Per-Unit Learning Progress Document",
+      "description": "Per-unit cloud progress (iqro, quran, iqro1..6) preventing cross-device full-overwrite conflicts.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "unitId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "clientUpdatedAtMs": {
+          "type": "integer"
+        },
+        "payload": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "unitId", "clientUpdatedAtMs", "payload", "createdAt", "updatedAt"]
+    },
+    "UserPreferences": {
+      "title": "User Cloud Preferences",
+      "description": "Theme, language, audio auto-play, and last reading position synced across devices.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "theme": {
+          "type": "string",
+          "enum": ["light", "dark"],
+          "maxLength": 16
+        },
+        "language": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "lastLearning": {
+          "type": "object"
+        },
+        "clientUpdatedAtMs": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "theme", "language", "lastLearning", "clientUpdatedAtMs", "createdAt", "updatedAt"]
+    },
+    "LearningHistoryEvent": {
+      "title": "Append-Only Learning History Event",
+      "description": "Unique-ID learning activity or setoran event.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "eventId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["iqro_page", "surah_read", "setoran", "quiz"],
+          "maxLength": 32
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "score": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "eventId", "kind", "label", "score", "createdAt"]
+    },
+    "DailyProgressRecord": {
+      "title": "Daily Reading Activity Record",
+      "description": "Daily reading count keyed by YYYY-MM-DD.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dateId": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "maxLength": 16
+        },
+        "count": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "dateId", "count", "createdAt", "updatedAt"]
+    },
     "UserBookmark": {
       "title": "User Ayah Bookmark",
       "description": "A bookmarked Quran ayah belonging to a specific authenticated user.",
@@ -138,178 +601,53 @@
       "properties": {
         "uid": {
           "type": "string",
-          "description": "Firebase Auth user ID matching the bookmark owner path.",
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
-        "ayahNumber": {
-          "type": "integer",
-          "description": "Global Quran ayah number (1 to 6236)."
-        },
-        "numberInSurah": {
-          "type": "integer",
-          "description": "Ayah number within the Surah (1 to 286)."
-        },
-        "surahNumber": {
-          "type": "integer",
-          "description": "Surah number (1 to 114)."
-        },
-        "surahName": {
-          "type": "string",
-          "description": "Surah transliterated name.",
-          "minLength": 1,
-          "maxLength": 100
-        },
-        "text": {
-          "type": "string",
-          "description": "Arabic ayah text.",
-          "minLength": 1,
-          "maxLength": 4000
-        },
-        "translation": {
-          "type": "string",
-          "description": "Ayah translation snippet.",
-          "maxLength": 4000
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp when the bookmark was created."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp when the bookmark was last updated."
-        }
+        "ayahNumber": { "type": "integer" },
+        "numberInSurah": { "type": "integer" },
+        "surahNumber": { "type": "integer" },
+        "surahName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "translation": { "type": "string", "maxLength": 4000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "uid",
-        "ayahNumber",
-        "numberInSurah",
-        "surahNumber",
-        "surahName",
-        "text",
-        "translation",
-        "createdAt",
-        "updatedAt"
-      ]
+      "required": ["uid", "ayahNumber", "numberInSurah", "surahNumber", "surahName", "text", "translation", "createdAt", "updatedAt"]
     },
     "AppReview": {
       "title": "App Review Submission",
       "description": "Write-once user review and survey submission for IQRO QURAN.",
       "type": "object",
       "properties": {
-        "reviewerName": {
-          "type": "string",
-          "description": "Submitted reviewer name or alias.",
-          "minLength": 1,
-          "maxLength": 120
-        },
-        "devices": {
-          "type": "array",
-          "description": "Selected device categories (smartphone, tablet, desktop, laptop)."
-        },
-        "otherDevice": {
-          "type": "string",
-          "description": "Optional custom device description.",
-          "maxLength": 120
-        },
-        "osList": {
-          "type": "array",
-          "description": "Selected operating systems (android, iOS, windows, Linux, other)."
-        },
-        "otherOs": {
-          "type": "string",
-          "description": "Optional custom OS name.",
-          "maxLength": 120
-        },
-        "browsers": {
-          "type": "array",
-          "description": "Selected browsers (chrome, Firefox, safari, other)."
-        },
-        "otherBrowser": {
-          "type": "string",
-          "description": "Optional custom browser name.",
-          "maxLength": 120
-        },
-        "designRatings": {
-          "type": "array",
-          "description": "Selected UI design rating labels."
-        },
-        "materialRatings": {
-          "type": "array",
-          "description": "Selected learning material rating labels."
-        },
-        "surveyTopics": {
-          "type": "array",
-          "description": "Selected additional survey suggestions."
-        },
-        "otherSurveyTopic": {
-          "type": "string",
-          "description": "Optional custom survey topic suggestion.",
-          "maxLength": 200
-        },
-        "starRating": {
-          "type": "integer",
-          "description": "User star rating from 1 to 5."
-        },
-        "feedback": {
-          "type": "string",
-          "description": "Optional written review suggestions and feedback.",
-          "maxLength": 2000
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp when the review was submitted."
-        }
+        "reviewerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "devices": { "type": "array" },
+        "otherDevice": { "type": "string", "maxLength": 120 },
+        "osList": { "type": "array" },
+        "otherOs": { "type": "string", "maxLength": 120 },
+        "browsers": { "type": "array" },
+        "otherBrowser": { "type": "string", "maxLength": 120 },
+        "designRatings": { "type": "array" },
+        "materialRatings": { "type": "array" },
+        "surveyTopics": { "type": "array" },
+        "otherSurveyTopic": { "type": "string", "maxLength": 200 },
+        "starRating": { "type": "integer" },
+        "feedback": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "reviewerName",
-        "devices",
-        "otherDevice",
-        "osList",
-        "otherOs",
-        "browsers",
-        "otherBrowser",
-        "designRatings",
-        "materialRatings",
-        "surveyTopics",
-        "otherSurveyTopic",
-        "starRating",
-        "feedback",
-        "createdAt"
-      ]
+      "required": ["reviewerName", "devices", "otherDevice", "osList", "otherOs", "browsers", "otherBrowser", "designRatings", "materialRatings", "surveyTopics", "otherSurveyTopic", "starRating", "feedback", "createdAt"]
     },
     "ReviewStats": {
       "title": "Public Aggregate Review Stats",
       "description": "Accumulated public star rating summary for SEO AggregateRating metadata.",
       "type": "object",
       "properties": {
-        "kind": {
-          "type": "string",
-          "enum": ["reviewStats"],
-          "description": "Constant document kind identifier.",
-          "maxLength": 20
-        },
-        "totalStars": {
-          "type": "integer",
-          "description": "Cumulative sum of all submitted star ratings."
-        },
-        "reviewCount": {
-          "type": "integer",
-          "description": "Total number of submitted reviews."
-        },
-        "averageRating": {
-          "type": "number",
-          "description": "Computed average star rating (1.0 to 5.0)."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp of latest review aggregation."
-        }
+        "kind": { "type": "string", "enum": ["reviewStats"], "maxLength": 20 },
+        "totalStars": { "type": "integer" },
+        "reviewCount": { "type": "integer" },
+        "averageRating": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["kind", "totalStars", "reviewCount", "averageRating", "updatedAt"]
     },
@@ -318,161 +656,100 @@
       "description": "Saved AI Lab chat answer, decision evaluation, semantic search result, or live translation snippet belonging to an authenticated user.",
       "type": "object",
       "properties": {
-        "uid": {
-          "type": "string",
-          "description": "Firebase Auth user ID matching the owner path.",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "kind": {
-          "type": "string",
-          "enum": ["chat", "decision", "search", "translation"],
-          "description": "Feature category of the saved record.",
-          "maxLength": 20
-        },
-        "title": {
-          "type": "string",
-          "description": "Short title or prompt summary.",
-          "minLength": 1,
-          "maxLength": 160
-        },
-        "summary": {
-          "type": "string",
-          "description": "Saved answer, rubric score summary, or translation snippet.",
-          "minLength": 1,
-          "maxLength": 4000
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp when saved."
-        }
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["chat", "decision", "search", "translation"], "maxLength": 20 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "kind", "title", "summary", "createdAt"]
     },
     "RegistrationEmail": {
       "title": "Registration Confirmation Email",
-      "description": "Write-only registration confirmation email dispatched from hijr.time+iqroquran@gmail.com containing newly registered IQRO QURAN account details.",
+      "description": "Write-only registration confirmation email dispatched from hijr.time+iqroquran@gmail.com. Plaintext passwords are strictly prohibited.",
       "type": "object",
       "properties": {
-        "fromEmail": {
-          "type": "string",
-          "format": "email",
-          "description": "Default sender email address (hijr.time+iqroquran@gmail.com).",
-          "maxLength": 160
-        },
-        "replyToEmail": {
-          "type": "string",
-          "format": "email",
-          "description": "Default reply-to email address (hijr.time+iqroquran@gmail.com).",
-          "maxLength": 160
-        },
-        "toEmail": {
-          "type": "string",
-          "format": "email",
-          "description": "Recipient email entered during registration.",
-          "minLength": 3,
-          "maxLength": 160
-        },
-        "username": {
-          "type": "string",
-          "description": "Registered username.",
-          "minLength": 1,
-          "maxLength": 64
-        },
-        "password": {
-          "type": "string",
-          "description": "Created registration password included in welcome confirmation record.",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "subject": {
-          "type": "string",
-          "description": "Localized email subject line.",
-          "minLength": 1,
-          "maxLength": 200
-        },
-        "body": {
-          "type": "string",
-          "description": "Localized welcome email body listing registered IQRO QURAN account credentials.",
-          "minLength": 1,
-          "maxLength": 3000
-        },
-        "language": {
-          "type": "string",
-          "description": "Active UI language code.",
-          "minLength": 2,
-          "maxLength": 16
-        },
-        "status": {
-          "type": "string",
-          "enum": ["queued"],
-          "description": "Email dispatch queue status.",
-          "maxLength": 20
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp when queued."
-        }
+        "fromEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "replyToEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "toEmail": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "username": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 3000 },
+        "language": { "type": "string", "minLength": 2, "maxLength": 16 },
+        "status": { "type": "string", "enum": ["queued"], "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "fromEmail",
-        "replyToEmail",
-        "toEmail",
-        "username",
-        "password",
-        "subject",
-        "body",
-        "language",
-        "status",
-        "createdAt"
-      ]
+      "required": ["fromEmail", "replyToEmail", "toEmail", "username", "subject", "body", "language", "status", "createdAt"]
     }
   },
   "firestore": {
+    "/userRoles/{userId}": {
+      "schema": { "$ref": "#/entities/UserRoleRecord" },
+      "description": "Authoritative user role & account status record (student can self-init siswa once; only Admin SDK/admin can modify roles)."
+    },
     "/users/{userId}/private/profile": {
-      "schema": {
-        "$ref": "#/entities/UserPrivateProfile"
-      },
+      "schema": { "$ref": "#/entities/UserPrivateProfile" },
       "description": "Private user PII profile document isolated strictly to its verified owner."
     },
     "/users/{userId}/learningProgress/summary": {
-      "schema": {
-        "$ref": "#/entities/LearningProgressSummary"
-      },
-      "description": "Synced Iqro and Quran learning progress summary for a verified user."
+      "schema": { "$ref": "#/entities/LearningProgressSummary" },
+      "description": "Synced Iqro and Quran learning progress summary for a verified user (and readable by active assigned teacher)."
+    },
+    "/users/{userId}/learningProgress/{unitId}": {
+      "schema": { "$ref": "#/entities/LearningProgressUnit" },
+      "description": "Per-unit learning progress documents preventing cross-device full-document overwrite conflicts."
+    },
+    "/users/{userId}/learningHistory/{eventId}": {
+      "schema": { "$ref": "#/entities/LearningHistoryEvent" },
+      "description": "Append-only learning history and setoran completion log with unique event IDs."
+    },
+    "/users/{userId}/dailyProgress/{dateId}": {
+      "schema": { "$ref": "#/entities/DailyProgressRecord" },
+      "description": "Per-day activity counter keyed by YYYY-MM-DD."
+    },
+    "/users/{userId}/preferences/settings": {
+      "schema": { "$ref": "#/entities/UserPreferences" },
+      "description": "Multi-device preferences (theme, language, lastLearning position)."
     },
     "/users/{userId}/bookmarks/{bookmarkId}": {
-      "schema": {
-        "$ref": "#/entities/UserBookmark"
-      },
+      "schema": { "$ref": "#/entities/UserBookmark" },
       "description": "Per-user Quran ayah bookmarks collection."
     },
     "/users/{userId}/aiLabItems/{itemId}": {
-      "schema": {
-        "$ref": "#/entities/AiLabSavedItem"
-      },
+      "schema": { "$ref": "#/entities/AiLabSavedItem" },
       "description": "Saved AI Lab insights, rubric evaluations, and translations per verified user."
     },
+    "/users/{studentUid}/submissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/RecitationSubmission" },
+      "description": "Student recitation submission metadata pointing to Firebase Storage audioPath with immutable aiAnalysis."
+    },
+    "/users/{studentUid}/submissions/{submissionId}/teacherFeedback/{teacherUid}": {
+      "schema": { "$ref": "#/entities/TeacherFeedback" },
+      "description": "Teacher evaluation notes & correction stored separately from AI analysis."
+    },
+    "/teachers/{teacherUid}/profile/main": {
+      "schema": { "$ref": "#/entities/TeacherProfile" },
+      "description": "Guru Ngaji teacher profile document."
+    },
+    "/teachers/{teacherUid}/students/{studentUid}": {
+      "schema": { "$ref": "#/entities/TeacherStudentRelationship" },
+      "description": "Verified teacher-student assignment link managed by Administrator."
+    },
+    "/teachers/{teacherUid}/teachingSchedule/{scheduleId}": {
+      "schema": { "$ref": "#/entities/TeachingScheduleItem" },
+      "description": "Teaching schedule managed by verified teacher."
+    },
     "/reviews/{reviewId}": {
-      "schema": {
-        "$ref": "#/entities/AppReview"
-      },
+      "schema": { "$ref": "#/entities/AppReview" },
       "description": "Write-once user feedback and rating submissions."
     },
     "/appMeta/reviewStats": {
-      "schema": {
-        "$ref": "#/entities/ReviewStats"
-      },
+      "schema": { "$ref": "#/entities/ReviewStats" },
       "description": "Public aggregate star rating statistics embedded into page SEO metadata."
     },
     "/registration_emails/{emailId}": {
-      "schema": {
-        "$ref": "#/entities/RegistrationEmail"
-      },
-      "description": "Write-only queue of registration confirmation emails sent from hijr.time+iqroquran@gmail.com."
+      "schema": { "$ref": "#/entities/RegistrationEmail" },
+      "description": "Write-only queue of registration confirmation emails sent from hijr.time+iqroquran@gmail.com without plaintext passwords."
     }
   }
 }

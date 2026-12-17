@@ -32,14 +32,83 @@ service cloud.firestore {
       return isVerifiedUser() && isValidId(userId) && request.auth.uid == userId;
     }
 
+    // Trusted Role & Teacher-Student Assignment Lookups
+    function isActiveTeacher() {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/userRoles/$(request.auth.uid))
+        && get(/databases/$(database)/documents/userRoles/$(request.auth.uid)).data.status == 'active'
+        && (
+          get(/databases/$(database)/documents/userRoles/$(request.auth.uid)).data.role == 'guru_admin'
+          || get(/databases/$(database)/documents/userRoles/$(request.auth.uid)).data.role == 'kepala_sekolah'
+          || get(/databases/$(database)/documents/userRoles/$(request.auth.uid)).data.role == 'admin'
+        );
+    }
+
+    function hasActiveStudentLink(studentUid) {
+      return isActiveTeacher()
+        && isValidId(studentUid)
+        && exists(/databases/$(database)/documents/teachers/$(request.auth.uid)/students/$(studentUid))
+        && get(/databases/$(database)/documents/teachers/$(request.auth.uid)/students/$(studentUid)).data.status == 'active';
+    }
+
+    function hasStudentAssignedTeacher(teacherUid) {
+      return isVerifiedUser()
+        && isValidId(teacherUid)
+        && exists(/databases/$(database)/documents/teachers/$(teacherUid)/students/$(request.auth.uid))
+        && get(/databases/$(database)/documents/teachers/$(teacherUid)/students/$(request.auth.uid)).data.status == 'active';
+    }
+
     // Entity Validation Blueprints (Anti-Update-Gap: shared by create and update)
+    function isValidUserRoleCreate(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'role',
+          'status',
+          'displayName',
+          'email',
+          'emailVerified',
+          'authProvider',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'role',
+          'status',
+          'displayName',
+          'email',
+          'emailVerified',
+          'authProvider',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.role is string
+        && data.role.size() <= 32
+        && data.role == 'siswa'
+        && data.status is string
+        && data.status.size() <= 24
+        && data.status == 'active'
+        && data.displayName is string
+        && data.displayName.size() <= 120
+        && data.email is string
+        && data.email.size() <= 160
+        && data.emailVerified is bool
+        && data.authProvider is string
+        && data.authProvider.size() <= 16
+        && (data.authProvider == 'google' || data.authProvider == 'local')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidUserPrivateProfile(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'email', 'photoURL', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'createdAt', 'updatedAt'])
         && data.uid is string
-        && data.uid.size() >= 1
-        && data.uid.size() <= 128
-        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidId(data.uid)
         && data.uid == userId
         && data.uid == request.auth.uid
         && data.displayName is string
@@ -86,9 +155,7 @@ service cloud.firestore {
           'updatedAt'
         ])
         && data.uid is string
-        && data.uid.size() >= 1
-        && data.uid.size() <= 128
-        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidId(data.uid)
         && data.uid == userId
         && data.uid == request.auth.uid
         && data.studentName is string
@@ -124,6 +191,86 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidLearningProgressUnit(data, userId, unitId) {
+      return data.keys().hasAll(['uid', 'unitId', 'clientUpdatedAtMs', 'payload', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'unitId', 'clientUpdatedAtMs', 'payload', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.unitId is string
+        && data.unitId.size() >= 1
+        && data.unitId.size() <= 32
+        && data.unitId == unitId
+        && data.clientUpdatedAtMs is int
+        && data.clientUpdatedAtMs >= 0
+        && data.payload is map
+        && data.payload.size() <= 25
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLearningHistoryEvent(data, userId, eventId) {
+      return data.keys().hasAll(['uid', 'eventId', 'kind', 'label', 'score', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'eventId', 'kind', 'label', 'score', 'createdAt'])
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.eventId is string
+        && isValidId(data.eventId)
+        && data.eventId == eventId
+        && data.kind is string
+        && data.kind.size() <= 32
+        && (data.kind == 'iqro_page' || data.kind == 'surah_read' || data.kind == 'setoran' || data.kind == 'quiz')
+        && data.label is string
+        && data.label.size() >= 1
+        && data.label.size() <= 200
+        && data.score is int
+        && data.score >= 0
+        && data.score <= 100000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDailyProgress(data, userId, dateId) {
+      return data.keys().hasAll(['uid', 'dateId', 'count', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'dateId', 'count', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.dateId is string
+        && data.dateId.size() <= 16
+        && data.dateId.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.dateId == dateId
+        && data.count is int
+        && data.count >= 0
+        && data.count <= 5000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPreferences(data, userId) {
+      return data.keys().hasAll(['uid', 'theme', 'language', 'lastLearning', 'clientUpdatedAtMs', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'theme', 'language', 'lastLearning', 'clientUpdatedAtMs', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.theme is string
+        && data.theme.size() <= 16
+        && (data.theme == 'light' || data.theme == 'dark')
+        && data.language is string
+        && data.language.size() >= 2
+        && data.language.size() <= 16
+        && data.lastLearning is map
+        && data.lastLearning.size() <= 15
+        && data.clientUpdatedAtMs is int
+        && data.clientUpdatedAtMs >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidUserBookmark(data, userId) {
       return data.keys().hasAll([
           'uid',
@@ -148,9 +295,7 @@ service cloud.firestore {
           'updatedAt'
         ])
         && data.uid is string
-        && data.uid.size() >= 1
-        && data.uid.size() <= 128
-        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidId(data.uid)
         && data.uid == userId
         && data.uid == request.auth.uid
         && data.ayahNumber is int
@@ -170,6 +315,193 @@ service cloud.firestore {
         && data.text.size() <= 4000
         && data.translation is string
         && data.translation.size() <= 4000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAiLabItem(data, userId) {
+      return data.keys().hasAll(['uid', 'kind', 'title', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'kind', 'title', 'summary', 'createdAt'])
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.kind is string
+        && data.kind.size() <= 20
+        && (data.kind == 'chat' || data.kind == 'decision' || data.kind == 'search' || data.kind == 'translation')
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 160
+        && data.summary is string
+        && data.summary.size() >= 1
+        && data.summary.size() <= 4000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRecitationSubmission(data, studentUid, submissionId) {
+      return data.keys().hasAll([
+          'submissionId',
+          'studentUid',
+          'studentName',
+          'ayahReference',
+          'surahNumber',
+          'ayahStart',
+          'ayahEnd',
+          'audioPath',
+          'audioDuration',
+          'status',
+          'aiAnalysis',
+          'schemaVersion',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'submissionId',
+          'studentUid',
+          'studentName',
+          'ayahReference',
+          'surahNumber',
+          'ayahStart',
+          'ayahEnd',
+          'audioPath',
+          'audioDuration',
+          'status',
+          'aiAnalysis',
+          'schemaVersion',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.submissionId is string
+        && isValidId(data.submissionId)
+        && data.submissionId == submissionId
+        && data.studentUid is string
+        && isValidId(data.studentUid)
+        && data.studentUid == studentUid
+        && data.studentName is string
+        && data.studentName.size() >= 1
+        && data.studentName.size() <= 120
+        && data.ayahReference is string
+        && data.ayahReference.size() >= 1
+        && data.ayahReference.size() <= 160
+        && data.surahNumber is int
+        && data.surahNumber >= 1
+        && data.surahNumber <= 114
+        && data.ayahStart is int
+        && data.ayahStart >= 1
+        && data.ayahStart <= 286
+        && data.ayahEnd is int
+        && data.ayahEnd >= data.ayahStart
+        && data.ayahEnd <= 286
+        && data.audioPath is string
+        && data.audioPath.size() >= 10
+        && data.audioPath.size() <= 400
+        && data.audioPath.matches('^users/[a-zA-Z0-9_\\-]+/submissions/[a-zA-Z0-9_\\-]+/[a-zA-Z0-9._\\-]+$')
+        && data.audioDuration is number
+        && data.audioDuration >= 0
+        && data.audioDuration <= 3600
+        && data.status is string
+        && data.status.size() <= 24
+        && (data.status == 'draft' || data.status == 'uploaded' || data.status == 'processing' || data.status == 'reviewed' || data.status == 'revision_required')
+        && data.aiAnalysis is map
+        && data.aiAnalysis.size() <= 12
+        && data.schemaVersion is int
+        && data.schemaVersion >= 1
+        && data.schemaVersion <= 10
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTeacherFeedback(data, studentUid, submissionId, teacherUid) {
+      return data.keys().hasAll([
+          'teacherUid',
+          'studentUid',
+          'submissionId',
+          'teacherName',
+          'rating',
+          'notes',
+          'correction',
+          'status',
+          'reviewedAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'teacherUid',
+          'studentUid',
+          'submissionId',
+          'teacherName',
+          'rating',
+          'notes',
+          'correction',
+          'status',
+          'reviewedAt',
+          'updatedAt'
+        ])
+        && data.teacherUid is string
+        && isValidId(data.teacherUid)
+        && data.teacherUid == teacherUid
+        && data.teacherUid == request.auth.uid
+        && data.studentUid is string
+        && isValidId(data.studentUid)
+        && data.studentUid == studentUid
+        && data.submissionId is string
+        && isValidId(data.submissionId)
+        && data.submissionId == submissionId
+        && data.teacherName is string
+        && data.teacherName.size() >= 1
+        && data.teacherName.size() <= 120
+        && data.rating is int
+        && data.rating >= 1
+        && data.rating <= 5
+        && data.notes is string
+        && data.notes.size() <= 2000
+        && data.correction is string
+        && data.correction.size() <= 2000
+        && data.status is string
+        && data.status.size() <= 24
+        && (data.status == 'reviewed' || data.status == 'revision_required')
+        && data.reviewedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTeacherProfile(data, teacherUid) {
+      return data.keys().hasAll(['teacherUid', 'displayName', 'email', 'bio', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['teacherUid', 'displayName', 'email', 'bio', 'status', 'createdAt', 'updatedAt'])
+        && data.teacherUid is string
+        && isValidId(data.teacherUid)
+        && data.teacherUid == teacherUid
+        && data.teacherUid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 120
+        && data.email is string
+        && data.email.size() <= 160
+        && data.bio is string
+        && data.bio.size() <= 500
+        && data.status is string
+        && data.status.size() <= 24
+        && (data.status == 'active' || data.status == 'inactive')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTeachingSchedule(data, teacherUid) {
+      return data.keys().hasAll(['teacherUid', 'title', 'dayLabel', 'timeRange', 'meetLink', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['teacherUid', 'title', 'dayLabel', 'timeRange', 'meetLink', 'createdAt', 'updatedAt'])
+        && data.teacherUid is string
+        && isValidId(data.teacherUid)
+        && data.teacherUid == teacherUid
+        && data.teacherUid == request.auth.uid
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 160
+        && data.dayLabel is string
+        && data.dayLabel.size() >= 1
+        && data.dayLabel.size() <= 60
+        && data.timeRange is string
+        && data.timeRange.size() >= 1
+        && data.timeRange.size() <= 60
+        && data.meetLink is string
+        && data.meetLink.size() <= 300
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -262,34 +594,13 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    function isValidAiLabItem(data, userId) {
-      return data.keys().hasAll(['uid', 'kind', 'title', 'summary', 'createdAt'])
-        && data.keys().hasOnly(['uid', 'kind', 'title', 'summary', 'createdAt'])
-        && data.uid is string
-        && data.uid.size() >= 1
-        && data.uid.size() <= 128
-        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
-        && data.uid == userId
-        && data.uid == request.auth.uid
-        && data.kind is string
-        && data.kind.size() <= 20
-        && (data.kind == 'chat' || data.kind == 'decision' || data.kind == 'search' || data.kind == 'translation')
-        && data.title is string
-        && data.title.size() >= 1
-        && data.title.size() <= 160
-        && data.summary is string
-        && data.summary.size() >= 1
-        && data.summary.size() <= 4000
-        && data.createdAt is timestamp;
-    }
-
     function isValidRegistrationEmail(data) {
-      return data.keys().hasAll([
+      return !data.keys().hasAny(['password'])
+        && data.keys().hasAll([
           'fromEmail',
           'replyToEmail',
           'toEmail',
           'username',
-          'password',
           'subject',
           'body',
           'language',
@@ -301,7 +612,6 @@ service cloud.firestore {
           'replyToEmail',
           'toEmail',
           'username',
-          'password',
           'subject',
           'body',
           'language',
@@ -322,9 +632,6 @@ service cloud.firestore {
         && data.username is string
         && data.username.size() >= 1
         && data.username.size() <= 64
-        && data.password is string
-        && data.password.size() >= 1
-        && data.password.size() <= 128
         && data.subject is string
         && data.subject.size() >= 1
         && data.subject.size() <= 200
@@ -338,6 +645,17 @@ service cloud.firestore {
         && data.status.size() <= 20
         && data.status == 'queued'
         && data.createdAt is timestamp;
+    }
+
+    // Authoritative User Roles (clients may only self-initialize 'siswa' once; never update/escalate)
+    match /userRoles/{userId} {
+      allow get: if isOwner(userId) && (resource == null || existing().uid == request.auth.uid);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidUserRoleCreate(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update, delete: if false;
     }
 
     // PII Isolation: Private Profile Document
@@ -357,9 +675,10 @@ service cloud.firestore {
       allow delete: if isOwner(userId) && existing().uid == request.auth.uid;
     }
 
-    // Cloud-Synced Learning Progress Summary
+    // Cloud-Synced Learning Progress Summary (Owner RW + Assigned Teacher R)
     match /users/{userId}/learningProgress/summary {
-      allow get: if isOwner(userId) && (resource == null || existing().uid == request.auth.uid);
+      allow get: if (isOwner(userId) || hasActiveStudentLink(userId))
+        && (resource == null || existing().uid == userId);
       allow list: if false;
       allow create: if isOwner(userId)
         && isValidLearningProgressSummary(incoming(), userId)
@@ -382,6 +701,101 @@ service cloud.firestore {
           'quizXp',
           'currentStreak',
           'lastSyncedAt',
+          'updatedAt'
+        ]);
+      allow delete: if isOwner(userId) && existing().uid == request.auth.uid;
+    }
+
+    // Per-Unit Cloud Progress Documents (iqro, quran)
+    match /users/{userId}/learningProgress/{unitId} {
+      allow get: if (isOwner(userId) || hasActiveStudentLink(userId))
+        && isValidId(unitId)
+        && (resource == null || existing().uid == userId);
+      allow list: if (isOwner(userId) || hasActiveStudentLink(userId))
+        && existing().uid == userId;
+      allow create: if isOwner(userId)
+        && isValidId(unitId)
+        && isValidLearningProgressUnit(incoming(), userId, unitId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(unitId)
+        && isValidLearningProgressUnit(incoming(), userId, unitId)
+        && incoming().uid == existing().uid
+        && incoming().unitId == existing().unitId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'clientUpdatedAtMs',
+          'payload',
+          'updatedAt'
+        ]);
+      allow delete: if isOwner(userId)
+        && isValidId(unitId)
+        && existing().uid == request.auth.uid;
+    }
+
+    // Append-Only Learning History Events (Unique IDs)
+    match /users/{userId}/learningHistory/{eventId} {
+      allow get: if (isOwner(userId) || hasActiveStudentLink(userId))
+        && isValidId(eventId)
+        && (resource == null || existing().uid == userId);
+      allow list: if (isOwner(userId) || hasActiveStudentLink(userId))
+        && existing().uid == userId;
+      allow create: if isOwner(userId)
+        && isValidId(eventId)
+        && isValidLearningHistoryEvent(incoming(), userId, eventId)
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isOwner(userId)
+        && isValidId(eventId)
+        && existing().uid == request.auth.uid;
+    }
+
+    // Daily Reading Activity Records (Monotonic count)
+    match /users/{userId}/dailyProgress/{dateId} {
+      allow get: if (isOwner(userId) || hasActiveStudentLink(userId))
+        && isValidId(dateId)
+        && (resource == null || existing().uid == userId);
+      allow list: if (isOwner(userId) || hasActiveStudentLink(userId))
+        && existing().uid == userId;
+      allow create: if isOwner(userId)
+        && isValidId(dateId)
+        && isValidDailyProgress(incoming(), userId, dateId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(dateId)
+        && isValidDailyProgress(incoming(), userId, dateId)
+        && incoming().uid == existing().uid
+        && incoming().dateId == existing().dateId
+        && incoming().createdAt == existing().createdAt
+        && incoming().count >= existing().count
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['count', 'updatedAt']);
+      allow delete: if isOwner(userId)
+        && isValidId(dateId)
+        && existing().uid == request.auth.uid;
+    }
+
+    // Multi-Device User Preferences & Last Learning Position
+    match /users/{userId}/preferences/settings {
+      allow get: if isOwner(userId) && (resource == null || existing().uid == request.auth.uid);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidUserPreferences(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidUserPreferences(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'theme',
+          'language',
+          'lastLearning',
+          'clientUpdatedAtMs',
           'updatedAt'
         ]);
       allow delete: if isOwner(userId) && existing().uid == request.auth.uid;
@@ -436,6 +850,137 @@ service cloud.firestore {
         && existing().uid == request.auth.uid;
     }
 
+    // Student Recitation Submissions (Storage audioPath + Immutable AI Analysis)
+    match /users/{studentUid}/submissions/{submissionId} {
+      allow get: if (isOwner(studentUid) || hasActiveStudentLink(studentUid))
+        && isValidId(submissionId)
+        && (resource == null || existing().studentUid == studentUid);
+      allow list: if (isOwner(studentUid) || hasActiveStudentLink(studentUid))
+        && existing().studentUid == studentUid;
+      allow create: if isOwner(studentUid)
+        && isValidId(submissionId)
+        && isValidRecitationSubmission(incoming(), studentUid, submissionId)
+        && incoming().status == 'uploaded'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if hasActiveStudentLink(studentUid)
+        && isValidId(submissionId)
+        && isValidRecitationSubmission(incoming(), studentUid, submissionId)
+        && incoming().submissionId == existing().submissionId
+        && incoming().studentUid == existing().studentUid
+        && incoming().audioPath == existing().audioPath
+        && incoming().aiAnalysis == existing().aiAnalysis
+        && incoming().createdAt == existing().createdAt
+        && (incoming().status == 'reviewed' || incoming().status == 'revision_required')
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if false;
+
+      // Separated Teacher Feedback Subcollection (Master-gated on parent submission)
+      match /teacherFeedback/{teacherUid} {
+        allow get: if (isOwner(studentUid) || (isOwner(teacherUid) && hasActiveStudentLink(studentUid)))
+          && isValidId(submissionId)
+          && (resource == null || (existing().studentUid == studentUid && existing().teacherUid == teacherUid));
+        allow list: if (isOwner(studentUid) || hasActiveStudentLink(studentUid))
+          && isValidId(submissionId)
+          && existing().studentUid == studentUid;
+        allow create: if isOwner(teacherUid)
+          && hasActiveStudentLink(studentUid)
+          && isValidId(submissionId)
+          && exists(/databases/$(database)/documents/users/$(studentUid)/submissions/$(submissionId))
+          && isValidTeacherFeedback(incoming(), studentUid, submissionId, teacherUid)
+          && incoming().reviewedAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(teacherUid)
+          && hasActiveStudentLink(studentUid)
+          && isValidId(submissionId)
+          && exists(/databases/$(database)/documents/users/$(studentUid)/submissions/$(submissionId))
+          && isValidTeacherFeedback(incoming(), studentUid, submissionId, teacherUid)
+          && incoming().teacherUid == existing().teacherUid
+          && incoming().studentUid == existing().studentUid
+          && incoming().submissionId == existing().submissionId
+          && incoming().reviewedAt == existing().reviewedAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'teacherName',
+            'rating',
+            'notes',
+            'correction',
+            'status',
+            'updatedAt'
+          ]);
+        allow delete: if false;
+      }
+    }
+
+    // Guru Ngaji Teacher Profiles
+    match /teachers/{teacherUid}/profile/main {
+      allow get: if (isOwner(teacherUid) || hasStudentAssignedTeacher(teacherUid))
+        && (resource == null || existing().teacherUid == teacherUid);
+      allow list, delete: if false;
+      allow create: if isOwner(teacherUid)
+        && isActiveTeacher()
+        && isValidTeacherProfile(incoming(), teacherUid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(teacherUid)
+        && isActiveTeacher()
+        && isValidTeacherProfile(incoming(), teacherUid)
+        && incoming().teacherUid == existing().teacherUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'email',
+          'bio',
+          'status',
+          'updatedAt'
+        ]);
+    }
+
+    // Verified Teacher-Student Relationships (Managed strictly via Admin SDK)
+    match /teachers/{teacherUid}/students/{studentUid} {
+      allow get: if (isOwner(teacherUid) || isOwner(studentUid))
+        && isValidId(studentUid)
+        && (resource == null || (existing().teacherUid == teacherUid && existing().studentUid == studentUid));
+      allow list: if isOwner(teacherUid)
+        && existing().teacherUid == teacherUid;
+      allow create, update, delete: if false;
+    }
+
+    // Verified Teacher Class Schedules (Readable by teacher and actively assigned students)
+    match /teachers/{teacherUid}/teachingSchedule/{scheduleId} {
+      allow get: if (isOwner(teacherUid) || hasStudentAssignedTeacher(teacherUid))
+        && isValidId(scheduleId)
+        && (resource == null || existing().teacherUid == teacherUid);
+      allow list: if (isOwner(teacherUid) || hasStudentAssignedTeacher(teacherUid))
+        && existing().teacherUid == teacherUid;
+      allow create: if isOwner(teacherUid)
+        && isActiveTeacher()
+        && isValidId(scheduleId)
+        && isValidTeachingSchedule(incoming(), teacherUid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(teacherUid)
+        && isActiveTeacher()
+        && isValidId(scheduleId)
+        && isValidTeachingSchedule(incoming(), teacherUid)
+        && incoming().teacherUid == existing().teacherUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title',
+          'dayLabel',
+          'timeRange',
+          'meetLink',
+          'updatedAt'
+        ]);
+      allow delete: if isOwner(teacherUid)
+        && isActiveTeacher()
+        && isValidId(scheduleId)
+        && existing().teacherUid == teacherUid;
+    }
+
     // Write-once App Reviews (No client read/list/update/delete to protect user feedback privacy)
     match /reviews/{reviewId} {
       allow get, list, update, delete: if false;
@@ -468,7 +1013,7 @@ service cloud.firestore {
         ]);
     }
 
-    // Write-only Registration Confirmation Email Queue (no client read/list/update/delete)
+    // Write-only Registration Confirmation Email Queue (no client read/list/update/delete, no password)
     match /registration_emails/{emailId} {
       allow get, list, update, delete: if false;
       allow create: if isValidId(emailId)

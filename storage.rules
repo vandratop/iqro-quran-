@@ -1,0 +1,41 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Global default-deny rule
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isVerifiedStorageUser() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function hasActiveTeacherLink(studentUid) {
+      return isVerifiedStorageUser()
+        && firestore.exists(/databases/ai-studio-iqroqurandigital-28b2cf78-5525-45a0-a671-ccd977c75645/documents/teachers/$(request.auth.uid)/students/$(studentUid))
+        && firestore.get(/databases/ai-studio-iqroqurandigital-28b2cf78-5525-45a0-a671-ccd977c75645/documents/teachers/$(request.auth.uid)/students/$(studentUid)).data.status == 'active'
+        && firestore.exists(/databases/ai-studio-iqroqurandigital-28b2cf78-5525-45a0-a671-ccd977c75645/documents/userRoles/$(request.auth.uid))
+        && firestore.get(/databases/ai-studio-iqroqurandigital-28b2cf78-5525-45a0-a671-ccd977c75645/documents/userRoles/$(request.auth.uid)).data.status == 'active'
+        && firestore.get(/databases/ai-studio-iqroqurandigital-28b2cf78-5525-45a0-a671-ccd977c75645/documents/userRoles/$(request.auth.uid)).data.role in ['guru_admin', 'kepala_sekolah', 'admin'];
+    }
+
+    // Recitation submission audio files: stored in Firebase Storage (never Base64 in Firestore)
+    match /users/{studentUid}/submissions/{submissionId}/{fileName} {
+      allow get: if isVerifiedStorageUser()
+        && (request.auth.uid == studentUid || hasActiveTeacherLink(studentUid));
+      allow list: if isVerifiedStorageUser()
+        && (request.auth.uid == studentUid || hasActiveTeacherLink(studentUid));
+      allow create: if isVerifiedStorageUser()
+        && request.auth.uid == studentUid
+        && studentUid.matches('^[a-zA-Z0-9_\\-]{1,128}$')
+        && submissionId.matches('^[a-zA-Z0-9_\\-]{1,128}$')
+        && fileName.matches('^[a-zA-Z0-9._\\-]{1,64}$')
+        && request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 15 * 1024 * 1024
+        && request.resource.contentType.matches('audio/.*');
+      allow update, delete: if false;
+    }
+  }
+}

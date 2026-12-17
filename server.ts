@@ -295,7 +295,7 @@ async function startServer() {
       "Content-Security-Policy",
       [
         `frame-ancestors 'self' https://*.pinet.com https://*.minepi.com https://aistudio.google.com https://*.google.com https://*.googleusercontent.com ${ALLOWED_APP_ORIGINS_STR}`,
-        `connect-src 'self' ws: wss: https://socialchain.app https://sdk.minepi.com https://*.minepi.com https://*.pinet.com https://*.googleapis.com https://googleapis.com https://apis.google.com https://accounts.google.com https://www.google.com https://*.gstatic.com https://*.firebaseapp.com https://*.firebaseio.com https://*.firebase.com ${ALLOWED_APP_ORIGINS_STR} https://api.alquran.cloud https://cdn.islamic.network https://everyayah.com https://www.mp3quran.net https://mp3quran.net https://*.mp3quran.net https://win.holol.com https://esm.sh https://raw.githubusercontent.com https://github.com https://cdn.tailwindcss.com https://fonts.googleapis.com https://fonts.gstatic.com`,
+        `connect-src 'self' ws: wss: https://socialchain.app https://sdk.minepi.com https://*.minepi.com https://*.pinet.com https://*.googleapis.com https://googleapis.com https://apis.google.com https://accounts.google.com https://www.google.com https://*.gstatic.com https://*.firebaseapp.com https://*.firebaseio.com https://*.firebase.com https://*.firebasestorage.app https://firebasestorage.googleapis.com ${ALLOWED_APP_ORIGINS_STR} https://api.alquran.cloud https://cdn.islamic.network https://everyayah.com https://www.mp3quran.net https://mp3quran.net https://*.mp3quran.net https://win.holol.com https://esm.sh https://raw.githubusercontent.com https://github.com https://cdn.tailwindcss.com https://fonts.googleapis.com https://fonts.gstatic.com`,
       ].join("; ")
     );
     if (
@@ -442,11 +442,25 @@ async function startServer() {
   });
 
   app.post("/api/login", (req, res) => {
-    const { username, password } = req.body;
-    const ADMIN_USERNAME = process.env.ADMIN_USERNAME;
-    const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
+    const username = typeof req.body?.username === "string" ? req.body.username.trim() : "";
+    const password = typeof req.body?.password === "string" ? req.body.password : "";
+    const ADMIN_USERNAME = process.env.ADMIN_USERNAME?.trim() || "";
+    const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD?.trim() || "";
 
-    if (username === ADMIN_USERNAME && password === ADMIN_PASSWORD) {
+    if (!ADMIN_USERNAME || !ADMIN_PASSWORD || !username || !password) {
+      res.status(401).json({ success: false, message: "Invalid credentials" });
+      return;
+    }
+
+    const userDigest = crypto.createHash("sha256").update(username, "utf8").digest();
+    const expectedUserDigest = crypto.createHash("sha256").update(ADMIN_USERNAME, "utf8").digest();
+    const passDigest = crypto.createHash("sha256").update(password, "utf8").digest();
+    const expectedPassDigest = crypto.createHash("sha256").update(ADMIN_PASSWORD, "utf8").digest();
+
+    if (
+      crypto.timingSafeEqual(userDigest, expectedUserDigest) &&
+      crypto.timingSafeEqual(passDigest, expectedPassDigest)
+    ) {
       res.json({ success: true, message: "Login successful" });
     } else {
       res.status(401).json({ success: false, message: "Invalid credentials" });

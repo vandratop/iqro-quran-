@@ -51,6 +51,7 @@ import HijaiyahPage from './pages/HijaiyahPage';
 import OfflineIndicator from './components/ui/OfflineIndicator';
 import MenuGuideModal, { MenuGuideTab } from './components/ui/MenuGuideModal';
 import AskIqdSvgIcon from './components/ui/AskIqdIcon';
+import TtsSetupModal from './components/ui/TtsSetupModal';
 
 // Custom Emoji Icon component for 🗣️
 const SpeakingHeadIcon: React.FC<{ className?: string }> = ({ className }) => (
@@ -167,6 +168,7 @@ const App: React.FC = () => {
                       <PiAuthProvider>
                         <HashRouter>
                           <AppRoutes />
+                          <TtsSetupModal />
                         </HashRouter>
                       </PiAuthProvider>
                     </ApiHealthProvider>
