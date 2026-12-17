@@ -1,7 +1,21 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
-import { HeartHandshake, Heart, ClipboardCheck, ArrowRight, BookOpen, Award, BarChart3 } from 'lucide-react';
+import {
+  HeartHandshake,
+  Heart,
+  ClipboardCheck,
+  ArrowRight,
+  BookOpen,
+  Award,
+  BarChart3,
+  GraduationCap,
+  Mic,
+  AudioLines,
+  Box,
+  BookHeart,
+  ScrollText,
+} from 'lucide-react';
 import AskIqdSvgIcon from '../components/ui/AskIqdIcon';
 import { useLastLearning } from '../hooks/useLastLearning';
 import { triggerHaptic } from '../utils/haptics';
@@ -39,6 +53,57 @@ const Dashboard: React.FC = () => {
       arabicSub: undefined,
     };
   })();
+
+  const mainMenuItems = [
+    {
+      to: '/iqro',
+      icon: BookOpen,
+      label: t('dashboardMenuIqroLabel' as TranslationKeys),
+      desc: t('dashboardMenuIqroDesc' as TranslationKeys),
+    },
+    {
+      to: '/guru-ngaji',
+      icon: GraduationCap,
+      label: t('dashboardMenuKelasLabel' as TranslationKeys),
+      desc: t('dashboardMenuKelasDesc' as TranslationKeys),
+    },
+    {
+      to: '/mushaf',
+      icon: BookOpen,
+      label: t('dashboardMenuMushafLabel' as TranslationKeys),
+      desc: t('dashboardMenuMushafDesc' as TranslationKeys),
+    },
+    {
+      to: '/setoran-berhadiah',
+      icon: Mic,
+      label: t('dashboardMenuSetoranLabel' as TranslationKeys),
+      desc: t('dashboardMenuSetoranDesc' as TranslationKeys),
+    },
+    {
+      to: '/murotal',
+      icon: AudioLines,
+      label: t('dashboardMenuMurotalLabel' as TranslationKeys),
+      desc: t('dashboardMenuMurotalDesc' as TranslationKeys),
+    },
+    {
+      to: '/makhraj-3d',
+      icon: Box,
+      label: t('dashboardMenuMakhraj3dLabel' as TranslationKeys),
+      desc: t('dashboardMenuMakhraj3dDesc' as TranslationKeys),
+    },
+    {
+      to: '/doa',
+      icon: BookHeart,
+      label: t('dashboardMenuDoaLabel' as TranslationKeys),
+      desc: t('dashboardMenuDoaDesc' as TranslationKeys),
+    },
+    {
+      to: '/tafsir',
+      icon: ScrollText,
+      label: t('dashboardMenuTafsirLabel' as TranslationKeys),
+      desc: t('dashboardMenuTafsirDesc' as TranslationKeys),
+    },
+  ];
 
   return (
     <div dir={isRTL ? 'rtl' : 'ltr'} className="space-y-6 sm:space-y-8 w-full min-w-0 max-w-6xl mx-auto">
@@ -122,7 +187,42 @@ const Dashboard: React.FC = () => {
         </div>
       </section>
 
-      {/* 2. Refleksi Hari Ini (directly below primary hero card) */}
+      {/* 2. Main Learning Menu (8 feature boxes positioned directly above Refleksi Hari Ini) */}
+      <section aria-labelledby="dashboard-main-menu-heading" className="space-y-3 sm:space-y-4 min-w-0">
+        <h2
+          id="dashboard-main-menu-heading"
+          className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white tracking-tight"
+        >
+          {t('mainLearningMenuHeading' as TranslationKeys)}
+        </h2>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+          {mainMenuItems.map((item) => {
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.to}
+                to={item.to}
+                onClick={() => triggerHaptic('tap')}
+                className="group rounded-2xl bg-white dark:bg-[#1a2232] border border-slate-200 dark:border-slate-700/80 hover:border-emerald-500 dark:hover:border-emerald-400 p-4 sm:p-5 shadow-sm hover:shadow-md transition-all flex flex-col items-start gap-2.5 text-start min-h-[118px]"
+              >
+                <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                  <Icon className="w-5 h-5" />
+                </div>
+                <div className="min-w-0 w-full space-y-1">
+                  <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white leading-snug break-words">
+                    {item.label}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-snug break-words">
+                    {item.desc}
+                  </p>
+                </div>
+              </Link>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 3. Refleksi Hari Ini */}
       <ReflectionOfTheDay />
 
       {/* 3. Monitor Learning Progress Box Button */}

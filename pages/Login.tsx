@@ -93,6 +93,7 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
   } = useTranslation();
   const { signInAsGuest, clearAuthError } = usePiAuth();
   const {
+    firebaseUser,
     signInWithGoogleWithResult,
     isSigningIn: isFirebaseGoogleSigningIn,
   } = useFirebase();
@@ -163,6 +164,48 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
       stopWebSpeech();
     };
   }, []);
+
+  useEffect(() => {
+    if (!firebaseUser) return;
+    let isRedirectCompletion = false;
+    try {
+      isRedirectCompletion =
+        sessionStorage.getItem('iqro_google_redirect_completed_v1') === '1';
+      if (isRedirectCompletion) {
+        sessionStorage.removeItem('iqro_google_redirect_completed_v1');
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    if (!isRedirectCompletion) return;
+
+    let active = true;
+    setIsSubmittingAuth(true);
+    void syncFirebaseGoogleUser(firebaseUser)
+      .then(() => {
+        if (!active) return;
+        triggerHaptic('success');
+        stopWebSpeech();
+        clearAuthError();
+        onLogin();
+        navigate('/');
+      })
+      .catch((err) => {
+        if (!active) return;
+        setAuthError(
+          err instanceof AccountApiError
+            ? mapAccountError(err)
+            : t('authErrGoogleFailed' as TranslationKeys)
+        );
+      })
+      .finally(() => {
+        if (active) setIsSubmittingAuth(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [firebaseUser]);
 
   useEffect(() => {
     if (!legalModal) return;
@@ -360,7 +403,8 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
       if (!result.user) {
         if (
           result.errorCode !== 'auth/popup-closed-by-user' &&
-          result.errorCode !== 'auth/cancelled-popup-request'
+          result.errorCode !== 'auth/cancelled-popup-request' &&
+          result.errorCode !== 'auth/redirect-initiated'
         ) {
           setAuthError(result.errorMessage || t('authErrGoogleFailed' as TranslationKeys));
         }
@@ -561,10 +605,11 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
   return (
     <div
       dir={isRTL ? 'rtl' : 'ltr'}
-      className="relative flex flex-col items-center justify-between min-h-screen bg-soft-white dark:bg-dark-blue px-4 pt-16 pb-6 sm:p-6"
+      className="relative flex flex-col items-center justify-between min-h-[calc(100vh-8rem)] bg-soft-white dark:bg-dark-blue px-2 sm:px-6 py-4"
     >
       {/* Top-Right Translate Language Dropdown */}
-      <div ref={langMenuRef} className="fixed top-4 right-4 z-50">
+      <div className="w-full max-w-md flex justify-end mb-2">
+      <div ref={langMenuRef} className="relative z-30">
         <button
           type="button"
           onClick={() => {
@@ -659,6 +704,7 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
             )}
           </div>
         )}
+      </div>
       </div>
 
       {/* Main Login Card */}

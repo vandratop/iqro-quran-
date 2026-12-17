@@ -2,7 +2,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, Info, Volume2, X, Eye, EyeOff } from 'lucide-react';
 import { HIJAIYAH_LETTERS, HijaiyahLetter } from '../data/hijaiyahData';
-import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
+import { useTranslation, TranslationKeys, languages } from '../contexts/LanguageContext';
+import { enStrings } from '../locales/en';
+import { idStrings } from '../locales/id';
+import { translateTexts } from '../services/geminiService';
 import {
   resolveAccentLocale,
   speakWithWebSpeech,
@@ -17,6 +20,7 @@ const HijaiyahPage: React.FC = () => {
   const [activeLetterId, setActiveLetterId] = useState<number | null>(null);
   const [playbackHint, setPlaybackHint] = useState<string | null>(null);
   const [selectedMakhraj, setSelectedMakhraj] = useState<HijaiyahLetter | null>(null);
+  const [makhrajOverrides, setMakhrajOverrides] = useState<Record<string, string>>({});
 
   const sessionTokenRef = useRef(0);
 
@@ -26,6 +30,24 @@ const HijaiyahPage: React.FC = () => {
       stopWebSpeech();
     };
   }, []);
+
+  useEffect(() => {
+    setMakhrajOverrides({});
+  }, [currentLanguage]);
+
+  useEffect(() => {
+    if (!selectedMakhraj) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        sessionTokenRef.current += 1;
+        stopWebSpeech();
+        setActiveLetterId(null);
+        setSelectedMakhraj(null);
+      }
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [selectedMakhraj]);
 
   const handlePlayLetterSequence = async (letter: HijaiyahLetter) => {
     const token = ++sessionTokenRef.current;
@@ -103,17 +125,54 @@ const HijaiyahPage: React.FC = () => {
     }
   };
 
+  const resolveMakhrajText = async (letter: HijaiyahLetter): Promise<string> => {
+    const cached = makhrajOverrides[letter.makhrajKey];
+    if (cached) return cached;
+
+    const currentText = t(letter.makhrajKey);
+    const englishSource = enStrings[letter.makhrajKey];
+    const needsDynamicTranslate =
+      currentLanguage !== 'en' &&
+      currentLanguage !== 'id' &&
+      Boolean(englishSource) &&
+      currentText.trim() === englishSource.trim();
+
+    if (!needsDynamicTranslate) {
+      return currentText;
+    }
+
+    try {
+      const langName =
+        languages.find((l) => l.code === currentLanguage)?.name || currentLanguage;
+      const sourceText = englishSource || idStrings[letter.makhrajKey] || currentText;
+      const translated = await translateTexts({ [letter.makhrajKey]: sourceText }, langName);
+      const nextText = translated[letter.makhrajKey];
+      if (nextText && nextText.trim()) {
+        setMakhrajOverrides((prev) => ({
+          ...prev,
+          [letter.makhrajKey]: nextText.trim(),
+        }));
+        return nextText.trim();
+      }
+    } catch {
+      // Keep existing fallback gracefully when offline
+    }
+    return currentText;
+  };
+
   const speakMakhrajGuide = async (letter: HijaiyahLetter) => {
     const token = ++sessionTokenRef.current;
     stopWebSpeech();
     setActiveLetterId(letter.id);
     setPlaybackHint(null);
 
-    const guideText = t(letter.makhrajKey);
-    const userLocale = await resolveAccentLocale({
-      selectedLangCode: currentLanguage,
-      hasExplicitTarget: true,
-    });
+    const [guideText, userLocale] = await Promise.all([
+      resolveMakhrajText(letter),
+      resolveAccentLocale({
+        selectedLangCode: currentLanguage,
+        hasExplicitTarget: true,
+      }),
+    ]);
     if (sessionTokenRef.current !== token) return;
 
     await speakWithWebSpeech({
@@ -309,7 +368,7 @@ const HijaiyahPage: React.FC = () => {
             </div>
 
             <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed bg-slate-50 dark:bg-slate-900/60 p-4 rounded-xl border border-slate-200 dark:border-slate-700">
-              {t(selectedMakhraj.makhrajKey)}
+              {makhrajOverrides[selectedMakhraj.makhrajKey] || t(selectedMakhraj.makhrajKey)}
             </p>
 
             <div className="flex flex-wrap items-center justify-end gap-2 pt-1">

@@ -44,7 +44,7 @@ const Welcome: React.FC<{ onFinish: () => void }> = ({ onFinish }) => {
         const navigateTimer = setTimeout(() => {
             stopWebSpeech();
             onFinish();
-            navigate('/login');
+            navigate('/');
         }, totalTypingDuration);
 
         return () => clearTimeout(navigateTimer);
