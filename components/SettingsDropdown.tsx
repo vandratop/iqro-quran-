@@ -18,9 +18,9 @@ import {
   Vibrate,
   ShieldCheck,
   ChevronDown,
+  LogIn,
 } from 'lucide-react';
 import { triggerHaptic } from '../utils/haptics';
-import { usePiAuth } from '../contexts/PiAuthContext';
 import { useFirebase } from '../contexts/FirebaseContext';
 import { useUserAccount } from '../contexts/UserAccountContext';
 import type { TranslationKeys } from '../contexts/LanguageContext';
@@ -50,7 +50,6 @@ const SettingsDropdown: React.FC<SettingsDropdownProps> = ({
     toggleHaptics,
   } = useUI();
   const { changeLanguage, currentLanguage, isRTL, isLoading, translationError, t } = useTranslation();
-  const { piUser } = usePiAuth();
   const { firebaseUser } = useFirebase();
   const { currentAccount } = useUserAccount();
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -175,16 +174,7 @@ const SettingsDropdown: React.FC<SettingsDropdownProps> = ({
         <div className="space-y-3.5 pt-3">
           {isLoggedIn && (
             <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-gray-100/90 dark:bg-dark-blue border border-gray-200/80 dark:border-gray-700 text-xs">
-              {piUser ? (
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-[#7030A0] text-amber-300 font-bold text-xs shrink-0">
-                    π
-                  </span>
-                  <span className="font-semibold text-gray-800 dark:text-white truncate">
-                    @{piUser.username}
-                  </span>
-                </div>
-              ) : currentAccount ? (
+              {currentAccount ? (
                 <div className="flex items-center gap-2 min-w-0">
                   <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-dark text-white font-bold text-[10px] shrink-0 uppercase">
                     {currentAccount.username[0]}
@@ -216,7 +206,7 @@ const SettingsDropdown: React.FC<SettingsDropdownProps> = ({
                   {t('guestModeLabel' as TranslationKeys)}
                 </span>
               )}
-              {(piUser || currentAccount || firebaseUser) && (
+              {(currentAccount || firebaseUser) && (
                 <ShieldCheck size={14} className="text-emerald-dark dark:text-emerald-light shrink-0" />
               )}
             </div>
@@ -417,10 +407,26 @@ const SettingsDropdown: React.FC<SettingsDropdownProps> = ({
             <>
               <div className="border-t border-gray-200 dark:border-gray-700" />
               <button
-                onClick={handleLogout}
-                className="w-full flex items-center justify-center gap-2 px-3 py-2 text-sm font-semibold text-red-600 bg-red-500/10 rounded-lg hover:bg-red-500/20 transition"
+                type="button"
+                onClick={() => {
+                  onClose();
+                  handleLogout();
+                }}
+                className={`w-full flex items-center justify-center gap-2 px-3 py-2 text-sm font-semibold rounded-lg transition ${
+                  currentAccount || firebaseUser
+                    ? 'text-red-600 bg-red-500/10 hover:bg-red-500/20'
+                    : 'text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20'
+                }`}
               >
-                <LogOut size={16} /> {t('logout')}
+                {currentAccount || firebaseUser ? (
+                  <>
+                    <LogOut size={16} /> {t('logout')}
+                  </>
+                ) : (
+                  <>
+                    <LogIn size={16} /> {t('loginNavLabel' as TranslationKeys)}
+                  </>
+                )}
               </button>
             </>
           )}
