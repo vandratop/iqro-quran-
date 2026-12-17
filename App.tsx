@@ -1,8 +1,8 @@
 
 import React, { useState, useEffect } from 'react';
-import { HashRouter, Routes, Route, useLocation, Link, Navigate, Outlet } from 'react-router-dom';
+import { HashRouter, Routes, Route, useLocation, useNavigate, Link, Navigate, Outlet } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { HomeIcon, BookOpen, Mic, Headphones, BookHeart, Menu, X, Cog, Bookmark, Mail, Heart, HeartHandshake, ShieldCheck, FileText, HelpCircle, Users, Accessibility, Award, Download, BarChart3, GraduationCap, ChevronDown, Music, Tv, Globe, Sparkles, Box } from 'lucide-react'; // Import icons
+import { HomeIcon, BookOpen, Mic, Headphones, BookHeart, Menu, X, Cog, Bookmark, Mail, Heart, HeartHandshake, ShieldCheck, FileText, HelpCircle, Users, Accessibility, Award, Download, BarChart3, GraduationCap, ChevronDown, Music, Tv, Globe, Sparkles, Box, LogIn } from 'lucide-react'; // Import icons
 
 import { ThemeProvider, useTheme } from './contexts/ThemeContext';
 import { BookmarkProvider } from './contexts/BookmarkContext';
@@ -185,11 +185,12 @@ const App: React.FC = () => {
 
 const AppRoutes: React.FC = () => {
   const location = useLocation();
-  const [isLoggedIn, setIsLoggedIn] = useState<boolean | null>(null);
+  const navigate = useNavigate();
+  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(true);
   const [hasSeenWelcome, setHasSeenWelcome] = useState(sessionStorage.getItem('hasSeenWelcome') === 'true');
-  const { piUser, signOut } = usePiAuth();
-  const { firebaseUser, signOutFirebase } = useFirebase();
-  const { currentAccount, logoutAccount } = useUserAccount();
+  const { signOut } = usePiAuth();
+  const { signOutFirebase } = useFirebase();
+  const { logoutAccount } = useUserAccount();
   const isLoggingOutRef = React.useRef(false);
 
   const isPrivateAdminRoute =
@@ -197,21 +198,15 @@ const AppRoutes: React.FC = () => {
 
   useEffect(() => {
     if (isLoggingOutRef.current) return;
-    const hasActiveAuthSession =
-      Boolean(piUser) || Boolean(currentAccount) || Boolean(firebaseUser);
-    if (hasActiveAuthSession) {
-      try {
-        if (localStorage.getItem('isLoggedIn') !== 'true') {
-          localStorage.setItem('isLoggedIn', 'true');
-        }
-      } catch {
-        // Ignore storage errors
+    try {
+      if (localStorage.getItem('isLoggedIn') !== 'true') {
+        localStorage.setItem('isLoggedIn', 'true');
       }
+    } catch {
+      // Ignore storage errors
     }
-    const loggedIn =
-      localStorage.getItem('isLoggedIn') === 'true' || hasActiveAuthSession;
-    setIsLoggedIn(loggedIn);
-  }, [piUser, currentAccount, firebaseUser]);
+    setIsLoggedIn(true);
+  }, []);
 
   const handleLogin = () => {
     try {
@@ -232,11 +227,15 @@ const AppRoutes: React.FC = () => {
       }
       await signOut();
       logoutAccount();
-      localStorage.removeItem('isLoggedIn');
+      try {
+        localStorage.setItem('isLoggedIn', 'true');
+      } catch {
+        // Ignore storage errors
+      }
       sessionStorage.removeItem('hasSeenFamilyPrayerPopup');
       sessionStorage.removeItem('hasSeenMenuGuidePopup');
-      sessionStorage.removeItem('hasSeenWelcome');
-      setIsLoggedIn(false);
+      setIsLoggedIn(true);
+      navigate('/login');
     } finally {
       window.setTimeout(() => {
         isLoggingOutRef.current = false;
@@ -266,25 +265,12 @@ const AppRoutes: React.FC = () => {
         >
           <Welcome onFinish={() => setHasSeenWelcome(true)} />
         </motion.div>
-      ) : !isLoggedIn ? (
-        <motion.div
-          key="login"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.5 }}
-          className="h-full"
-        >
-          <Routes>
-            <Route path="/login" element={<Login onLogin={handleLogin} />} />
-            <Route path="*" element={<Navigate to="/login" />} />
-          </Routes>
-        </motion.div>
       ) : (
         <div className="h-full">
           <Routes>
             <Route element={<MainLayout isLoggedIn={isLoggedIn} handleLogout={handleLogout} />}>
               <Route path="/" element={<Dashboard />} />
+              <Route path="/login" element={<Login onLogin={handleLogin} />} />
               <Route path="/mushaf" element={<Mushaf />} />
               <Route path="/surah/:number" element={<SurahDetail />} />
               <Route path="/juz/:number" element={<JuzDetail />} />
@@ -551,6 +537,14 @@ const Header: React.FC<HeaderProps> = ({ onMenuClick, onSettingsClick, onOpenGui
                 >
                     <HelpCircle className="h-5 w-5 sm:h-6 sm:w-6 text-emerald-dark dark:text-emerald-light" />
                 </button>
+                <Link
+                    to="/login"
+                    className="p-1.5 sm:p-2 rounded-full hover:bg-gray-200 dark:hover:bg-dark-blue-card min-h-[36px] min-w-[36px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center"
+                    aria-label={t('loginNavLabel' as TranslationKeys)}
+                    title={t('loginNavLabel' as TranslationKeys)}
+                >
+                    <LogIn className="h-5 w-5 sm:h-6 sm:w-6 text-emerald-dark dark:text-emerald-light" />
+                </Link>
                 <button
                     type="button"
                     className="p-1.5 sm:p-2 rounded-full hover:bg-gray-200 dark:hover:bg-dark-blue-card min-h-[36px] min-w-[36px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center"
@@ -613,7 +607,7 @@ const Sidebar: React.FC<{ isSidebarOpen: boolean; setSidebarOpen: (isOpen: boole
 
     const staticItems = [
         { path: '/bookmarks', icon: Bookmark, label: t('bookmark' as TranslationKeys) },
-        { type: 'link', href: 'mailto:hijr.time+qoriquran@gmail.com', icon: Mail, label: t('contactUs' as TranslationKeys) },
+        { type: 'link', href: 'mailto:hijr.time+iqroquran@gmail.com', icon: Mail, label: t('contactUs' as TranslationKeys) },
         { type: 'link', href: 'https://sociabuzz.com/syukrankatsiron/tribe', icon: Heart, label: t('supportUs' as TranslationKeys) },
         { path: '/privacy', icon: ShieldCheck, label: t('privacyPolicy' as TranslationKeys) },
         { path: '/terms', icon: FileText, label: t('termsOfService' as TranslationKeys) },
