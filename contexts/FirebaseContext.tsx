@@ -4,6 +4,7 @@ import {
   GoogleAuthProvider,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   User,
 } from 'firebase/auth';
@@ -47,6 +48,8 @@ interface FirebaseContextValue {
   signOutFirebase: () => Promise<void>;
   syncNowWithCloud: () => Promise<boolean>;
 }
+
+const GOOGLE_REDIRECT_PENDING_KEY = 'iqro_google_redirect_pending_v1';
 
 const FirebaseContext = getSingletonContext<FirebaseContextValue | undefined>(
   'firebase',
@@ -123,7 +126,51 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, []);
 
   useEffect(() => {
-    void getRedirectResult(auth).catch(() => undefined);
+    void getRedirectResult(auth)
+      .then((result) => {
+        try {
+          sessionStorage.removeItem(GOOGLE_REDIRECT_PENDING_KEY);
+        } catch {
+          // Ignore storage error
+        }
+        if (result) {
+          try {
+            sessionStorage.setItem('iqro_google_redirect_completed_v1', '1');
+          } catch {
+            // Ignore storage error
+          }
+          const credential = GoogleAuthProvider.credentialFromResult(result);
+          if (credential?.accessToken) {
+            setWorkspaceAccessToken(
+              credential.accessToken,
+              result.user.email || result.user.providerData?.[0]?.email || null
+            );
+          } else {
+            setWorkspaceLoginHint(
+              result.user.email || result.user.providerData?.[0]?.email || null
+            );
+          }
+        }
+      })
+      .catch((err: any) => {
+        let wasPending = false;
+        try {
+          wasPending = sessionStorage.getItem(GOOGLE_REDIRECT_PENDING_KEY) === '1';
+          sessionStorage.removeItem(GOOGLE_REDIRECT_PENDING_KEY);
+        } catch {
+          // Ignore storage error
+        }
+        if (wasPending) {
+          const code = typeof err?.code === 'string' ? err.code : '';
+          if (
+            code !== 'auth/popup-closed-by-user' &&
+            code !== 'auth/cancelled-popup-request'
+          ) {
+            setCloudSyncError('Google sign-in could not be completed. Please try again.');
+          }
+        }
+      });
+
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
       setAuthReady(true);
@@ -261,7 +308,32 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           primaryCode === 'auth/access-denied' ||
           primaryCode === 'auth/admin-restricted-operation'
         ) {
-          result = await signInWithPopup(auth, buildProvider(false));
+          try {
+            result = await signInWithPopup(auth, buildProvider(false));
+          } catch (secondaryErr: any) {
+            const secCode = typeof secondaryErr?.code === 'string' ? secondaryErr.code : '';
+            if (secCode === 'auth/popup-blocked' || secCode === 'auth/internal-error') {
+              try {
+                sessionStorage.setItem(GOOGLE_REDIRECT_PENDING_KEY, '1');
+              } catch {
+                // Ignore storage error
+              }
+              await signInWithRedirect(auth, buildProvider(false));
+              return { user: null, errorCode: 'auth/redirect-initiated' };
+            }
+            throw secondaryErr;
+          }
+        } else if (
+          primaryCode === 'auth/popup-blocked' ||
+          primaryCode === 'auth/internal-error'
+        ) {
+          try {
+            sessionStorage.setItem(GOOGLE_REDIRECT_PENDING_KEY, '1');
+          } catch {
+            // Ignore storage error
+          }
+          await signInWithRedirect(auth, buildProvider(true));
+          return { user: null, errorCode: 'auth/redirect-initiated' };
         } else {
           throw primaryErr;
         }

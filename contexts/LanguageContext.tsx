@@ -58,7 +58,7 @@ const LanguageContext = getSingletonContext<LanguageContextType | undefined>(
   'language',
   undefined
 );
-const PER_LANG_CACHE_PREFIX = 'iqro_lang_cache_v3_';
+const PER_LANG_CACHE_PREFIX = 'iqro_lang_cache_v4_';
 const EXPLICIT_LANG_FLAG = 'iqro_lang_explicit_v2';
 
 function getInitialLanguageCode(): LanguageCode {
@@ -403,8 +403,15 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
 
       for (const key of allKeys) {
         const val = combinedInitial[key];
-        if (typeof val !== 'string' || val.trim().length === 0) {
-          missingEntries[key] = idStrings[key];
+        const enVal = enStrings[key];
+        const isUntranslatedEnglishCopy =
+          langCode !== 'en' &&
+          typeof val === 'string' &&
+          typeof enVal === 'string' &&
+          val.trim() === enVal.trim() &&
+          (key.startsWith('hijaiyahMakhraj_') || enVal.trim().length >= 20);
+        if (typeof val !== 'string' || val.trim().length === 0 || isUntranslatedEnglishCopy) {
+          missingEntries[key] = enVal || idStrings[key];
         }
       }
 
