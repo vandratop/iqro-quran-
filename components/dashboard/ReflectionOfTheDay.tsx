@@ -19,12 +19,35 @@ import {
 
 const DAILY_REFLECTION_STORAGE_KEY = 'daily_reflection_ayah';
 
+// Curated global ayah IDs focused on rahmat, sustenance, ibadah, tauhid, and inner peace:
+// 2:186 (193), 2:286 (293), 3:139 (432), 9:51 (1286), 13:28 (1735), 14:7 (1757),
+// 16:97 (1998), 29:69 (3409), 39:53 (4111), 55:13 (4914), 65:2 (5219), 65:3 (5220),
+// 93:5 (6084), 94:5 (6095), 94:6 (6096), 112:1 (6222)
+const CURATED_REFLECTION_AYAHS: readonly number[] = [
+  193, 293, 432, 1286, 1735, 1757, 1998, 3409, 4111, 4914, 5219, 5220, 6084, 6095, 6096, 6222,
+];
+
 function getTodayDateKey(): string {
   const now = new Date();
   const year = now.getFullYear();
   const month = String(now.getMonth() + 1).padStart(2, '0');
   const day = String(now.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
+}
+
+function getDailyCuratedAyahNumber(): number {
+  const now = new Date();
+  const daySeed = Math.floor(now.getTime() / 86_400_000);
+  return CURATED_REFLECTION_AYAHS[daySeed % CURATED_REFLECTION_AYAHS.length];
+}
+
+function pickNextCuratedAyahNumber(excludeAyah?: number): number {
+  const pool =
+    excludeAyah !== undefined
+      ? CURATED_REFLECTION_AYAHS.filter((id) => id !== excludeAyah)
+      : [...CURATED_REFLECTION_AYAHS];
+  const candidates = pool.length > 0 ? pool : [...CURATED_REFLECTION_AYAHS];
+  return candidates[Math.floor(Math.random() * candidates.length)];
 }
 
 const ReflectionOfTheDay: React.FC = () => {
@@ -70,7 +93,10 @@ const ReflectionOfTheDay: React.FC = () => {
         const cachedRaw = localStorage.getItem(DAILY_REFLECTION_STORAGE_KEY);
         if (cachedRaw) {
           const cached = JSON.parse(cachedRaw);
-          if (cached?.date === todayKey && cached?.ayah?.arabic) {
+          const isCurated =
+            typeof cached?.ayah?.number === 'number' &&
+            CURATED_REFLECTION_AYAHS.includes(cached.ayah.number);
+          if (cached?.date === todayKey && cached?.ayah?.arabic && isCurated) {
             cachedAyahNumber = cached.ayah.number;
             const hasRequestedEdition =
               targetEdition === 'id.indonesian' ||
@@ -94,6 +120,10 @@ const ReflectionOfTheDay: React.FC = () => {
       }
     }
 
+    const selectedAyahNumber = forceRandom
+      ? pickNextCuratedAyahNumber(reflection?.number)
+      : cachedAyahNumber ?? getDailyCuratedAyahNumber();
+
     try {
       if (forceRandom) {
         setRefreshing(true);
@@ -102,10 +132,7 @@ const ReflectionOfTheDay: React.FC = () => {
       }
       setError(null);
 
-      const ayahData = await fetchRandomAyah(
-        forceRandom ? undefined : cachedAyahNumber,
-        targetEdition
-      );
+      const ayahData = await fetchRandomAyah(selectedAyahNumber, targetEdition);
       setReflection(ayahData);
       try {
         localStorage.setItem(
@@ -122,7 +149,7 @@ const ReflectionOfTheDay: React.FC = () => {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [currentLanguage, stopAyahAudio, t]);
+  }, [currentLanguage, reflection?.number, stopAyahAudio, t]);
 
   useEffect(() => {
     void loadReflection(false);

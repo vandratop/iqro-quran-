@@ -59,6 +59,7 @@ const SyncStatusWidget: React.FC = () => {
   const {
     firebaseUser,
     isSyncingCloud,
+    syncStatus,
     cloudSyncError,
     syncNowWithCloud,
   } = useFirebase();
@@ -189,9 +190,21 @@ const SyncStatusWidget: React.FC = () => {
                   : t('syncStatusOffline' as TranslationKeys)}
               </span>
               {firebaseUser && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300">
+                <span
+                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                    syncStatus === 'syncing' || isSyncingCloud
+                      ? 'bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300'
+                      : syncStatus === 'offline' || !snapshot.isOnline
+                      ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300'
+                      : 'bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300'
+                  }`}
+                >
                   <Cloud size={11} />
-                  {t('cloudSyncConnectedBadge' as TranslationKeys)}
+                  {syncStatus === 'syncing' || isSyncingCloud
+                    ? t('syncStatusSyncingBadge' as TranslationKeys)
+                    : syncStatus === 'offline' || !snapshot.isOnline
+                    ? t('syncStatusOfflineBadge' as TranslationKeys)
+                    : t('syncStatusSyncedBadge' as TranslationKeys)}
                 </span>
               )}
             </div>
