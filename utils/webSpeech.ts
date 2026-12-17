@@ -123,6 +123,135 @@ export function isWebSpeechSupported(): boolean {
   );
 }
 
+export type TtsOsId = 'android' | 'ios' | 'windows' | 'macos' | 'linux' | 'other';
+export type TtsBrowserId = 'chrome' | 'firefox' | 'safari' | 'edge' | 'opera' | 'samsung' | 'other';
+
+export interface TtsRecommendationInfo {
+  os: TtsOsId;
+  osLabel: string;
+  browser: TtsBrowserId;
+  browserLabel: string;
+  primaryUrl: string;
+  primaryProviderType: 'os' | 'browser';
+  osUrl: string;
+  browserUrl: string;
+}
+
+export const TTS_UNAVAILABLE_EVENT = 'iqro-tts-unavailable';
+
+export interface TtsUnavailableDetail {
+  reason: 'unsupported' | 'no-voices' | 'engine-error';
+  lang: string;
+  isArabic: boolean;
+}
+
+export function detectOsAndBrowserTtsInfo(): TtsRecommendationInfo {
+  if (typeof navigator === 'undefined') {
+    return {
+      os: 'android',
+      osLabel: 'Android',
+      browser: 'chrome',
+      browserLabel: 'Google Chrome',
+      primaryUrl: 'https://play.google.com/store/apps/details?id=com.google.android.tts',
+      primaryProviderType: 'os',
+      osUrl: 'https://play.google.com/store/apps/details?id=com.google.android.tts',
+      browserUrl: 'https://chromewebstore.google.com/search/text%20to%20speech',
+    };
+  }
+
+  const ua = navigator.userAgent || '';
+  const platform = navigator.platform || '';
+  const maxTouch = typeof navigator.maxTouchPoints === 'number' ? navigator.maxTouchPoints : 0;
+
+  let os: TtsOsId = 'other';
+  let osLabel = 'Device OS';
+  let osUrl = 'https://play.google.com/store/apps/details?id=com.google.android.tts';
+
+  if (/Android/i.test(ua)) {
+    os = 'android';
+    osLabel = 'Android';
+    osUrl = 'https://play.google.com/store/apps/details?id=com.google.android.tts';
+  } else if (/iPhone|iPad|iPod/i.test(ua) || (/MacIntel/i.test(platform) && maxTouch > 1)) {
+    os = 'ios';
+    osLabel = 'iOS / iPadOS';
+    osUrl = 'https://support.apple.com/guide/iphone/hear-iphone-speak-the-screen-iph96b214f0/ios';
+  } else if (/Windows|Win32|Win64/i.test(ua)) {
+    os = 'windows';
+    osLabel = 'Windows';
+    osUrl = 'https://support.microsoft.com/windows/download-language-packs-for-windows-24d4e709-2b90-4a84-a9e8-2a1e2eb45225';
+  } else if (/Macintosh|Mac OS X/i.test(ua)) {
+    os = 'macos';
+    osLabel = 'macOS';
+    osUrl = 'https://support.apple.com/guide/mac-help/change-the-voice-your-mac-uses-to-speak-text-mchlp2290/mac';
+  } else if (/Linux/i.test(ua)) {
+    os = 'linux';
+    osLabel = 'Linux';
+    osUrl = 'https://support.google.com/chrome/answer/95464';
+  }
+
+  let browser: TtsBrowserId = 'other';
+  let browserLabel = 'Web Browser';
+  let browserUrl = 'https://chromewebstore.google.com/search/text%20to%20speech';
+
+  if (/SamsungBrowser/i.test(ua)) {
+    browser = 'samsung';
+    browserLabel = 'Samsung Internet';
+    browserUrl = 'https://play.google.com/store/apps/details?id=com.google.android.tts';
+  } else if (/EdgA|EdgiOS|Edg\//i.test(ua)) {
+    browser = 'edge';
+    browserLabel = 'Microsoft Edge';
+    browserUrl = 'https://microsoftedge.microsoft.com/addons/search/text%20to%20speech';
+  } else if (/OPR|Opera/i.test(ua)) {
+    browser = 'opera';
+    browserLabel = 'Opera';
+    browserUrl = 'https://addons.opera.com/en/search/?query=text+to+speech';
+  } else if (/Firefox|FxiOS/i.test(ua)) {
+    browser = 'firefox';
+    browserLabel = 'Mozilla Firefox';
+    browserUrl =
+      os === 'android'
+        ? 'https://play.google.com/store/apps/details?id=com.google.android.tts'
+        : 'https://addons.mozilla.org/firefox/search/?q=text+to+speech';
+  } else if (/Chrome|CriOS/i.test(ua)) {
+    browser = 'chrome';
+    browserLabel = 'Google Chrome';
+    browserUrl =
+      os === 'android'
+        ? 'https://play.google.com/store/apps/details?id=com.google.android.tts'
+        : os === 'ios'
+        ? osUrl
+        : 'https://chromewebstore.google.com/search/text%20to%20speech';
+  } else if (/Safari/i.test(ua)) {
+    browser = 'safari';
+    browserLabel = 'Apple Safari';
+    browserUrl =
+      os === 'ios'
+        ? 'https://support.apple.com/guide/iphone/hear-iphone-speak-the-screen-iph96b214f0/ios'
+        : 'https://support.apple.com/guide/mac-help/change-the-voice-your-mac-uses-to-speak-text-mchlp2290/mac';
+  }
+
+  const isMobileOs = os === 'android' || os === 'ios';
+  const primaryProviderType: 'os' | 'browser' =
+    isMobileOs || browser === 'safari' || browser === 'other' ? 'os' : 'browser';
+  const primaryUrl = primaryProviderType === 'os' ? osUrl : browserUrl;
+
+  return {
+    os,
+    osLabel,
+    browser,
+    browserLabel,
+    primaryUrl,
+    primaryProviderType,
+    osUrl,
+    browserUrl,
+  };
+}
+
+export function emitTtsUnavailable(detail: TtsUnavailableDetail): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent<TtsUnavailableDetail>(TTS_UNAVAILABLE_EVENT, { detail }));
+}
+
 export function detectNativeTtsEngine(): NativeTtsEngineInfo {
   if (typeof navigator === 'undefined') {
     return NATIVE_TTS_ENGINES[0];
@@ -440,12 +569,13 @@ export interface SpeakWebSpeechOptions {
   rate?: number;
   pitch?: number;
   volume?: number;
+  suppressUnavailablePopup?: boolean;
   onStart?: () => void;
   onEnd?: () => void;
   onBlocked?: () => void;
 }
 
-export type SpeakStatus = 'completed' | 'interrupted' | 'blocked' | 'unsupported';
+export type SpeakStatus = 'completed' | 'interrupted' | 'blocked' | 'unsupported' | 'unavailable';
 
 export async function speakWithWebSpeech(options: SpeakWebSpeechOptions): Promise<SpeakStatus> {
   const {
@@ -455,12 +585,16 @@ export async function speakWithWebSpeech(options: SpeakWebSpeechOptions): Promis
     rate = isArabic ? 0.88 : 0.95,
     pitch = 1,
     volume = 1,
+    suppressUnavailablePopup = false,
     onStart,
     onEnd,
     onBlocked,
   } = options;
 
   if (!isWebSpeechSupported()) {
+    if (!suppressUnavailablePopup) {
+      emitTtsUnavailable({ reason: 'unsupported', lang, isArabic });
+    }
     onEnd?.();
     return 'unsupported';
   }
@@ -512,7 +646,7 @@ export async function speakWithWebSpeech(options: SpeakWebSpeechOptions): Promis
     }
 
     const chunk = chunks[i];
-    const chunkResult = await new Promise<'ok' | 'interrupted' | 'blocked' | 'error'>((resolve) => {
+    const chunkResult = await new Promise<'ok' | 'interrupted' | 'blocked' | 'unavailable' | 'error'>((resolve) => {
       const utterance = new SpeechSynthesisUtterance(chunk);
       activeUtteranceRef = utterance;
       utterance.lang = utteranceLang;
@@ -524,7 +658,7 @@ export async function speakWithWebSpeech(options: SpeakWebSpeechOptions): Promis
       utterance.volume = volume;
 
       let settled = false;
-      const done = (result: 'ok' | 'interrupted' | 'blocked' | 'error') => {
+      const done = (result: 'ok' | 'interrupted' | 'blocked' | 'unavailable' | 'error') => {
         if (settled) return;
         settled = true;
         if (activeUtteranceRef === utterance) {
@@ -535,12 +669,24 @@ export async function speakWithWebSpeech(options: SpeakWebSpeechOptions): Promis
 
       const startWatchdog = window.setTimeout(() => {
         if (!hasStarted && !window.speechSynthesis.speaking && !window.speechSynthesis.pending) {
-          done('blocked');
+          done(voices.length === 0 ? 'unavailable' : 'blocked');
         }
       }, 900);
 
+      const silentEngineWatchdog = window.setTimeout(() => {
+        if (!hasStarted && voices.length === 0) {
+          try {
+            window.speechSynthesis.cancel();
+          } catch {
+            // Ignore cancel errors
+          }
+          done('unavailable');
+        }
+      }, 1500);
+
       utterance.onstart = () => {
         window.clearTimeout(startWatchdog);
+        window.clearTimeout(silentEngineWatchdog);
         if (!hasStarted) {
           hasStarted = true;
           onStart?.();
@@ -549,33 +695,56 @@ export async function speakWithWebSpeech(options: SpeakWebSpeechOptions): Promis
 
       utterance.onend = () => {
         window.clearTimeout(startWatchdog);
+        window.clearTimeout(silentEngineWatchdog);
         done('ok');
       };
 
       utterance.onerror = (event) => {
         window.clearTimeout(startWatchdog);
+        window.clearTimeout(silentEngineWatchdog);
         const errCode = event.error;
         if (errCode === 'interrupted' || errCode === 'canceled') {
           done('interrupted');
           return;
         }
-        if (errCode === 'not-allowed' || errCode === 'audio-busy') {
-          done('blocked');
+        if (
+          errCode === 'synthesis-unavailable' ||
+          errCode === 'voice-unavailable' ||
+          errCode === 'language-unavailable' ||
+          errCode === 'audio-hardware'
+        ) {
+          done('unavailable');
           return;
         }
-        done('error');
+        if (errCode === 'not-allowed' || errCode === 'audio-busy') {
+          done(voices.length === 0 ? 'unavailable' : 'blocked');
+          return;
+        }
+        done(voices.length === 0 || !selectedVoice ? 'unavailable' : 'error');
       };
 
       try {
         window.speechSynthesis.speak(utterance);
       } catch {
         window.clearTimeout(startWatchdog);
-        done('blocked');
+        window.clearTimeout(silentEngineWatchdog);
+        done(voices.length === 0 ? 'unavailable' : 'blocked');
       }
     });
 
     if (chunkResult === 'interrupted' || myToken !== activePlaybackToken) {
       return 'interrupted';
+    }
+    if (chunkResult === 'unavailable') {
+      if (!suppressUnavailablePopup) {
+        emitTtsUnavailable({
+          reason: voices.length === 0 ? 'no-voices' : 'engine-error',
+          lang: targetLocale,
+          isArabic,
+        });
+      }
+      onEnd?.();
+      return 'unavailable';
     }
     if (chunkResult === 'blocked') {
       onBlocked?.();
@@ -583,6 +752,13 @@ export async function speakWithWebSpeech(options: SpeakWebSpeechOptions): Promis
       return 'blocked';
     }
     if (chunkResult === 'error') {
+      if (!suppressUnavailablePopup && (voices.length === 0 || !selectedVoice)) {
+        emitTtsUnavailable({
+          reason: voices.length === 0 ? 'no-voices' : 'engine-error',
+          lang: targetLocale,
+          isArabic,
+        });
+      }
       onEnd?.();
       return 'blocked';
     }
@@ -598,6 +774,7 @@ export interface AutoSpeakOptions {
   isArabic?: boolean;
   rate?: number;
   forceEvenIfDisabled?: boolean;
+  suppressUnavailablePopupOnMount?: boolean;
   onStart?: () => void;
   onEnd?: () => void;
   onBlockedWaitingGesture?: () => void;
@@ -609,7 +786,12 @@ export interface AutoSpeakOptions {
  * a one-time passive interaction listener so the speech starts cleanly on first tap/key.
  */
 export function startAutoSpeak(options: AutoSpeakOptions): () => void {
-  const { forceEvenIfDisabled = false, onBlockedWaitingGesture, ...speakOptions } = options;
+  const {
+    forceEvenIfDisabled = false,
+    suppressUnavailablePopupOnMount = true,
+    onBlockedWaitingGesture,
+    ...speakOptions
+  } = options;
 
   if (!forceEvenIfDisabled && !isAutoSpeechEnabled()) {
     return () => {};
@@ -629,7 +811,7 @@ export function startAutoSpeak(options: AutoSpeakOptions): () => void {
   const handleFirstGesture = () => {
     removeGestureListeners();
     if (disposed) return;
-    void speakWithWebSpeech(speakOptions);
+    void speakWithWebSpeech({ ...speakOptions, suppressUnavailablePopup: false });
   };
 
   const attachGestureListeners = () => {
@@ -643,6 +825,7 @@ export function startAutoSpeak(options: AutoSpeakOptions): () => void {
 
   void speakWithWebSpeech({
     ...speakOptions,
+    suppressUnavailablePopup: suppressUnavailablePopupOnMount,
     onBlocked: () => {
       attachGestureListeners();
     },
