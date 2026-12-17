@@ -14,6 +14,7 @@ import {
   isGoogleOrGmailUser,
   isQuotaLimitError,
 } from '../utils/authHelpers';
+import { getVerifiedGeminiAuthToken } from '../utils/geminiAuthHeaders';
 
 interface AudioTranscribePanelProps {
   onSaveNote?: (kind: 'translation', title: string, summary: string) => Promise<void>;
@@ -223,6 +224,7 @@ const AudioTranscribePanel: React.FC<AudioTranscribePanelProps> = ({ onSaveNote 
       });
       liveAudioCtxRef.current = audioCtx;
 
+      const verifiedToken = await getVerifiedGeminiAuthToken();
       const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const ws = new WebSocket(`${wsProtocol}//${window.location.host}/api/gemini/live-transcribe`);
       liveWsRef.current = ws;
@@ -260,7 +262,7 @@ const AudioTranscribePanel: React.FC<AudioTranscribePanelProps> = ({ onSaveNote 
           JSON.stringify({
             type: 'start',
             languageCodes: languageHint ? HINT_TO_BCP47[languageHint] || [] : [],
-            authMode,
+            ...(verifiedToken ? { token: verifiedToken, authMode } : { authMode: 'guest' }),
           })
         );
       };
