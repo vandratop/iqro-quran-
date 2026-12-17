@@ -221,16 +221,28 @@ const GoogleDriveSyncPanel: React.FC<GoogleDriveSyncPanelProps> = ({
 
   const handleDriveError = useCallback(
     (err: unknown) => {
-      if (err instanceof GoogleWorkspaceApiError && (err.status === 401 || err.status === 403)) {
-        invalidateWorkspaceAccessToken();
-        setLocalToken(null);
-        if (onApiError) {
-          onApiError(err);
-        } else {
-          setPanelError(tr('wsReconnectPrompt'));
+      if (err instanceof GoogleWorkspaceApiError) {
+        const isExpiredOrInvalidSession =
+          err.status === 401 || err.apiStatus === 'UNAUTHENTICATED';
+        if (isExpiredOrInvalidSession) {
+          invalidateWorkspaceAccessToken();
+          setLocalToken(null);
+          if (onApiError) {
+            onApiError(err);
+          } else {
+            setPanelError(tr('wsReconnectPrompt'));
+          }
+          onRequireAuth?.();
+          return;
         }
-        onRequireAuth?.();
-        return;
+        if (err.status === 403) {
+          setPanelError(
+            sanitizeWorkspaceAuthMessage(err.message, tr('wsReconnectPrompt')) ||
+              tr('wsReconnectPrompt')
+          );
+          onApiError?.(err);
+          return;
+        }
       }
       const msg = sanitizeWorkspaceAuthMessage(err, tr('wsAuthFailed'));
       if (msg) {
@@ -274,7 +286,9 @@ const GoogleDriveSyncPanel: React.FC<GoogleDriveSyncPanelProps> = ({
     setPanelError(null);
     setPanelSuccess(null);
     try {
-      const { user, accessToken } = await googleWorkspaceSignIn(signedInEmail);
+      const { user, accessToken } = await googleWorkspaceSignIn(signedInEmail, {
+        forceConsent: true,
+      });
       setLocalUser(user);
       setLocalToken(accessToken);
       await loadInventory(accessToken);
