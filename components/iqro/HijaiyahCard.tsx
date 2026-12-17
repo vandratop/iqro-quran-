@@ -1,9 +1,15 @@
-import React, { useState, useMemo } from 'react';
-import { Loader2, Bookmark, CheckCircle2, Info, X } from 'lucide-react';
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
+import { Loader2, Bookmark, CheckCircle2, Info, X, Volume2 } from 'lucide-react';
 import { useIqroBookmarks, IqroBookmark } from '../../hooks/useIqroBookmarks';
 import { IqroItem } from '../../types';
-import { useTranslation } from '../../contexts/LanguageContext';
+import { useTranslation, TranslationKeys } from '../../contexts/LanguageContext';
 import { translateIqroTip } from '../../utils/iqroTipTranslator';
+import {
+    resolveAccentLocale,
+    speakWithWebSpeech,
+    stopWebSpeech,
+} from '../../utils/webSpeech';
 
 interface HijaiyahCardProps {
     id: string;
@@ -39,8 +45,9 @@ export const HijaiyahCard: React.FC<HijaiyahCardProps> = ({
     isQuizMode = false
 }) => {
     const { isBookmarked, toggleBookmark } = useIqroBookmarks();
-    const { t, currentLanguage } = useTranslation();
+    const { t, currentLanguage, isRTL } = useTranslation();
     const [showTooltip, setShowTooltip] = useState(false);
+    const ttsSessionRef = useRef(0);
 
     const strippedLength = useMemo(
         () => item.char.replace(HARAKAT_REGEX, '').trim().length,
@@ -81,6 +88,52 @@ export const HijaiyahCard: React.FC<HijaiyahCardProps> = ({
         return translateIqroTip(item.keterangan, currentLanguage);
     }, [item.keterangan, currentLanguage]);
 
+    const speakMakhrajGuide = useCallback(async () => {
+        if (!translatedTipText) return;
+        const token = ++ttsSessionRef.current;
+        stopWebSpeech();
+
+        const userLocale = await resolveAccentLocale({
+            selectedLangCode: currentLanguage,
+            hasExplicitTarget: true,
+        });
+        if (ttsSessionRef.current !== token) return;
+
+        const cleanLatin = item.latin ? item.latin.trim() : '';
+        const speechText = cleanLatin ? `${cleanLatin}. ${translatedTipText}` : translatedTipText;
+
+        await speakWithWebSpeech({
+            text: speechText,
+            lang: userLocale,
+            isArabic: currentLanguage === 'ar' && /[\u0600-\u06FF]/.test(translatedTipText),
+            rate: 0.92,
+        });
+    }, [currentLanguage, item.latin, translatedTipText]);
+
+    const closeMakhrajModal = useCallback(() => {
+        ttsSessionRef.current += 1;
+        stopWebSpeech();
+        setShowTooltip(false);
+    }, []);
+
+    useEffect(() => {
+        return () => {
+            ttsSessionRef.current += 1;
+            stopWebSpeech();
+        };
+    }, []);
+
+    useEffect(() => {
+        if (!showTooltip) return;
+        const handleEsc = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                closeMakhrajModal();
+            }
+        };
+        window.addEventListener('keydown', handleEsc);
+        return () => window.removeEventListener('keydown', handleEsc);
+    }, [showTooltip, closeMakhrajModal]);
+
     const bookmarked = isBookmarked(id);
 
     const handleToggleBookmark = (e: React.MouseEvent) => {
@@ -97,7 +150,12 @@ export const HijaiyahCard: React.FC<HijaiyahCardProps> = ({
 
     const toggleTooltip = (e: React.MouseEvent) => {
         e.stopPropagation();
-        setShowTooltip(prev => !prev);
+        if (showTooltip) {
+            closeMakhrajModal();
+        } else {
+            setShowTooltip(true);
+            void speakMakhrajGuide();
+        }
     };
 
     const handleCardKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -136,6 +194,13 @@ export const HijaiyahCard: React.FC<HijaiyahCardProps> = ({
         : isLongPhrase
             ? 'px-3 pt-8 pb-7 sm:px-4 sm:pt-9 sm:pb-7'
             : 'px-3 py-5 sm:px-4 sm:py-6';
+
+    const modalArabicTextSize =
+        strippedLength > 20 || wordCount >= 4
+            ? 'text-lg sm:text-xl leading-relaxed'
+            : strippedLength > 6 || wordCount >= 2
+                ? 'text-2xl sm:text-3xl leading-relaxed'
+                : 'text-4xl leading-normal';
 
     return (
         <div
@@ -199,25 +264,85 @@ export const HijaiyahCard: React.FC<HijaiyahCardProps> = ({
                         onClick={toggleTooltip}
                         className={`p-1.5 rounded-xl transition-colors shadow-sm ${showTooltip ? 'bg-emerald-600 text-white' : 'bg-white dark:bg-slate-700 text-slate-500 dark:text-slate-300 hover:text-emerald-600 border border-slate-200 dark:border-slate-600'}`}
                         aria-label={t('showPronunciationTip')}
+                        title={t('hijaiyahMakhrajTitle' as TranslationKeys)}
                     >
-                        {showTooltip ? <X size={14} /> : <Info size={14} />}
+                        <Info size={14} />
                     </button>
-
-                    {showTooltip && (
-                        <div
-                            className="absolute top-full right-0 mt-2 w-48 sm:w-60 max-w-[70vw] bg-slate-900 text-white text-[11px] sm:text-xs p-3 rounded-xl shadow-2xl z-30 border border-slate-700 text-left"
-                            onClick={(e) => e.stopPropagation()}
-                        >
-                            <p className="font-bold mb-1 text-emerald-light border-b border-slate-700 pb-1 flex items-center gap-1 uppercase tracking-tighter">
-                                <Info size={12} /> {t('tipTitle')}
-                            </p>
-                            <p className="leading-relaxed opacity-95 italic">
-                                {translatedTipText}
-                            </p>
-                            <div className="absolute bottom-full right-3 -mb-1 border-8 border-transparent border-b-slate-900"></div>
-                        </div>
-                    )}
                 </div>
+            )}
+
+            {showTooltip && item.keterangan && typeof document !== 'undefined' && createPortal(
+                <div
+                    className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60"
+                    onClick={closeMakhrajModal}
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby={`iqro-makhraj-modal-title-${id}`}
+                >
+                    <div
+                        dir={isRTL ? 'rtl' : 'ltr'}
+                        onClick={(e) => e.stopPropagation()}
+                        className="w-full max-w-md bg-white dark:bg-dark-blue-card rounded-2xl border-2 border-emerald-500/40 shadow-2xl p-5 sm:p-6 space-y-4"
+                    >
+                        <div className="flex items-start justify-between gap-3">
+                            <div className="flex items-center gap-3 min-w-0">
+                                <div className="min-w-[3.5rem] max-w-[9rem] min-h-[3.5rem] px-2.5 py-1.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-700 flex items-center justify-center shrink-0">
+                                    <span
+                                        dir={hasArabic ? 'rtl' : 'ltr'}
+                                        lang={hasArabic ? 'ar' : undefined}
+                                        className={`${hasArabic ? `font-arabic ${modalArabicTextSize}` : 'font-sans text-sm font-bold'} text-emerald-dark dark:text-emerald-300 text-center break-words`}
+                                    >
+                                        {item.char}
+                                    </span>
+                                </div>
+                                <div className="min-w-0">
+                                    <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                                        {t('hijaiyahMakhrajTitle' as TranslationKeys)}
+                                    </p>
+                                    <h2
+                                        id={`iqro-makhraj-modal-title-${id}`}
+                                        className="text-lg font-extrabold text-slate-900 dark:text-white break-words"
+                                    >
+                                        {item.latin || sectionTitle}
+                                    </h2>
+                                </div>
+                            </div>
+
+                            <button
+                                type="button"
+                                onClick={closeMakhrajModal}
+                                aria-label={t('close' as TranslationKeys)}
+                                className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 min-h-[38px] min-w-[38px] flex items-center justify-center shrink-0"
+                            >
+                                <X size={18} />
+                            </button>
+                        </div>
+
+                        <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed bg-slate-50 dark:bg-slate-900/60 p-4 rounded-xl border border-slate-200 dark:border-slate-700">
+                            {translatedTipText}
+                        </p>
+
+                        <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                            <button
+                                type="button"
+                                onClick={() => onPlay(item.char, item.latin, id)}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-bold min-h-[40px]"
+                            >
+                                <Volume2 size={15} />
+                                <span>{item.latin || t('soundCharLabel' as TranslationKeys)}</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => void speakMakhrajGuide()}
+                                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-dark hover:bg-emerald-800 text-white text-xs font-bold min-h-[40px]"
+                            >
+                                <Volume2 size={15} />
+                                <span>{t('makhraj3dBtnListenGuide' as TranslationKeys)}</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>,
+                document.body
             )}
 
             {!isQuizMode && (
