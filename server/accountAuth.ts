@@ -1,14 +1,19 @@
 import type express from 'express';
 import {
   getSharedSessionSecret,
+  handleAdminDevCreateUser,
+  handleAdminDevDeleteUser,
   handleAdminDevLogin,
   handleAdminDevMe,
+  handleAdminDevRelationships,
   handleAdminDevSetup,
   handleAdminDevStatus,
+  handleAdminDevUpdateUser,
   handleAdminDevUserRole,
   handleAdminDevUsers,
   handleAuthGoogleLogin,
   handleAuthLogin,
+  handleAuthLogout,
   handleAuthMe,
   handleAuthRegister,
   handleAuthResetPassword,
@@ -16,8 +21,10 @@ import {
 
 export type {
   IqroUserRole,
+  IqroUserStatus,
   PublicUserAccount,
   StoredUserAccount,
+  TeacherStudentRelationship,
 } from '../api/_accountCore.js';
 
 export function registerAccountAndAdminRoutes(
@@ -40,8 +47,12 @@ export function registerAccountAndAdminRoutes(
     void handleAuthGoogleLogin(req, res, sessionSecret);
   });
 
+  app.post('/api/auth/logout', (req, res) => {
+    handleAuthLogout(req, res, sessionSecret);
+  });
+
   app.get('/api/auth/me', (req, res) => {
-    handleAuthMe(req, res, sessionSecret);
+    void handleAuthMe(req, res, sessionSecret);
   });
 
   app.get('/api/admin-dev/status', (req, res) => {
@@ -49,7 +60,7 @@ export function registerAccountAndAdminRoutes(
   });
 
   app.post('/api/admin-dev/setup', (req, res) => {
-    void handleAdminDevSetup(req, res, sessionSecret);
+    void handleAdminDevSetup(req, res);
   });
 
   app.post('/api/admin-dev/login', (req, res) => {
@@ -61,10 +72,39 @@ export function registerAccountAndAdminRoutes(
   });
 
   app.get('/api/admin-dev/users', (req, res) => {
-    handleAdminDevUsers(req, res, sessionSecret);
+    void handleAdminDevUsers(req, res, sessionSecret);
+  });
+
+  app.post('/api/admin-dev/users', (req, res) => {
+    void handleAdminDevCreateUser(req, res, sessionSecret);
+  });
+
+  app.patch('/api/admin-dev/users/:id', (req, res) => {
+    void handleAdminDevUpdateUser(req, res, String(req.params.id || ''), sessionSecret);
+  });
+
+  app.delete('/api/admin-dev/users/:id', (req, res) => {
+    void handleAdminDevDeleteUser(req, res, String(req.params.id || ''), sessionSecret);
   });
 
   app.patch('/api/admin-dev/users/:id/role', (req, res) => {
     void handleAdminDevUserRole(req, res, String(req.params.id || ''), sessionSecret);
+  });
+
+  app.get('/api/admin-dev/relationships', (req, res) => {
+    void handleAdminDevRelationships(req, res, undefined, sessionSecret);
+  });
+
+  app.post('/api/admin-dev/relationships', (req, res) => {
+    void handleAdminDevRelationships(req, res, undefined, sessionSecret);
+  });
+
+  app.delete('/api/admin-dev/relationships/:id', (req, res) => {
+    void handleAdminDevRelationships(
+      req,
+      res,
+      String(req.params.id || ''),
+      sessionSecret
+    );
   });
 }

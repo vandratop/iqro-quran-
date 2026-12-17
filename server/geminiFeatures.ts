@@ -3,6 +3,13 @@ import { GoogleGenAI, Modality, ThinkingLevel, Type } from "@google/genai";
 import type { Content, LiveServerMessage } from "@google/genai";
 import { tajwidData } from "../data/tajwidData.js";
 import { doaData } from "../data/doaData.js";
+import {
+  checkRateLimit,
+  extractBearerToken,
+  getSharedSessionSecret,
+  verifyFirebaseIdToken,
+  verifyUserSessionToken,
+} from "../api/_accountCore.js";
 
 export interface ApiRequest {
   method?: string;
@@ -10,6 +17,7 @@ export interface ApiRequest {
   headers: Record<string, unknown>;
   body?: Record<string, any>;
   query?: Record<string, unknown>;
+  socket?: { remoteAddress?: string };
 }
 
 export interface ApiResponse {
@@ -88,8 +96,104 @@ function isPaidModelInCooldown(): boolean {
   return Date.now() < paidModelQuotaCooldownUntil;
 }
 
-function resolveAuthMode(raw: unknown): GeminiAuthMode {
-  return raw === "google" ? "google" : "guest";
+const MAX_GEMINI_MEDIA_BYTES = 18 * 1024 * 1024;
+const AUDIO_MIME_RE = /^audio\/[a-z0-9.+-]+$/i;
+const IMAGE_MIME_RE = /^image\/[a-z0-9.+-]+$/i;
+
+export async function verifyGeminiCallerToken(
+  token: string | undefined
+): Promise<{ valid: boolean; uid?: string }> {
+  if (!token || typeof token !== "string") {
+    return { valid: false };
+  }
+  const userSession = verifyUserSessionToken(token, getSharedSessionSecret());
+  if (userSession) {
+    return { valid: true, uid: userSession.sub };
+  }
+  try {
+    const firebaseClaims = await verifyFirebaseIdToken(token);
+    return { valid: true, uid: firebaseClaims.sub };
+  } catch {
+    return { valid: false };
+  }
+}
+
+export async function resolveVerifiedGeminiAuth(
+  req: ApiRequest,
+  requestedAuthMode?: unknown
+): Promise<{
+  ok: boolean;
+  authMode?: GeminiAuthMode;
+  uid?: string;
+  status?: number;
+  code?: string;
+  error?: string;
+}> {
+  if (!checkRateLimit(req as any, "gemini_api", 60, 60 * 1000)) {
+    return {
+      ok: false,
+      status: 429,
+      code: "QUOTA_LIMITED",
+      error: "Rate limit exceeded. Please wait a moment and try again.",
+    };
+  }
+
+  const bearerToken = extractBearerToken(req as any);
+  if (bearerToken) {
+    const verified = await verifyGeminiCallerToken(bearerToken);
+    if (!verified.valid) {
+      return {
+        ok: false,
+        status: 401,
+        code: "INVALID_OR_EXPIRED_TOKEN",
+        error: "Authentication token is invalid or expired.",
+      };
+    }
+    return {
+      ok: true,
+      authMode: "google",
+      uid: verified.uid,
+    };
+  }
+
+  if (requestedAuthMode === "google") {
+    return {
+      ok: false,
+      status: 401,
+      code: "AUTH_TOKEN_REQUIRED",
+      error: "Verified authentication token is required for Google-tier AI access.",
+    };
+  }
+
+  return {
+    ok: true,
+    authMode: "guest",
+  };
+}
+
+function validateBase64Media(
+  base64: string,
+  mimeType: string,
+  kind: "audio" | "image"
+): { ok: boolean; cleanMimeType?: string; status?: number; error?: string } {
+  const cleanMimeType = mimeType.split(";")[0].trim().toLowerCase();
+  const re = kind === "audio" ? AUDIO_MIME_RE : IMAGE_MIME_RE;
+  if (!re.test(cleanMimeType)) {
+    return {
+      ok: false,
+      status: 400,
+      error: `Unsupported ${kind} MIME type.`,
+    };
+  }
+  const approxBytes = Buffer.byteLength(base64, "base64");
+  if (approxBytes <= 0 || approxBytes > MAX_GEMINI_MEDIA_BYTES) {
+    return {
+      ok: false,
+      status: 413,
+      error: `${kind} payload exceeds maximum allowed size (18 MB).`,
+    };
+  }
+  return { ok: true, cleanMimeType };
 }
 
 function buildQuotaErrorMessage(authMode: GeminiAuthMode): string {
@@ -362,7 +466,12 @@ async function evaluateDecisionsWithFreeModel(
 }
 
 export async function handleDecisionsRequest(req: ApiRequest, res: ApiResponse) {
-  const authMode = resolveAuthMode(req.body?.authMode);
+  const authCheck = await resolveVerifiedGeminiAuth(req, req.body?.authMode);
+  if (!authCheck.ok) {
+    res.status(authCheck.status).json({ error: authCheck.error, code: authCheck.code });
+    return;
+  }
+  const authMode = authCheck.authMode;
   try {
     const { input, questions } = req.body || {};
     if (!input || (typeof input !== "string" && !Array.isArray(input))) {
@@ -734,7 +843,12 @@ async function translateSearchResultsBatch(
 }
 
 export async function handleEmbedSearchRequest(req: ApiRequest, res: ApiResponse) {
-  const authMode = resolveAuthMode(req.body?.authMode);
+  const authCheck = await resolveVerifiedGeminiAuth(req, req.body?.authMode);
+  if (!authCheck.ok) {
+    res.status(authCheck.status).json({ error: authCheck.error, code: authCheck.code });
+    return;
+  }
+  const authMode = authCheck.authMode;
   try {
     const {
       queryText,
@@ -769,6 +883,10 @@ export async function handleEmbedSearchRequest(req: ApiRequest, res: ApiResponse
       });
       return;
     }
+    if (hasText && queryText.length > 4000) {
+      res.status(400).json({ error: "Query text is too long (max 4000 characters)." });
+      return;
+    }
 
     const ai = getDefaultAi();
 
@@ -777,18 +895,28 @@ export async function handleEmbedSearchRequest(req: ApiRequest, res: ApiResponse
       queryParts.push({ text: queryText.trim() });
     }
     if (hasImage) {
+      const check = validateBase64Media(imageBase64, imageMimeType, "image");
+      if (!check.ok) {
+        res.status(check.status).json({ error: check.error });
+        return;
+      }
       queryParts.push({
         inlineData: {
           data: imageBase64,
-          mimeType: imageMimeType.split(";")[0].trim(),
+          mimeType: check.cleanMimeType,
         },
       });
     }
     if (hasAudio) {
+      const check = validateBase64Media(audioBase64, audioMimeType, "audio");
+      if (!check.ok) {
+        res.status(check.status).json({ error: check.error });
+        return;
+      }
       queryParts.push({
         inlineData: {
           data: audioBase64,
-          mimeType: audioMimeType.split(";")[0].trim(),
+          mimeType: check.cleanMimeType,
         },
       });
     }
@@ -922,7 +1050,12 @@ const CHAT_PERSONA_INSTRUCTIONS: Record<string, string> = {
 };
 
 export async function handleChatRequest(req: ApiRequest, res: ApiResponse) {
-  const authMode = resolveAuthMode(req.body?.authMode);
+  const authCheck = await resolveVerifiedGeminiAuth(req, req.body?.authMode);
+  if (!authCheck.ok) {
+    res.status(authCheck.status).json({ error: authCheck.error, code: authCheck.code });
+    return;
+  }
+  const authMode = authCheck.authMode;
   try {
     const {
       message,
@@ -935,6 +1068,10 @@ export async function handleChatRequest(req: ApiRequest, res: ApiResponse) {
 
     if (!message || typeof message !== "string" || !message.trim()) {
       res.status(400).json({ error: "Missing 'message' text." });
+      return;
+    }
+    if (message.length > 16000) {
+      res.status(400).json({ error: "Message exceeds maximum length (16000 characters)." });
       return;
     }
 
@@ -1068,11 +1205,16 @@ export async function handleChatRequest(req: ApiRequest, res: ApiResponse) {
 // 4. SPEECH, TRANSLATION, RECITATION ANALYSIS & AUDIO TRANSCRIPTION
 // ============================================================================
 export async function handleSpeechRequest(req: ApiRequest, res: ApiResponse) {
-  const authMode = resolveAuthMode(req.body?.authMode);
+  const authCheck = await resolveVerifiedGeminiAuth(req, req.body?.authMode);
+  if (!authCheck.ok) {
+    res.status(authCheck.status).json({ error: authCheck.error, code: authCheck.code });
+    return;
+  }
+  const authMode = authCheck.authMode;
   try {
     const { text, voice = "Kore" } = req.body || {};
-    if (!text || typeof text !== "string") {
-      res.status(400).json({ error: "Missing or invalid 'text' field." });
+    if (!text || typeof text !== "string" || text.length > 8000) {
+      res.status(400).json({ error: "Missing or invalid 'text' field (max 8000 characters)." });
       return;
     }
 
@@ -1137,11 +1279,20 @@ export async function handleSpeechRequest(req: ApiRequest, res: ApiResponse) {
 }
 
 export async function handleTranslateRequest(req: ApiRequest, res: ApiResponse) {
-  const authMode = resolveAuthMode(req.body?.authMode);
+  const authCheck = await resolveVerifiedGeminiAuth(req, req.body?.authMode);
+  if (!authCheck.ok) {
+    res.status(authCheck.status).json({ error: authCheck.error, code: authCheck.code });
+    return;
+  }
+  const authMode = authCheck.authMode;
   try {
     const { texts, targetLanguage } = req.body || {};
     if (!texts || typeof texts !== "object" || !targetLanguage || typeof targetLanguage !== "string") {
       res.status(400).json({ error: "Missing 'texts' object or 'targetLanguage' string." });
+      return;
+    }
+    if (Object.keys(texts).length > 150) {
+      res.status(400).json({ error: "Too many translation keys in one batch (max 150)." });
       return;
     }
 
@@ -1231,7 +1382,12 @@ export async function handleTranslateRequest(req: ApiRequest, res: ApiResponse) 
 }
 
 export async function handleAnalyzeRecitationRequest(req: ApiRequest, res: ApiResponse) {
-  const authMode = resolveAuthMode(req.body?.authMode);
+  const authCheck = await resolveVerifiedGeminiAuth(req, req.body?.authMode);
+  if (!authCheck.ok) {
+    res.status(authCheck.status).json({ error: authCheck.error, code: authCheck.code });
+    return;
+  }
+  const authMode = authCheck.authMode;
   try {
     const {
       audioBase64,
@@ -1242,6 +1398,11 @@ export async function handleAnalyzeRecitationRequest(req: ApiRequest, res: ApiRe
     } = req.body || {};
     if (!audioBase64 || typeof audioBase64 !== "string" || !mimeType || typeof mimeType !== "string") {
       res.status(400).json({ error: "Missing 'audioBase64' or 'mimeType'." });
+      return;
+    }
+    const mediaCheck = validateBase64Media(audioBase64, mimeType, "audio");
+    if (!mediaCheck.ok) {
+      res.status(mediaCheck.status).json({ error: mediaCheck.error });
       return;
     }
 
@@ -1261,7 +1422,7 @@ export async function handleAnalyzeRecitationRequest(req: ApiRequest, res: ApiRe
         : "English";
 
     const ai = getV1BetaAi();
-    const cleanMimeType = mimeType.split(";")[0].trim() || "audio/webm";
+    const cleanMimeType = mediaCheck.cleanMimeType;
 
     const prompt = textToAnalyze
       ? `Listen carefully to the user's ${languageHint} recitation audio and compare it to the target text: "${textToAnalyze}". Evaluate pronunciation (makhraj), intonation (tartil tone, pitch & harakat/madd balance), tajwid accuracy, and fluency (pacing & smoothness). Provide constructive, encouraging feedback in ${safeLang}, and give fair integer scores (0 to 100) for overall accuracy, makhraj, intonation, and fluency, plus concise per-aspect notes in ${safeLang}.`
@@ -1437,11 +1598,21 @@ export async function handleAnalyzeRecitationRequest(req: ApiRequest, res: ApiRe
 }
 
 export async function handleTranscribeRequest(req: ApiRequest, res: ApiResponse) {
-  const authMode = resolveAuthMode(req.body?.authMode);
+  const authCheck = await resolveVerifiedGeminiAuth(req, req.body?.authMode);
+  if (!authCheck.ok) {
+    res.status(authCheck.status).json({ error: authCheck.error, code: authCheck.code });
+    return;
+  }
+  const authMode = authCheck.authMode;
   try {
     const { audioBase64, mimeType, languageHint } = req.body || {};
     if (!audioBase64 || typeof audioBase64 !== "string" || !mimeType || typeof mimeType !== "string") {
       res.status(400).json({ error: "Missing 'audioBase64' or 'mimeType'." });
+      return;
+    }
+    const mediaCheck = validateBase64Media(audioBase64, mimeType, "audio");
+    if (!mediaCheck.ok) {
+      res.status(mediaCheck.status).json({ error: mediaCheck.error });
       return;
     }
 
@@ -1457,7 +1628,7 @@ export async function handleTranscribeRequest(req: ApiRequest, res: ApiResponse)
     }
 
     const ai = getV1BetaAi();
-    const cleanMimeType = mimeType.split(";")[0].trim() || "audio/webm";
+    const cleanMimeType = mediaCheck.cleanMimeType;
     const prompt = languageHint
       ? `Transcribe this ${languageHint} audio accurately. Output only the transcribed text.`
       : "Transcribe this audio accurately. Output only the transcribed text.";
@@ -1588,7 +1759,35 @@ export function setupLiveAudioWebSockets(
         if (msg.type === "start") {
           if (liveSession || isConnecting) return;
           isConnecting = true;
-          sessionAuthMode = resolveAuthMode(msg.authMode);
+          if (typeof msg.token === "string" && msg.token.trim()) {
+            const verified = await verifyGeminiCallerToken(msg.token.trim());
+            if (!verified.valid) {
+              sendWs(clientWs, {
+                type: "error",
+                code: "INVALID_OR_EXPIRED_TOKEN",
+                message: "Authentication token is invalid or expired.",
+              });
+              isConnecting = false;
+              if (clientWs.readyState === WebSocket.OPEN) {
+                clientWs.close(1008, "Unauthorized");
+              }
+              return;
+            }
+            sessionAuthMode = "google";
+          } else if (msg.authMode === "google") {
+            sendWs(clientWs, {
+              type: "error",
+              code: "AUTH_TOKEN_REQUIRED",
+              message: "Verified authentication token is required.",
+            });
+            isConnecting = false;
+            if (clientWs.readyState === WebSocket.OPEN) {
+              clientWs.close(1008, "Unauthorized");
+            }
+            return;
+          } else {
+            sessionAuthMode = "guest";
+          }
 
           if (!getEnvGeminiKey() || isKeyRejectedFn()) {
             sendWs(clientWs, {
@@ -1784,7 +1983,35 @@ export function setupLiveAudioWebSockets(
         if (msg.type === "start") {
           if (translateSession || isConnecting) return;
           isConnecting = true;
-          sessionAuthMode = resolveAuthMode(msg.authMode);
+          if (typeof msg.token === "string" && msg.token.trim()) {
+            const verified = await verifyGeminiCallerToken(msg.token.trim());
+            if (!verified.valid) {
+              sendWs(clientWs, {
+                type: "error",
+                code: "INVALID_OR_EXPIRED_TOKEN",
+                message: "Authentication token is invalid or expired.",
+              });
+              isConnecting = false;
+              if (clientWs.readyState === WebSocket.OPEN) {
+                clientWs.close(1008, "Unauthorized");
+              }
+              return;
+            }
+            sessionAuthMode = "google";
+          } else if (msg.authMode === "google") {
+            sendWs(clientWs, {
+              type: "error",
+              code: "AUTH_TOKEN_REQUIRED",
+              message: "Verified authentication token is required.",
+            });
+            isConnecting = false;
+            if (clientWs.readyState === WebSocket.OPEN) {
+              clientWs.close(1008, "Unauthorized");
+            }
+            return;
+          } else {
+            sessionAuthMode = "guest";
+          }
 
           if (!getEnvGeminiKey() || isKeyRejectedFn()) {
             sendWs(clientWs, {
@@ -1961,7 +2188,35 @@ export function setupLiveAudioWebSockets(
         if (msg.type === "start") {
           if (transcribeSession || isConnecting) return;
           isConnecting = true;
-          sessionAuthMode = resolveAuthMode(msg.authMode);
+          if (typeof msg.token === "string" && msg.token.trim()) {
+            const verified = await verifyGeminiCallerToken(msg.token.trim());
+            if (!verified.valid) {
+              sendWs(clientWs, {
+                type: "error",
+                code: "INVALID_OR_EXPIRED_TOKEN",
+                message: "Authentication token is invalid or expired.",
+              });
+              isConnecting = false;
+              if (clientWs.readyState === WebSocket.OPEN) {
+                clientWs.close(1008, "Unauthorized");
+              }
+              return;
+            }
+            sessionAuthMode = "google";
+          } else if (msg.authMode === "google") {
+            sendWs(clientWs, {
+              type: "error",
+              code: "AUTH_TOKEN_REQUIRED",
+              message: "Verified authentication token is required.",
+            });
+            isConnecting = false;
+            if (clientWs.readyState === WebSocket.OPEN) {
+              clientWs.close(1008, "Unauthorized");
+            }
+            return;
+          } else {
+            sessionAuthMode = "guest";
+          }
 
           if (!getEnvGeminiKey() || isKeyRejectedFn()) {
             sendWs(clientWs, {
