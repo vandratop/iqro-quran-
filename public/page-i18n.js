@@ -60,7 +60,13 @@ window.__IQRO_PAGE_I18N__ = {
     "lpBtnFinal": "ACHIEVE THIS VIRTUE NOW",
     "lpFooterPrivacy": "Privacy Policy",
     "lpFooterTerms": "Terms of Service",
-    "lpFooterWelcome": "Enter IQRO QURAN App"
+    "lpFooterWelcome": "Enter IQRO QURAN App",
+    "lpTtsMissingTitle": "TTS Voice App / Extension Required",
+    "lpTtsMissingDesc": "Text-to-Speech (TTS) is not installed or active on your device or browser yet. Install or enable TTS via your system provider link below:",
+    "lpTtsMissingBtn": "Download / Install TTS",
+    "lpTtsMissingClose": "Close",
+    "lpQ6": "Why is Audio TTS not working?",
+    "lpA6": "To use Google Text-to-Speech on Android devices, open Settings > Languages & Input > Text-to-Speech Output. Select Speech Recognition and Synthesis from Google as your preferred engine. Please note that Speech Recognition and Synthesis from Google is already available on most Android devices, and you can update it to the latest version here. Android: https://play.google.com/store/apps/details?id=com.google.android.tts"
   },
   "id": {
     "lpTitle": "Iqro Quran Digital – Belajar Al-Qur'an & Iqro Gratis",
@@ -123,7 +129,13 @@ window.__IQRO_PAGE_I18N__ = {
     "lpBtnFinal": "RAIH KEUTAMAAN SEKARANG",
     "lpFooterPrivacy": "Kebijakan Privasi",
     "lpFooterTerms": "Ketentuan Layanan",
-    "lpFooterWelcome": "Masuk ke Aplikasi IQRO QURAN"
+    "lpFooterWelcome": "Masuk ke Aplikasi IQRO QURAN",
+    "lpTtsMissingTitle": "Aplikasi / Ekstensi Suara TTS Diperlukan",
+    "lpTtsMissingDesc": "Layanan Text-to-Speech (TTS) belum terpasang atau aktif di perangkat maupun browser Anda. Silakan unduh/pasang melalui penyedia resmi untuk sistem Anda di bawah ini:",
+    "lpTtsMissingBtn": "Unduh / Pasang TTS",
+    "lpTtsMissingClose": "Tutup",
+    "lpQ6": "Kenapa Audio TTS tidak berfungsi?",
+    "lpA6": "Untuk menggunakan fungsi Google Text-to-Speech di perangkat Android, buka Setelan > Bahasa & Input > Output Text-to-Speech. Pilih Pengenalan dan Sintesis Ucapan dari Google sebagai mesin pilihan Anda. Perlu diketahui bahwa Pengenalan dan Sintesis Ucapan dari Google sudah tersedia di sebagian besar perangkat Android, tetapi Anda dapat mengupdatenya ke versi terbaru di sini. Android: https://play.google.com/store/apps/details?id=com.google.android.tts"
   },
   "ar": {
     "lpTitle": "اقرأ القرآن الرقمي – تعلّم القرآن والإقرأ مجاناً",
@@ -186,70 +198,13 @@ window.__IQRO_PAGE_I18N__ = {
     "lpBtnFinal": "نَلْ هذا الفضل الآن",
     "lpFooterPrivacy": "سياسة الخصوصية",
     "lpFooterTerms": "شروط الخدمة",
-    "lpFooterWelcome": "الدخول إلى تطبيق IQRO QURAN"
-  },
-  "ms": {
-    "lpTitle": "Iqro Quran Digital – Belajar Al-Qur'an & Iqro Percuma",
-    "lpNavWhy": "Mula Sekarang",
-    "lpNavFeatures": "Ciri-ciri",
-    "lpNavFaq": "Soal Jawab",
-    "lpNavOpenApp": "Buka Aplikasi",
-    "lpHeroBadge": "Pintu Gerbang Keindahan Al-Qur'an",
-    "lpHeroTitle": "Belum lancar membaca Al-Qur'an? Mulakan dengan tenang dari asas.",
-    "lpHeroHook1": "Belum pandai atau belum fasih membaca Al-Qur'an? Aplikasi IQRO QURAN membawakan penyelesaian praktikal untuk anda.",
-    "lpHeroHook2": "Mahu belajar tetapi malu atau introvert kerana faktor usia? Berlatih secara peribadi bila-bila masa mengikut rentak anda sendiri.",
-    "lpBtnStart": "Mula Belajar Percuma",
-    "lpBtnFeatures": "Lihat Semua Ciri",
-    "lpIqroCry": "Iqro... Iqro.. Iqro",
-    "lpIqroListenBtn": "Dengar",
-    "lpHadith1Trans": "Bacalah Al-Qur'an, kerana sesungguhnya ia akan datang pada Hari Kiamat sebagai pemberi syafaat kepada pembacanya.",
-    "lpHadith1Source": "Sahih Muslim (No. 804)",
-    "lpDuaTrans": "Ya Tuhanku, tambahkanlah kepadaku ilmu pengetahuan.",
-    "lpDuaSource": "Surah Taha (20:114)",
-    "lpFeaturesHeader": "Ekosistem Digital Lengkap IQRO QURAN",
-    "lpFeaturesSub": "Semua keperluan pembelajaran dari mengenal huruf pertama hingga bacaan tartil dan bimbingan guru.",
-    "lpF1Title": "01. Kaedah Iqro Jilid 1–6 & 28 Huruf Hijaiyah",
-    "lpF1Desc": "Pelajaran tersusun berserta papan 28 Huruf Hijaiyah interaktif dengan Bacaan Latin, audio Arab perlahan 3x, panduan Makhraj bersuara dan sijil.",
-    "lpF2Title": "02. Mushaf Digital (114 Surah & 30 Juzuk)",
-    "lpF2Desc": "Paparan Surah dan Juzuk dengan skrip Uthmani jelas, bacaan Latin, terjemahan 25+ bahasa, audio setiap ayat, penanda buku, Mod Fokus dan Terang/Gelap.",
-    "lpF3Title": "03. Makmal AI Qurani (Ask IQD) & Analisis Bacaan",
-    "lpF3Desc": "Chatbot AI Qurani, Penilaian & Rubrik AI, Carian Semantik pintar serta Studio Suara Langsung dan Transkripsi Audio 25 bahasa.",
-    "lpF4Title": "04. Visualisasi 3D Makhraj",
-    "lpF4Desc": "Paparan anatomi 3D interaktif Al-Jauf, Al-Halq, Al-Lisan, Ash-Shafatan dan Al-Khayshum dengan aliran suara dan Rehal Mushaf.",
-    "lpF5Title": "05. Murotal 30 Juzuk (Audio & Video) & PWA Luar Talian",
-    "lpF5Desc": "Dengar bacaan Qari terkenal dunia, simpan MP3 Murotal untuk mod luar talian, tonton video tilawah dan pasang pada semua peranti.",
-    "lpF6Title": "06. Tafsir, Doa Harian, Doa Keluarga & Kemajuan",
-    "lpF6Desc": "Tafsir ayat dan doa harian, peringatan Doa Keluarga, Setoran Berhadiah dengan penilaian suara automatik serta penyegerakan Google Drive.",
-    "lpF7Title": "07. Guru Ngaji (Integrasi Google Workspace)",
-    "lpF7Desc": "Berhubung terus dengan guru melalui Google Classroom, Meet, Forms, Calendar dan Slides.",
-    "lpWhyHeader": "Mengapa Perlu MULA SEKARANG?",
-    "lpWhyDesc": "Tiada istilah terlambat untuk membuka Kitab Allah. Setiap satu huruf yang anda baca dengan usaha di IQRO QURAN tetap diganjari pahala berganda.",
-    "lpHadith2Badge": "Satu Huruf yang Dibaca dari Al-Qur'an Sudah Diganjar Pahala",
-    "lpHadith2Trans": "Sesiapa yang membaca satu huruf daripada Kitab Allah, maka baginya satu kebaikan, dan satu kebaikan digandakan sepuluh kali ganda. Aku tidak mengatakan Alif-Lam-Mim itu satu huruf, tetapi Alif satu huruf, Lam satu huruf, dan Mim satu huruf.",
-    "lpHadith2Source": "Sahih at-Tirmidhi (No. 2910)",
-    "lpFreeHeadline": "Aplikasi IQRO QURAN 100% PERCUMA",
-    "lpFreeSub": "Boleh menggunakan ciri AI untuk menganalisis rakaman bacaan pengguna",
-    "lpFreeListenBtn": "Dengar Makluman",
-    "lpBtnIqroNow": "IQRO NOW ‼️",
-    "lpNoticeTitle": "Nota Penting Pembelajaran",
-    "lpNoticeText": "Aplikasi ini adalah alat bantuan pembelajaran. Pendekatan terbaik tetaplah Tallaqi (bersemuka secara langsung dengan guru).",
-    "lpFaqHeader": "Soalan Lazim (Q&A)",
-    "lpQ1": "Adakah aplikasi IQRO QURAN benar-benar 100% percuma?",
-    "lpA1": "Ya. Semua modul Hijaiyah, Iqro 1–6, Mushaf, Murotal, Tafsir, 3D Makhraj dan analisis bacaan AI percuma sepenuhnya.",
-    "lpQ2": "Saya sudah berusia dan malu belajar di kelas, adakah sesuai untuk saya?",
-    "lpA2": "Sangat sesuai. Anda boleh berlatih secara peribadi di rumah dan mengulang huruf perlahan 3x sehingga yakin.",
-    "lpQ3": "Bagaimanakah AI menganalisis rakaman bacaan saya?",
-    "lpA3": "AI menyemak sebutan huruf, makhraj dan hukum tajwid pada rakaman anda lalu memberikan maklum balas teks dan suara automatik.",
-    "lpQ4": "Bolehkah aplikasi digunakan tanpa internet (luar talian)?",
-    "lpA4": "Boleh. Sebagai PWA yang boleh dipasang, pelajaran Iqro, Hijaiyah dan Murotal yang disimpan berfungsi secara luar talian.",
-    "lpQ5": "Bolehkah saya belajar bersama guru sebenar selepas ini?",
-    "lpA5": "Ya. Kami menggalakkan Tallaqi bersama guru dan menu Guru Ngaji menyokong Google Classroom, Meet, Forms, Calendar dan Slides.",
-    "lpHadith3Trans": "Sebaik-baik kalian adalah orang yang belajar Al-Qur'an dan mengajarkannya.",
-    "lpHadith3Source": "Sahih al-Bukhari (No. 5027)",
-    "lpBtnFinal": "RAIH KEUTAMAAN SEKARANG",
-    "lpFooterPrivacy": "Dasar Privasi",
-    "lpFooterTerms": "Syarat Perkhidmatan",
-    "lpFooterWelcome": "Masuk ke Aplikasi IQRO QURAN"
+    "lpFooterWelcome": "الدخول إلى تطبيق IQRO QURAN",
+    "lpTtsMissingTitle": "يلزم تطبيق أو إضافة تحويل النص إلى كلام (TTS)",
+    "lpTtsMissingDesc": "خدمة تحويل النص إلى كلام (TTS) غير مثبتة أو غير مفعلة حالياً على جهازك أو متصفحك. يمكنك تثبيتها عبر الرابط الرسمي لنظامك أدناه:",
+    "lpTtsMissingBtn": "تنزيل / تثبيت TTS",
+    "lpTtsMissingClose": "إغلاق",
+    "lpQ6": "لماذا لا يعمل صوت تحويل النص إلى كلام (TTS)؟",
+    "lpA6": "لاستخدام ميزة Google Text-to-Speech على أجهزة Android، افتح الإعدادات > اللغات والإدخال > إخراج تحويل النص إلى كلام. اختر التعرف على الكلام وتركيبه من Google كمحرك مفضل لديك. يرجى ملاحظة أن هذا المحرك متوفر مسبقاً في معظم أجهزة Android ويمكنك تحديثه إلى أحدث إصدار هنا. Android: https://play.google.com/store/apps/details?id=com.google.android.tts"
   },
   "ru": {
     "lpTitle": "Iqro Quran Digital – Бесплатное изучение Корана и Икро",
@@ -312,7 +267,13 @@ window.__IQRO_PAGE_I18N__ = {
     "lpBtnFinal": "ОБРЕТИТЕ ЭТО ДОСТОИНСТВО СЕЙЧАС",
     "lpFooterPrivacy": "Политика конфиденциальности",
     "lpFooterTerms": "Условия использования",
-    "lpFooterWelcome": "Войти в приложение IQRO QURAN"
+    "lpFooterWelcome": "Войти в приложение IQRO QURAN",
+    "lpTtsMissingTitle": "Требуется приложение или расширение TTS",
+    "lpTtsMissingDesc": "Движок Text-to-Speech (TTS) ещё не установлен или не активен в вашей системе или браузере. Перейдите по официальной ссылке ниже:",
+    "lpTtsMissingBtn": "Скачать / Установить TTS",
+    "lpTtsMissingClose": "Закрыть",
+    "lpQ6": "Почему не работает озвучивание речи (Audio TTS)?",
+    "lpA6": "Чтобы использовать Google Text-to-Speech на устройствах Android, откройте Настройки > Язык и ввод > Синтез речи. Выберите «Распознавание и синтез речи от Google» в качестве предпочитаемого модуля. Обычно он уже предустановлен на большинстве устройств Android, но вы можете обновить его до последней версии здесь. Android: https://play.google.com/store/apps/details?id=com.google.android.tts"
   },
   "de": {
     "lpTitle": "Iqro Quran Digital – Koran & Iqro kostenlos lernen",
@@ -375,7 +336,13 @@ window.__IQRO_PAGE_I18N__ = {
     "lpBtnFinal": "DIESE TUGEND JETZT ERREICHEN",
     "lpFooterPrivacy": "Datenschutz",
     "lpFooterTerms": "Nutzungsbedingungen",
-    "lpFooterWelcome": "IQRO QURAN App öffnen"
+    "lpFooterWelcome": "IQRO QURAN App öffnen",
+    "lpTtsMissingTitle": "TTS-Sprach-App / Erweiterung erforderlich",
+    "lpTtsMissingDesc": "Text-to-Speech (TTS) ist auf Ihrem Gerät oder Browser noch nicht installiert oder aktiv. Öffnen Sie den passenden Anbieter-Link:",
+    "lpTtsMissingBtn": "TTS herunterladen / installieren",
+    "lpTtsMissingClose": "Schließen",
+    "lpQ6": "Warum funktioniert Audio-TTS nicht?",
+    "lpA6": "Um Google Text-to-Speech auf Android-Geräten zu verwenden, öffnen Sie Einstellungen > Sprachen & Eingabe > Sprachausgabe. Wählen Sie „Spracherkennung und -synthese von Google“ als bevorzugte Engine. Diese ist auf den meisten Android-Geräten bereits vorinstalliert, kann aber hier auf die neueste Version aktualisiert werden. Android: https://play.google.com/store/apps/details?id=com.google.android.tts"
   },
   "fr": {
     "lpTitle": "Iqro Quran Digital – Apprendre le Coran & Iqro gratuitement",
@@ -438,7 +405,13 @@ window.__IQRO_PAGE_I18N__ = {
     "lpBtnFinal": "OBTENIR CETTE VERTU MAINTENANT",
     "lpFooterPrivacy": "Confidentialité",
     "lpFooterTerms": "Conditions d'utilisation",
-    "lpFooterWelcome": "Entrer dans IQRO QURAN"
+    "lpFooterWelcome": "Entrer dans IQRO QURAN",
+    "lpTtsMissingTitle": "Application / Extension TTS requise",
+    "lpTtsMissingDesc": "Le service Text-to-Speech (TTS) n'est pas encore installé ou actif sur votre appareil ou navigateur. Installez-le via le lien ci-dessous :",
+    "lpTtsMissingBtn": "Télécharger / Installer TTS",
+    "lpTtsMissingClose": "Fermer",
+    "lpQ6": "Pourquoi l'audio TTS ne fonctionne-t-il pas ?",
+    "lpA6": "Pour utiliser Google Text-to-Speech sur Android, ouvrez Paramètres > Langues et saisie > Synthèse vocale. Sélectionnez Reconnaissance et synthèse vocales de Google comme moteur préféré. Ce service est déjà disponible sur la plupart des appareils Android, et vous pouvez le mettre à jour ici. Android: https://play.google.com/store/apps/details?id=com.google.android.tts"
   },
   "es": {
     "lpTitle": "Iqro Quran Digital – Aprende el Corán e Iqro Gratis",
@@ -501,7 +474,13 @@ window.__IQRO_PAGE_I18N__ = {
     "lpBtnFinal": "ALCANZA ESTA VIRTUD AHORA",
     "lpFooterPrivacy": "Privacidad",
     "lpFooterTerms": "Términos de servicio",
-    "lpFooterWelcome": "Entrar a IQRO QURAN"
+    "lpFooterWelcome": "Entrar a IQRO QURAN",
+    "lpTtsMissingTitle": "Se requiere aplicación o extensión TTS",
+    "lpTtsMissingDesc": "El servicio Text-to-Speech (TTS) aún no está instalado o activo en tu dispositivo o navegador. Abre el enlace oficial abajo:",
+    "lpTtsMissingBtn": "Descargar / Instalar TTS",
+    "lpTtsMissingClose": "Cerrar",
+    "lpQ6": "¿Por qué no funciona el audio TTS?",
+    "lpA6": "Para usar Google Text-to-Speech en dispositivos Android, abre Ajustes > Idiomas e introducción de texto > Salida de texto a voz. Selecciona Reconocimiento y síntesis de voz de Google como motor preferido. Ya viene instalado en la mayoría de los dispositivos Android, pero puedes actualizarlo a la última versión aquí. Android: https://play.google.com/store/apps/details?id=com.google.android.tts"
   },
   "nl": {
     "lpTitle": "Iqro Quran Digital – Leer Koran & Iqro Gratis",
@@ -564,7 +543,13 @@ window.__IQRO_PAGE_I18N__ = {
     "lpBtnFinal": "BEREIK DEZE DEUGD NU",
     "lpFooterPrivacy": "Privacybeleid",
     "lpFooterTerms": "Gebruiksvoorwaarden",
-    "lpFooterWelcome": "Open IQRO QURAN App"
+    "lpFooterWelcome": "Open IQRO QURAN App",
+    "lpTtsMissingTitle": "TTS-spraakapp / extensie vereist",
+    "lpTtsMissingDesc": "Text-to-Speech (TTS) is nog niet geïnstalleerd of actief op uw apparaat of browser. Open de officiële link voor uw systeem:",
+    "lpTtsMissingBtn": "TTS downloaden / installeren",
+    "lpTtsMissingClose": "Sluiten",
+    "lpQ6": "Waarom werkt Audio TTS niet?",
+    "lpA6": "Om Google Tekst-naar-spraak op Android te gebruiken, opent u Instellingen > Talen en invoer > Tekst-naar-spraak-uitvoer. Selecteer Spraakherkenning en -synthese van Google als voorkeursengine. Deze is al aanwezig op de meeste Android-apparaten en u kunt deze hier bijwerken naar de nieuwste versie. Android: https://play.google.com/store/apps/details?id=com.google.android.tts"
   },
   "tr": {
     "lpTitle": "Iqro Quran Digital – Ücretsiz Kur'an ve Elif-Ba Öğrenin",
@@ -627,7 +612,13 @@ window.__IQRO_PAGE_I18N__ = {
     "lpBtnFinal": "BU FAZİLETE ŞİMDİ ULAŞ",
     "lpFooterPrivacy": "Gizlilik Politikası",
     "lpFooterTerms": "Hizmet Şartları",
-    "lpFooterWelcome": "IQRO QURAN Uygulamasına Gir"
+    "lpFooterWelcome": "IQRO QURAN Uygulamasına Gir",
+    "lpTtsMissingTitle": "TTS Ses Uygulaması / Uzantısı Gerekli",
+    "lpTtsMissingDesc": "Cihazınızda veya tarayıcınızda Metin Okuma (TTS) henüz yüklü veya etkin değil. Sisteminiz için resmi bağlantıyı aşağıdan açın:",
+    "lpTtsMissingBtn": "TTS İndir / Kur",
+    "lpTtsMissingClose": "Kapat",
+    "lpQ6": "Sesli TTS neden çalışmıyor?",
+    "lpA6": "Android cihazlarda Google Metin Okuma (TTS) özelliğini kullanmak için Ayarlar > Diller ve Giriş > Metin Okuma Çıkışı bölümüne gidin. Tercih edilen motor olarak Google Konuşma Tanıma ve Sentezleme seçeneğini seçin. Çoğu Android cihazda zaten yüklüdür, ancak buradan en son sürüme güncelleyebilirsiniz. Android: https://play.google.com/store/apps/details?id=com.google.android.tts"
   },
   "it": {
     "lpTitle": "Iqro Quran Digital – Impara il Corano e Iqro Gratis",
@@ -690,7 +681,13 @@ window.__IQRO_PAGE_I18N__ = {
     "lpBtnFinal": "OTTIENI QUESTA VIRTÙ ORA",
     "lpFooterPrivacy": "Privacy Policy",
     "lpFooterTerms": "Termini di servizio",
-    "lpFooterWelcome": "Entra in IQRO QURAN"
+    "lpFooterWelcome": "Entra in IQRO QURAN",
+    "lpTtsMissingTitle": "App / Estensione vocale TTS richiesta",
+    "lpTtsMissingDesc": "Il servizio Text-to-Speech (TTS) non è ancora installato o attivo sul dispositivo o browser. Usa il link ufficiale qui sotto:",
+    "lpTtsMissingBtn": "Scarica / Installa TTS",
+    "lpTtsMissingClose": "Chiudi",
+    "lpQ6": "Perché l'audio TTS non funziona?",
+    "lpA6": "Per utilizzare Google Sintesi Vocale su dispositivi Android, vai su Impostazioni > Lingue e immissione > Output sintesi vocale. Seleziona Riconoscimento e sintesi vocale di Google come motore preferito. È già preinstallato sulla maggior parte dei dispositivi Android, ma puoi aggiornarlo all'ultima versione qui. Android: https://play.google.com/store/apps/details?id=com.google.android.tts"
   },
   "sv": {
     "lpTitle": "Iqro Quran Digital – Lär dig Koranen & Iqro gratis",
@@ -753,7 +750,13 @@ window.__IQRO_PAGE_I18N__ = {
     "lpBtnFinal": "UPPNÅ DENNA DYGD NU",
     "lpFooterPrivacy": "Integritetspolicy",
     "lpFooterTerms": "Användarvillkor",
-    "lpFooterWelcome": "Öppna IQRO QURAN"
+    "lpFooterWelcome": "Öppna IQRO QURAN",
+    "lpTtsMissingTitle": "TTS-röstapp / tillägg krävs",
+    "lpTtsMissingDesc": "Text-to-Speech (TTS) är ännu inte installerat eller aktivt på din enhet eller webbläsare. Öppna länken nedan:",
+    "lpTtsMissingBtn": "Ladda ner / Installera TTS",
+    "lpTtsMissingClose": "Stäng",
+    "lpQ6": "Varför fungerar inte Audio TTS?",
+    "lpA6": "För att använda Google Text-to-Speech på Android-enheter öppnar du Inställningar > Språk och inmatning > Text-till-tal. Välj Taligenkänning och talsyntes från Google som motor. Den finns redan på de flesta Android-enheter, men du kan uppdatera till senaste versionen här. Android: https://play.google.com/store/apps/details?id=com.google.android.tts"
   },
   "pl": {
     "lpTitle": "Iqro Quran Digital – Ucz się Koranu i Iqro za darmo",
@@ -816,7 +819,13 @@ window.__IQRO_PAGE_I18N__ = {
     "lpBtnFinal": "OSIĄGNIJ TĘ CNOTĘ TERAZ",
     "lpFooterPrivacy": "Prywatność",
     "lpFooterTerms": "Warunki",
-    "lpFooterWelcome": "Wejdź do IQRO QURAN"
+    "lpFooterWelcome": "Wejdź do IQRO QURAN",
+    "lpTtsMissingTitle": "Wymagana aplikacja / rozszerzenie TTS",
+    "lpTtsMissingDesc": "Usługa Text-to-Speech (TTS) nie jest jeszcze zainstalowana ani aktywna na Twoim urządzeniu lub w przeglądarce. Kliknij link poniżej:",
+    "lpTtsMissingBtn": "Pobierz / Zainstaluj TTS",
+    "lpTtsMissingClose": "Zamknij",
+    "lpQ6": "Dlaczego funkcja Audio TTS nie działa?",
+    "lpA6": "Aby korzystać z Google Text-to-Speech na urządzeniach Android, otwórz Ustawienia > Języki i wprowadzanie > Przetwarzanie tekstu na mowę. Wybierz Rozpoznawanie i synteza mowy Google jako preferowany silnik. Usługa jest już dostępna na większości urządzeń z Androidem, a najnowszą wersję zaktualizujesz tutaj. Android: https://play.google.com/store/apps/details?id=com.google.android.tts"
   },
   "pt": {
     "lpTitle": "Iqro Quran Digital – Aprenda o Alcorão e Iqro Grátis",
@@ -879,7 +888,13 @@ window.__IQRO_PAGE_I18N__ = {
     "lpBtnFinal": "ALCANCE ESSA VIRTUDE AGORA",
     "lpFooterPrivacy": "Privacidade",
     "lpFooterTerms": "Termos de Serviço",
-    "lpFooterWelcome": "Entrar no IQRO QURAN"
+    "lpFooterWelcome": "Entrar no IQRO QURAN",
+    "lpTtsMissingTitle": "App / Extensão de Voz TTS Necessário",
+    "lpTtsMissingDesc": "O Text-to-Speech (TTS) ainda não está instalado ou ativo no seu dispositivo ou navegador. Acesse o link oficial para o seu sistema abaixo:",
+    "lpTtsMissingBtn": "Baixar / Instalar TTS",
+    "lpTtsMissingClose": "Fechar",
+    "lpQ6": "Por que o áudio TTS não está funcionando?",
+    "lpA6": "Para usar o Google Text-to-Speech em dispositivos Android, abra Configurações > Idiomas e entrada > Conversão de texto em voz. Selecione Reconhecimento e síntese de voz do Google como mecanismo preferido. Ele já está disponível na maioria dos dispositivos Android, e você pode atualizá-lo aqui. Android: https://play.google.com/store/apps/details?id=com.google.android.tts"
   },
   "zh": {
     "lpTitle": "Iqro Quran Digital – 免费学习古兰经与伊克罗",
@@ -942,7 +957,13 @@ window.__IQRO_PAGE_I18N__ = {
     "lpBtnFinal": "立即获得这份美德",
     "lpFooterPrivacy": "隐私政策",
     "lpFooterTerms": "服务条款",
-    "lpFooterWelcome": "进入 IQRO QURAN 应用"
+    "lpFooterWelcome": "进入 IQRO QURAN 应用",
+    "lpTtsMissingTitle": "需要安装 TTS 语音应用或扩展程序",
+    "lpTtsMissingDesc": "您的设备或浏览器尚未安装或启用文本转语音 (TTS) 服务。请打开下方对应的官方下载链接：",
+    "lpTtsMissingBtn": "下载 / 安装 TTS",
+    "lpTtsMissingClose": "关闭",
+    "lpQ6": "为什么语音 TTS 无法正常工作？",
+    "lpA6": "要在 Android 设备上使用 Google 文字转语音功能，请打开 设置 > 语言和输入法 > 文字转语音输出。选择“Google 语音识别与合成”作为首选引擎。大多数 Android 设备已预装此服务，您也可以在此更新到最新版本。Android: https://play.google.com/store/apps/details?id=com.google.android.tts"
   },
   "ja": {
     "lpTitle": "Iqro Quran Digital – 無料でクルアーンとイクロを学ぶ",
@@ -1005,7 +1026,13 @@ window.__IQRO_PAGE_I18N__ = {
     "lpBtnFinal": "今すぐこの徳を手に入れる",
     "lpFooterPrivacy": "プライバシーポリシー",
     "lpFooterTerms": "利用規約",
-    "lpFooterWelcome": "IQRO QURAN アプリへ入る"
+    "lpFooterWelcome": "IQRO QURAN アプリへ入る",
+    "lpTtsMissingTitle": "TTS 音声アプリ・拡張機能が必要です",
+    "lpTtsMissingDesc": "お使いの端末またはブラウザでテキスト読み上げ (TTS) が利用できません。下記のシステム対応リンクから導入してください：",
+    "lpTtsMissingBtn": "TTS をダウンロード / 導入",
+    "lpTtsMissingClose": "閉じる",
+    "lpQ6": "音声 TTS が機能しないのはなぜですか？",
+    "lpA6": "Android デバイスで Google テキスト読み上げを使用するには、「設定」>「言語と入力」>「テキスト読み上げの出力」を開き、優先エンジンとして「Google による音声認識と音声合成」を選択してください。ほとんどの Android 端末に標準搭載されていますが、こちらから最新版へ更新できます。Android: https://play.google.com/store/apps/details?id=com.google.android.tts"
   },
   "ko": {
     "lpTitle": "Iqro Quran Digital – 무료 꾸란 & 이크로 학습",
@@ -1068,7 +1095,13 @@ window.__IQRO_PAGE_I18N__ = {
     "lpBtnFinal": "지금 이 미덕을 성취하세요",
     "lpFooterPrivacy": "개인정보 처리방침",
     "lpFooterTerms": "이용약관",
-    "lpFooterWelcome": "IQRO QURAN 앱 들어가기"
+    "lpFooterWelcome": "IQRO QURAN 앱 들어가기",
+    "lpTtsMissingTitle": "TTS 음성 앱 / 확장 프로그램 필요",
+    "lpTtsMissingDesc": "기기 또는 브라우저에 텍스트 음성 변환(TTS)이 아직 설치 또는 활성화되지 않았습니다. 아래 시스템별 공식 링크를 여세요:",
+    "lpTtsMissingBtn": "TTS 다운로드 / 설치",
+    "lpTtsMissingClose": "닫기",
+    "lpQ6": "오디오 TTS가 작동하지 않는 이유는 무엇인가요?",
+    "lpA6": "Android 기기에서 Google TTS(텍스트 음성 변환)를 사용하려면 설정 > 언어 및 입력 > 텍스트 음성 변환 출력으로 이동하여 Google의 음성 인식 및 합성을 기본 엔진으로 선택하세요. 대부분의 Android 기기에 기본 설치되어 있으며 여기에서 최신 버전으로 업데이트할 수 있습니다. Android: https://play.google.com/store/apps/details?id=com.google.android.tts"
   },
   "hi": {
     "lpTitle": "Iqro Quran Digital – मुफ्त में क़ुरआन और इक़रो सीखें",
@@ -1131,7 +1164,82 @@ window.__IQRO_PAGE_I18N__ = {
     "lpBtnFinal": "अभी यह फ़ज़ीलत हासिल करें",
     "lpFooterPrivacy": "गोपनीयता नीति",
     "lpFooterTerms": "सेवा की शर्तें",
-    "lpFooterWelcome": "IQRO QURAN ऐप में प्रवेश करें"
+    "lpFooterWelcome": "IQRO QURAN ऐप में प्रवेश करें",
+    "lpTtsMissingTitle": "TTS वॉइस ऐप / एक्सटेंशन आवश्यक है",
+    "lpTtsMissingDesc": "आपके डिवाइस या ब्राउज़र पर Text-to-Speech (TTS) अभी सक्रिय नहीं है। अपने सिस्टम के अनुसार आधिकारिक लिंक खोलें:",
+    "lpTtsMissingBtn": "TTS डाउनलोड / इंस्टॉल करें",
+    "lpTtsMissingClose": "बंद करें",
+    "lpQ6": "ऑडियो TTS काम क्यों नहीं कर रहा है?",
+    "lpA6": "Android डिवाइस पर Google Text-to-Speech का उपयोग करने के लिए सेटिंग्स > भाषाएं और इनपुट > टेक्स्ट-टू-स्पीच आउटपुट खोलें। अपने पसंदीदा इंजन के रूप में Google की स्पीच रिकग्निशन और सिंथेसिस चुनें। यह अधिकांश Android डिवाइस पर पहले से उपलब्ध होता है, या आप इसे यहाँ नवीनतम संस्करण में अपडेट कर सकते हैं। Android: https://play.google.com/store/apps/details?id=com.google.android.tts"
+  },
+  "ms": {
+    "lpTitle": "Iqro Quran Digital – Belajar Al-Qur'an & Iqro Percuma",
+    "lpNavWhy": "Mula Sekarang",
+    "lpNavFeatures": "Ciri-ciri",
+    "lpNavFaq": "Soal Jawab",
+    "lpNavOpenApp": "Buka Aplikasi",
+    "lpHeroBadge": "Pintu Gerbang Keindahan Al-Qur'an",
+    "lpHeroTitle": "Belum lancar membaca Al-Qur'an? Mulakan dengan tenang dari asas.",
+    "lpHeroHook1": "Belum pandai atau belum fasih membaca Al-Qur'an? Aplikasi IQRO QURAN membawakan penyelesaian praktikal untuk anda.",
+    "lpHeroHook2": "Mahu belajar tetapi malu atau introvert kerana faktor usia? Berlatih secara peribadi bila-bila masa mengikut rentak anda sendiri.",
+    "lpBtnStart": "Mula Belajar Percuma",
+    "lpBtnFeatures": "Lihat Semua Ciri",
+    "lpIqroCry": "Iqro... Iqro.. Iqro",
+    "lpIqroListenBtn": "Dengar",
+    "lpHadith1Trans": "Bacalah Al-Qur'an, kerana sesungguhnya ia akan datang pada Hari Kiamat sebagai pemberi syafaat kepada pembacanya.",
+    "lpHadith1Source": "Sahih Muslim (No. 804)",
+    "lpDuaTrans": "Ya Tuhanku, tambahkanlah kepadaku ilmu pengetahuan.",
+    "lpDuaSource": "Surah Taha (20:114)",
+    "lpFeaturesHeader": "Ekosistem Digital Lengkap IQRO QURAN",
+    "lpFeaturesSub": "Semua keperluan pembelajaran dari mengenal huruf pertama hingga bacaan tartil dan bimbingan guru.",
+    "lpF1Title": "01. Kaedah Iqro Jilid 1–6 & 28 Huruf Hijaiyah",
+    "lpF1Desc": "Pelajaran tersusun berserta papan 28 Huruf Hijaiyah interaktif dengan Bacaan Latin, audio Arab perlahan 3x, panduan Makhraj bersuara dan sijil.",
+    "lpF2Title": "02. Mushaf Digital (114 Surah & 30 Juzuk)",
+    "lpF2Desc": "Paparan Surah dan Juzuk dengan skrip Uthmani jelas, bacaan Latin, terjemahan 25+ bahasa, audio setiap ayat, penanda buku, Mod Fokus dan Terang/Gelap.",
+    "lpF3Title": "03. Makmal AI Qurani (Ask IQD) & Analisis Bacaan",
+    "lpF3Desc": "Chatbot AI Qurani, Penilaian & Rubrik AI, Carian Semantik pintar serta Studio Suara Langsung dan Transkripsi Audio 25 bahasa.",
+    "lpF4Title": "04. Visualisasi 3D Makhraj",
+    "lpF4Desc": "Paparan anatomi 3D interaktif Al-Jauf, Al-Halq, Al-Lisan, Ash-Shafatan dan Al-Khayshum dengan aliran suara dan Rehal Mushaf.",
+    "lpF5Title": "05. Murotal 30 Juzuk (Audio & Video) & PWA Luar Talian",
+    "lpF5Desc": "Dengar bacaan Qari terkenal dunia, simpan MP3 Murotal untuk mod luar talian, tonton video tilawah dan pasang pada semua peranti.",
+    "lpF6Title": "06. Tafsir, Doa Harian, Doa Keluarga & Kemajuan",
+    "lpF6Desc": "Tafsir ayat dan doa harian, peringatan Doa Keluarga, Setoran Berhadiah dengan penilaian suara automatik serta penyegerakan Google Drive.",
+    "lpF7Title": "07. Guru Ngaji (Integrasi Google Workspace)",
+    "lpF7Desc": "Berhubung terus dengan guru melalui Google Classroom, Meet, Forms, Calendar dan Slides.",
+    "lpWhyHeader": "Mengapa Perlu MULA SEKARANG?",
+    "lpWhyDesc": "Tiada istilah terlambat untuk membuka Kitab Allah. Setiap satu huruf yang anda baca dengan usaha di IQRO QURAN tetap diganjari pahala berganda.",
+    "lpHadith2Badge": "Satu Huruf yang Dibaca dari Al-Qur'an Sudah Diganjar Pahala",
+    "lpHadith2Trans": "Sesiapa yang membaca satu huruf daripada Kitab Allah, maka baginya satu kebaikan, dan satu kebaikan digandakan sepuluh kali ganda. Aku tidak mengatakan Alif-Lam-Mim itu satu huruf, tetapi Alif satu huruf, Lam satu huruf, dan Mim satu huruf.",
+    "lpHadith2Source": "Sahih at-Tirmidhi (No. 2910)",
+    "lpFreeHeadline": "Aplikasi IQRO QURAN 100% PERCUMA",
+    "lpFreeSub": "Boleh menggunakan ciri AI untuk menganalisis rakaman bacaan pengguna",
+    "lpFreeListenBtn": "Dengar Makluman",
+    "lpBtnIqroNow": "IQRO NOW ‼️",
+    "lpNoticeTitle": "Nota Penting Pembelajaran",
+    "lpNoticeText": "Aplikasi ini adalah alat bantuan pembelajaran. Pendekatan terbaik tetaplah Tallaqi (bersemuka secara langsung dengan guru).",
+    "lpFaqHeader": "Soalan Lazim (Q&A)",
+    "lpQ1": "Adakah aplikasi IQRO QURAN benar-benar 100% percuma?",
+    "lpA1": "Ya. Semua modul Hijaiyah, Iqro 1–6, Mushaf, Murotal, Tafsir, 3D Makhraj dan analisis bacaan AI percuma sepenuhnya.",
+    "lpQ2": "Saya sudah berusia dan malu belajar di kelas, adakah sesuai untuk saya?",
+    "lpA2": "Sangat sesuai. Anda boleh berlatih secara peribadi di rumah dan mengulang huruf perlahan 3x sehingga yakin.",
+    "lpQ3": "Bagaimanakah AI menganalisis rakaman bacaan saya?",
+    "lpA3": "AI menyemak sebutan huruf, makhraj dan hukum tajwid pada rakaman anda lalu memberikan maklum balas teks dan suara automatik.",
+    "lpQ4": "Bolehkah aplikasi digunakan tanpa internet (luar talian)?",
+    "lpA4": "Boleh. Sebagai PWA yang boleh dipasang, pelajaran Iqro, Hijaiyah dan Murotal yang disimpan berfungsi secara luar talian.",
+    "lpQ5": "Bolehkah saya belajar bersama guru sebenar selepas ini?",
+    "lpA5": "Ya. Kami menggalakkan Tallaqi bersama guru dan menu Guru Ngaji menyokong Google Classroom, Meet, Forms, Calendar dan Slides.",
+    "lpHadith3Trans": "Sebaik-baik kalian adalah orang yang belajar Al-Qur'an dan mengajarkannya.",
+    "lpHadith3Source": "Sahih al-Bukhari (No. 5027)",
+    "lpBtnFinal": "RAIH KEUTAMAAN SEKARANG",
+    "lpFooterPrivacy": "Dasar Privasi",
+    "lpFooterTerms": "Syarat Perkhidmatan",
+    "lpFooterWelcome": "Masuk ke Aplikasi IQRO QURAN",
+    "lpTtsMissingTitle": "Aplikasi / Sambungan Suara TTS Diperlukan",
+    "lpTtsMissingDesc": "Perkhidmatan Text-to-Speech (TTS) belum dipasang atau diaktifkan pada peranti atau pelayar anda. Buka pautan rasmi di bawah:",
+    "lpTtsMissingBtn": "Muat Turun / Pasang TTS",
+    "lpTtsMissingClose": "Tutup",
+    "lpQ6": "Mengapakah Audio TTS tidak berfungsi?",
+    "lpA6": "Untuk menggunakan fungsi Google Text-to-Speech pada peranti Android, buka Tetapan > Bahasa & Input > Output Text-to-Speech. Pilih Pengenalan dan Sintesis Ucapan daripada Google sebagai enjin pilihan anda. Perkhidmatan ini telah tersedia pada kebanyakan peranti Android, namun anda boleh mengemas kininya ke versi terkini di sini. Android: https://play.google.com/store/apps/details?id=com.google.android.tts"
   },
   "fil": {
     "lpTitle": "Iqro Quran Digital – Libreng Matuto ng Qur'an at Iqro",
@@ -1194,7 +1302,13 @@ window.__IQRO_PAGE_I18N__ = {
     "lpBtnFinal": "KAMITIN ANG KABUTIHANG ITO NGAYON",
     "lpFooterPrivacy": "Patakaran sa Privacy",
     "lpFooterTerms": "Mga Tuntunin ng Serbisyo",
-    "lpFooterWelcome": "Pumasok sa IQRO QURAN"
+    "lpFooterWelcome": "Pumasok sa IQRO QURAN",
+    "lpTtsMissingTitle": "Kailangan ang TTS Voice App / Extension",
+    "lpTtsMissingDesc": "Hindi pa naka-install o hindi aktibo ang Text-to-Speech (TTS) sa iyong device o browser. Buksan ang opisyal na provider sa ibaba:",
+    "lpTtsMissingBtn": "I-download / I-install ang TTS",
+    "lpTtsMissingClose": "Isara",
+    "lpQ6": "Bakit hindi gumagana ang Audio TTS?",
+    "lpA6": "Upang magamit ang Google Text-to-Speech sa mga Android device, buksan ang Mga Setting > Mga Wika at Input > Output ng Text-to-Speech. Piliin ang Speech Recognition and Synthesis from Google bilang iyong napiling engine. Nakahanda na ito sa karamihan ng mga Android device, o maaari mo itong i-update sa pinakabagong bersyon dito. Android: https://play.google.com/store/apps/details?id=com.google.android.tts"
   },
   "ur": {
     "lpTitle": "اقرأ قرآن ڈیجیٹل – مفت قرآن اور قاعدہ سیکھیں",
@@ -1257,7 +1371,13 @@ window.__IQRO_PAGE_I18N__ = {
     "lpBtnFinal": "ابھی یہ فضیلت حاصل کریں",
     "lpFooterPrivacy": "رازداری کی پالیسی",
     "lpFooterTerms": "استعمال کی شرائط",
-    "lpFooterWelcome": "IQRO QURAN ایپ میں داخل ہوں"
+    "lpFooterWelcome": "IQRO QURAN ایپ میں داخل ہوں",
+    "lpTtsMissingTitle": "TTS وائس ایپ / ایکسٹینشن درکار ہے",
+    "lpTtsMissingDesc": "آپ کے آلے یا براؤزر پر Text-to-Speech (TTS) ابھی انسٹال یا فعال نہیں ہے۔ اپنے سسٹم کے مطابق نیچے دیا گیا لنک کھولیں:",
+    "lpTtsMissingBtn": "TTS ڈاؤن لوڈ / انسٹال کریں",
+    "lpTtsMissingClose": "بند کریں",
+    "lpQ6": "آڈیو TTS کام کیوں نہیں کر رہا ہے؟",
+    "lpA6": "Android آلات پر Google Text-to-Speech استعمال کرنے کے لیے ترتیبات > زبانیں اور ان پٹ > ٹیکسٹ ٹو اسپیچ آؤٹ پٹ کھولیں۔ اپنے ترجیحی انجن کے طور پر Google کی طرف سے اسپیچ ریکگنیشن اور سنتھیسز منتخب کریں۔ یہ زیادہ تر Android آلات پر پہلے سے موجود ہوتا ہے، تاہم آپ یہاں سے اسے تازہ ترین ورژن میں اپ ڈیٹ کر سکتے ہیں۔ Android: https://play.google.com/store/apps/details?id=com.google.android.tts"
   },
   "th": {
     "lpTitle": "Iqro Quran Digital – เรียนอัลกุรอานและอิกเราะอ์ฟรี",
@@ -1320,7 +1440,13 @@ window.__IQRO_PAGE_I18N__ = {
     "lpBtnFinal": "คว้าความประเสริฐนี้เลยตอนนี้",
     "lpFooterPrivacy": "นโยบายความเป็นส่วนตัว",
     "lpFooterTerms": "ข้อกำหนดการใช้งาน",
-    "lpFooterWelcome": "เข้าสู่แอป IQRO QURAN"
+    "lpFooterWelcome": "เข้าสู่แอป IQRO QURAN",
+    "lpTtsMissingTitle": "จำเป็นต้องใช้แอป / ส่วนขยายเสียง TTS",
+    "lpTtsMissingDesc": "ยังไม่ได้ติดตั้งหรือเปิดใช้งาน Text-to-Speech (TTS) บนอุปกรณ์หรือเบราว์เซอร์ของคุณ โปรดเปิดลิงก์ผู้ให้บริการทางการด้านล่าง:",
+    "lpTtsMissingBtn": "ดาวน์โหลด / ติดตั้ง TTS",
+    "lpTtsMissingClose": "ปิด",
+    "lpQ6": "ทำไมเสียง TTS ถึงไม่ทำงาน?",
+    "lpA6": "หากต้องการใช้ Google Text-to-Speech บนอุปกรณ์ Android ให้เปิด การตั้งค่า > ภาษาและการป้อนข้อมูล > เอาต์พุตการอ่านออกเสียงข้อความ จากนั้นเลือก การรู้จำและการสังเคราะห์เสียงพูดจาก Google เป็นเครื่องมือหลัก โดยปกติจะติดตั้งมาในอุปกรณ์ Android ส่วนใหญ่อยู่แล้ว หรือคุณสามารถอัปเดตเป็นเวอร์ชันล่าสุดได้ที่นี่ Android: https://play.google.com/store/apps/details?id=com.google.android.tts"
   },
   "vi": {
     "lpTitle": "Iqro Quran Digital – Học Kinh Qur'an & Iqro Miễn Phí",
@@ -1383,7 +1509,13 @@ window.__IQRO_PAGE_I18N__ = {
     "lpBtnFinal": "ĐẠT LẤY ĐỨC HẠNH NÀY NGAY",
     "lpFooterPrivacy": "Chính sách bảo mật",
     "lpFooterTerms": "Điều khoản dịch vụ",
-    "lpFooterWelcome": "Vào ứng dụng IQRO QURAN"
+    "lpFooterWelcome": "Vào ứng dụng IQRO QURAN",
+    "lpTtsMissingTitle": "Cần ứng dụng / tiện ích giọng nói TTS",
+    "lpTtsMissingDesc": "Text-to-Speech (TTS) chưa được cài đặt hoặc kích hoạt trên thiết bị hay trình duyệt của bạn. Vui lòng mở liên kết chính thức bên dưới:",
+    "lpTtsMissingBtn": "Tải / Cài đặt TTS",
+    "lpTtsMissingClose": "Đóng",
+    "lpQ6": "Tại sao âm thanh TTS không hoạt động?",
+    "lpA6": "Để sử dụng Google Text-to-Speech trên thiết bị Android, hãy mở Cài đặt > Ngôn ngữ và phương thức nhập > Đầu ra chuyển văn bản thành lời nói. Chọn Nhận dạng và tổng hợp lời nói của Google làm công cụ ưu tiên. Công cụ này đã có sẵn trên hầu hết thiết bị Android, hoặc bạn có thể cập nhật lên phiên bản mới nhất tại đây. Android: https://play.google.com/store/apps/details?id=com.google.android.tts"
   },
   "fa": {
     "lpTitle": "اقرأ قرآن دیجیتال – آموزش رایگان قرآن و اقرأ",
@@ -1446,7 +1578,13 @@ window.__IQRO_PAGE_I18N__ = {
     "lpBtnFinal": "همین حالا این فضیلت را به دست آورید",
     "lpFooterPrivacy": "حریم خصوصی",
     "lpFooterTerms": "شرایط استفاده",
-    "lpFooterWelcome": "ورود به برنامه IQRO QURAN"
+    "lpFooterWelcome": "ورود به برنامه IQRO QURAN",
+    "lpTtsMissingTitle": "برنامه یا افزونه صوتی TTS مورد نیاز است",
+    "lpTtsMissingDesc": "سرویس Text-to-Speech (TTS) هنوز روی دستگاه یا مرورگر شما نصب یا فعال نشده است. پیوند رسمی متناسب با سیستم خود را باز کنید:",
+    "lpTtsMissingBtn": "دانلود / نصب TTS",
+    "lpTtsMissingClose": "بستن",
+    "lpQ6": "چرا صدای تبدیل متن به گفتار (TTS) کار نمی‌کند؟",
+    "lpA6": "برای استفاده از Google Text-to-Speech در دستگاه‌های Android، به تنظیمات > زبان‌ها و ورودی > خروجی تبدیل متن به گفتار بروید. موتور تشخیص و ترکیب گفتار Google را به عنوان موتور پیش‌فرض انتخاب کنید. این ابزار روی اکثر دستگاه‌های Android از قبل موجود است و می‌توانید از اینجا به آخرین نسخه به‌روزرسانی کنید. Android: https://play.google.com/store/apps/details?id=com.google.android.tts"
   },
   "ku": {
     "lpTitle": "Iqro Quran Digital – Fêrbûna Qur'anê û Iqro Belaş",
@@ -1509,7 +1647,13 @@ window.__IQRO_PAGE_I18N__ = {
     "lpBtnFinal": "NIHA VÊ FAZÎLETÊ BI DEST BIXE",
     "lpFooterPrivacy": "Siyaseta Nepenîtiyê",
     "lpFooterTerms": "Şertên Xizmetê",
-    "lpFooterWelcome": "Têkeve Sepana IQRO QURAN"
+    "lpFooterWelcome": "Têkeve Sepana IQRO QURAN",
+    "lpTtsMissingTitle": "Sepan / Pêveka Dengê TTS Pêwîst e",
+    "lpTtsMissingDesc": "Xizmeta Text-to-Speech (TTS) hîn li ser cîhaz an geroka we nehatiye sazkirin an çalak kirin. Lînka fermî ya jêrîn vekin:",
+    "lpTtsMissingBtn": "TTS Dakêşin / Saz bikin",
+    "lpTtsMissingClose": "Bigire",
+    "lpQ6": "Çima dengê TTS naxebite?",
+    "lpA6": "Ji bo bikaranîna Google Text-to-Speech li ser cîhazên Androidê, Mîheng > Ziman û Têketin > Derketina Text-to-Speech vekin. Nasîn û Senteza Axaftinê ya Google wekî motora bijarte hilbijêrin. Ew li ser piraniya cîhazên Androidê jixwe heye, lê hûn dikarin li vir wê nû bikin. Android: https://play.google.com/store/apps/details?id=com.google.android.tts"
   },
   "uz": {
     "lpTitle": "Iqro Quran Digital – Qur'on va Iqroni Bepul O'rganish",
@@ -1572,6 +1716,12 @@ window.__IQRO_PAGE_I18N__ = {
     "lpBtnFinal": "BU FAZILATGA HOZIR ERISHING",
     "lpFooterPrivacy": "Maxfiylik siyosati",
     "lpFooterTerms": "Foydalanish shartlari",
-    "lpFooterWelcome": "IQRO QURAN ilovasiga kirish"
+    "lpFooterWelcome": "IQRO QURAN ilovasiga kirish",
+    "lpTtsMissingTitle": "TTS ovozli ilovasi / kengaytmasi kerak",
+    "lpTtsMissingDesc": "Qurilmangiz yoki brauzeringizda Text-to-Speech (TTS) hali o‘rnatilmagan yoki yoqilmagan. Quyidagi rasmiy havolani oching:",
+    "lpTtsMissingBtn": "TTS yuklab olish / o‘rnatish",
+    "lpTtsMissingClose": "Yopish",
+    "lpQ6": "Nima uchun Audio TTS ishlamayapti?",
+    "lpA6": "Android qurilmalarida Google Text-to-Speech funksiyasidan foydalanish uchun Sozlamalar > Tillar va kiritish > Matnni nutqqa aylantirish bo‘limini oching. Asosiy tizim sifatida Google nutqni tanish va sintez qilish xizmatini tanlang. U aksariyat Android qurilmalarida oldindan mavjud, ammo shu yerda eng so‘nggi versiyasiga yangilashingiz mumkin. Android: https://play.google.com/store/apps/details?id=com.google.android.tts"
   }
 };

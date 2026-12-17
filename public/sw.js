@@ -1,8 +1,11 @@
-const CACHE_NAME = 'iqro-quran-v14';
+const CACHE_NAME = 'iqro-quran-v17';
 const MUROTAL_AUDIO_CACHE = 'iqro-murotal-audio-v1';
 const ASSETS_TO_CACHE = [
   '/manifest.json',
-  '/favicon.gif',
+  '/favicon-32x32.png',
+  '/icons/icon-192x192.png',
+  '/icons/icon-512x512.png',
+  '/icons/apple-touch-icon.png',
   '/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg',
   '/assets/iqro-quran-icon.svg',
 ];
@@ -179,11 +182,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Google Fonts & Tailwind CDN: Stale-While-Revalidate for fast reloads on unstable networks
+  // Google Fonts: Stale-While-Revalidate for fast reloads on unstable networks
   if (
     url.hostname === 'fonts.googleapis.com' ||
-    url.hostname === 'fonts.gstatic.com' ||
-    url.hostname === 'cdn.tailwindcss.com'
+    url.hostname === 'fonts.gstatic.com'
   ) {
     event.respondWith(staleWhileRevalidate(request));
     return;

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="google-site-verification" content="google1acca6afe8519384" />
+  <meta name="google-site-verification" content="Cts4CX9EQrvFQOutlKZm81sx25Sdz8ynra-Cel46C2E" />
   <title>IQRO Quran Digital – Learn Al-Qur'an &amp; Iqro Free</title>
   <meta name="description" content="Learn Huruf Hijaiyah, Iqro Vol. 1–6, Digital Mushaf, Murotal 30 Juz, 3D Makhraj, and AI Qurani Recitation Analysis 100% free with IQRO QURAN." />
   <meta name="keywords" content="IQRO QURAN, Iqro Quran Digital, Learn Quran, Belajar Alquran, Baca Iqro, Hijaiyah, Digital Mushaf, Tajwid, Murotal 30 Juz, AI Quran" />
@@ -633,6 +633,89 @@
       font-weight: 600;
     }
     .footer-links a:hover { color: var(--emerald); text-decoration: underline; }
+
+    /* Missing TTS Modal */
+    .tts-modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 120;
+      background: rgba(15, 23, 42, 0.62);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .tts-modal-backdrop.open { display: flex; }
+    .tts-modal-card {
+      width: 100%;
+      max-width: 460px;
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 24px;
+      box-shadow: 0 24px 48px -12px rgba(0, 0, 0, 0.35);
+    }
+    .tts-modal-title {
+      margin: 0 0 8px;
+      font-size: 1.15rem;
+      font-weight: 800;
+      color: var(--text);
+    }
+    .tts-modal-env {
+      display: inline-block;
+      margin: 0 0 12px;
+      padding: 4px 10px;
+      border-radius: 8px;
+      background: var(--gold-soft);
+      color: var(--gold);
+      font-size: 0.8rem;
+      font-weight: 700;
+    }
+    .tts-modal-desc {
+      margin: 0 0 18px;
+      font-size: 0.94rem;
+      color: var(--text-muted);
+      line-height: 1.55;
+    }
+    .tts-modal-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .tts-modal-btn-primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 46px;
+      padding: 10px 18px;
+      border-radius: 12px;
+      background: #036666;
+      color: #ffffff;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 0.94rem;
+    }
+    .tts-modal-btn-primary:hover { background: #024c4c; }
+    .tts-modal-btn-close {
+      min-height: 44px;
+      padding: 10px 18px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text);
+      font-weight: 600;
+      font-size: 0.92rem;
+      cursor: pointer;
+    }
+    .tts-modal-btn-close:hover { background: var(--surface-muted); }
+    .faq-link {
+      color: var(--emerald);
+      font-weight: 700;
+      word-break: break-all;
+      text-decoration: underline;
+    }
   </style>
 </head>
 <body>
@@ -863,6 +946,10 @@
           <summary><span data-i18n="lpQ5">Can I still learn with a real teacher later?</span><span>+</span></summary>
           <p data-i18n="lpA5">Yes. We encourage Tallaqi with a qualified teacher, and the built-in Guru Ngaji hub lets you connect via Google Classroom, Meet, Forms, Calendar, and Slides.</p>
         </details>
+        <details class="faq-item">
+          <summary><span data-i18n="lpQ6">Why is Audio TTS not working?</span><span>+</span></summary>
+          <p data-i18n="lpA6" data-i18n-links="true">To use Google Text-to-Speech on Android devices, open Settings &gt; Languages &amp; Input &gt; Text-to-Speech Output. Select Speech Recognition and Synthesis from Google as your preferred engine. Please note that Speech Recognition and Synthesis from Google is already available on most Android devices, and you can update it to the latest version here. Android: <a class="faq-link" href="https://play.google.com/store/apps/details?id=com.google.android.tts" target="_blank" rel="noopener noreferrer">https://play.google.com/store/apps/details?id=com.google.android.tts</a></p>
+        </details>
       </div>
     </section>
 
@@ -884,6 +971,18 @@
     </div>
     <p style="margin:0;">&copy; 2026 IQRO QURAN DIGITAL &middot; by Te_eR™ Inovative</p>
   </footer>
+
+  <div id="ttsMissingModal" class="tts-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="lpTtsMissingTitle">
+    <div class="tts-modal-card">
+      <h3 id="lpTtsMissingTitle" class="tts-modal-title" data-i18n="lpTtsMissingTitle">TTS Voice App / Extension Required</h3>
+      <p id="lpTtsDetectedEnv" class="tts-modal-env">Android · Google Chrome</p>
+      <p class="tts-modal-desc" data-i18n="lpTtsMissingDesc">Text-to-Speech (TTS) is not installed or active on your device or browser yet. Install or enable TTS via your system provider link below:</p>
+      <div class="tts-modal-actions">
+        <a id="lpTtsDownloadLink" class="tts-modal-btn-primary" href="https://play.google.com/store/apps/details?id=com.google.android.tts" target="_blank" rel="noopener noreferrer" data-i18n="lpTtsMissingBtn">Download / Install TTS</a>
+        <button type="button" id="lpTtsCloseBtn" class="tts-modal-btn-close" data-i18n="lpTtsMissingClose">Close</button>
+      </div>
+    </div>
+  </div>
 
   <script src="/page-i18n.js"></script>
   <script>
@@ -939,8 +1038,115 @@
         return item ? item.speech : 'en-US';
       }
 
-      function speakText(text, langCode) {
-        if (!('speechSynthesis' in window) || !text) return false;
+      function detectLandingTtsInfo() {
+        const ua = navigator.userAgent || '';
+        const platform = navigator.platform || '';
+        const maxTouch = typeof navigator.maxTouchPoints === 'number' ? navigator.maxTouchPoints : 0;
+
+        let os = 'other';
+        let osLabel = 'Device OS';
+        let osUrl = 'https://play.google.com/store/apps/details?id=com.google.android.tts';
+
+        if (/Android/i.test(ua)) {
+          os = 'android';
+          osLabel = 'Android';
+          osUrl = 'https://play.google.com/store/apps/details?id=com.google.android.tts';
+        } else if (/iPhone|iPad|iPod/i.test(ua) || (/MacIntel/i.test(platform) && maxTouch > 1)) {
+          os = 'ios';
+          osLabel = 'iOS / iPadOS';
+          osUrl = 'https://support.apple.com/guide/iphone/hear-iphone-speak-the-screen-iph96b214f0/ios';
+        } else if (/Windows|Win32|Win64/i.test(ua)) {
+          os = 'windows';
+          osLabel = 'Windows';
+          osUrl = 'https://support.microsoft.com/windows/download-language-packs-for-windows-24d4e709-2b90-4a84-a9e8-2a1e2eb45225';
+        } else if (/Macintosh|Mac OS X/i.test(ua)) {
+          os = 'macos';
+          osLabel = 'macOS';
+          osUrl = 'https://support.apple.com/guide/mac-help/change-the-voice-your-mac-uses-to-speak-text-mchlp2290/mac';
+        } else if (/Linux/i.test(ua)) {
+          os = 'linux';
+          osLabel = 'Linux';
+          osUrl = 'https://support.google.com/chrome/answer/95464';
+        }
+
+        let browser = 'other';
+        let browserLabel = 'Web Browser';
+        let browserUrl = 'https://chromewebstore.google.com/search/text%20to%20speech';
+
+        if (/SamsungBrowser/i.test(ua)) {
+          browser = 'samsung';
+          browserLabel = 'Samsung Internet';
+          browserUrl = osUrl;
+        } else if (/EdgA|EdgiOS|Edg\//i.test(ua)) {
+          browser = 'edge';
+          browserLabel = 'Microsoft Edge';
+          browserUrl = os === 'android' ? osUrl : 'https://microsoftedge.microsoft.com/addons/search/text%20to%20speech';
+        } else if (/OPR|Opera/i.test(ua)) {
+          browser = 'opera';
+          browserLabel = 'Opera';
+          browserUrl = os === 'android' ? osUrl : 'https://addons.opera.com/en/search/?query=text+to+speech';
+        } else if (/Firefox|FxiOS/i.test(ua)) {
+          browser = 'firefox';
+          browserLabel = 'Mozilla Firefox';
+          browserUrl = os === 'android' ? osUrl : 'https://addons.mozilla.org/firefox/search/?q=text+to+speech';
+        } else if (/Chrome|CriOS/i.test(ua)) {
+          browser = 'chrome';
+          browserLabel = 'Google Chrome';
+          browserUrl = os === 'android' ? osUrl : os === 'ios' ? osUrl : 'https://chromewebstore.google.com/search/text%20to%20speech';
+        } else if (/Safari/i.test(ua)) {
+          browser = 'safari';
+          browserLabel = 'Apple Safari';
+          browserUrl = osUrl;
+        }
+
+        const isMobileOs = os === 'android' || os === 'ios';
+        const primaryUrl = isMobileOs || browser === 'safari' || browser === 'other' ? osUrl : browserUrl;
+        return { osLabel, browserLabel, primaryUrl };
+      }
+
+      const ttsModalEl = document.getElementById('ttsMissingModal');
+      const ttsEnvEl = document.getElementById('lpTtsDetectedEnv');
+      const ttsLinkEl = document.getElementById('lpTtsDownloadLink');
+      const ttsCloseEl = document.getElementById('lpTtsCloseBtn');
+
+      function showTtsMissingModal() {
+        const info = detectLandingTtsInfo();
+        if (ttsEnvEl) ttsEnvEl.textContent = `${info.osLabel} · ${info.browserLabel}`;
+        if (ttsLinkEl) ttsLinkEl.href = info.primaryUrl;
+        if (ttsModalEl) ttsModalEl.classList.add('open');
+      }
+
+      if (ttsCloseEl && ttsModalEl) {
+        ttsCloseEl.addEventListener('click', () => ttsModalEl.classList.remove('open'));
+        ttsModalEl.addEventListener('click', (e) => {
+          if (e.target === ttsModalEl) ttsModalEl.classList.remove('open');
+        });
+      }
+
+      function setTextWithLinks(el, text) {
+        while (el.firstChild) el.removeChild(el.firstChild);
+        const parts = String(text).split(/(https?:\/\/[^\s]+)/g);
+        parts.forEach((part) => {
+          if (/^https?:\/\//.test(part)) {
+            const a = document.createElement('a');
+            a.href = part;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            a.className = 'faq-link';
+            a.textContent = part;
+            el.appendChild(a);
+          } else if (part) {
+            el.appendChild(document.createTextNode(part));
+          }
+        });
+      }
+
+      function speakText(text, langCode, { showModalOnMissing = false } = {}) {
+        if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
+          if (showModalOnMissing) showTtsMissingModal();
+          return false;
+        }
+        if (!text) return false;
         try {
           window.speechSynthesis.cancel();
           const utt = new SpeechSynthesisUtterance(text);
@@ -955,22 +1161,57 @@
               voices.find((v) => v.lang.toLowerCase().startsWith(base));
             if (match) utt.voice = match;
           }
+
+          let started = false;
+          let failedWatchdog = null;
+          if (showModalOnMissing && voices.length === 0) {
+            failedWatchdog = setTimeout(() => {
+              if (!started) {
+                try { window.speechSynthesis.cancel(); } catch (e) {}
+                showTtsMissingModal();
+              }
+            }, 1400);
+          }
+
+          utt.onstart = () => {
+            started = true;
+            if (failedWatchdog) clearTimeout(failedWatchdog);
+          };
+          utt.onend = () => {
+            if (failedWatchdog) clearTimeout(failedWatchdog);
+          };
+          utt.onerror = (ev) => {
+            if (failedWatchdog) clearTimeout(failedWatchdog);
+            const code = ev && ev.error;
+            if (
+              showModalOnMissing &&
+              (code === 'synthesis-unavailable' ||
+                code === 'voice-unavailable' ||
+                code === 'language-unavailable' ||
+                code === 'audio-hardware' ||
+                (voices.length === 0 && code !== 'interrupted' && code !== 'canceled'))
+            ) {
+              showTtsMissingModal();
+            }
+          };
+
           window.speechSynthesis.speak(utt);
           return true;
         } catch (err) {
+          if (showModalOnMissing) showTtsMissingModal();
           return false;
         }
       }
 
-      function speakIqroHighlight() {
+      function speakIqroHighlight(opts) {
         const bundle = getBundle(currentLang);
-        speakText(bundle.lpIqroCry || 'Iqro... Iqro.. Iqro', currentLang);
+        speakText(bundle.lpIqroCry || 'Iqro... Iqro.. Iqro', currentLang, opts);
       }
 
-      function speakFreeHighlight() {
+      function speakFreeHighlight(opts) {
         const bundle = getBundle(currentLang);
         const combined = [bundle.lpFreeHeadline, bundle.lpFreeSub].filter(Boolean).join('. ');
-        speakText(combined, currentLang);
+        speakText(combined, currentLang, opts);
       }
 
       function applyLanguage(code, { persist = false, autoSpeak = false } = {}) {
@@ -987,7 +1228,11 @@
         document.querySelectorAll('[data-i18n]').forEach((el) => {
           const key = el.getAttribute('data-i18n');
           if (key && bundle[key]) {
-            el.textContent = bundle[key];
+            if (el.getAttribute('data-i18n-links') === 'true') {
+              setTextWithLinks(el, bundle[key]);
+            } else {
+              el.textContent = bundle[key];
+            }
           }
         });
 
@@ -1004,7 +1249,7 @@
 
         if (autoSpeak) {
           freeSpokenForLang = null;
-          speakIqroHighlight();
+          speakIqroHighlight({ showModalOnMissing: true });
         }
       }
 
@@ -1067,11 +1312,11 @@
       // Manual speak buttons
       document.getElementById('speakIqroBtn').addEventListener('click', () => {
         iqroSpokenInitial = true;
-        speakIqroHighlight();
+        speakIqroHighlight({ showModalOnMissing: true });
       });
       document.getElementById('speakFreeBtn').addEventListener('click', () => {
         freeSpokenForLang = currentLang;
-        speakFreeHighlight();
+        speakFreeHighlight({ showModalOnMissing: true });
       });
 
       // Ensure links back to '/' open the Welcome screen
