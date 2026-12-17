@@ -16,7 +16,7 @@ import {
   BookHeart,
   Users,
   Bookmark,
-  Coins,
+  Sparkles,
   Accessibility,
   Download,
   Languages,
@@ -24,6 +24,7 @@ import {
   Sun,
   Book,
   Vibrate,
+  LogIn,
   LogOut,
 } from 'lucide-react';
 import { useTranslation, TranslationKeys } from '../../contexts/LanguageContext';
@@ -115,8 +116,9 @@ const MenuGuideModal: React.FC<MenuGuideModalProps> = ({
     ],
     header: [
       { icon: Menu, titleKey: 'guideHeaderMenuBtnTitle' as TranslationKeys, descKey: 'guideHeaderMenuBtnDesc' as TranslationKeys },
-      { icon: Coins, titleKey: 'guideHeaderLogoTitle' as TranslationKeys, descKey: 'guideHeaderLogoDesc' as TranslationKeys },
+      { icon: Sparkles, titleKey: 'guideHeaderLogoTitle' as TranslationKeys, descKey: 'guideHeaderLogoDesc' as TranslationKeys },
       { icon: HelpCircle, titleKey: 'guideHeaderGuideTitle' as TranslationKeys, descKey: 'guideHeaderGuideDesc' as TranslationKeys },
+      { icon: LogIn, titleKey: 'guideHeaderLoginTitle' as TranslationKeys, descKey: 'guideHeaderLoginDesc' as TranslationKeys },
       { icon: Accessibility, titleKey: 'guideHeaderAccessTitle' as TranslationKeys, descKey: 'guideHeaderAccessDesc' as TranslationKeys },
       { icon: Download, titleKey: 'guideHeaderInstallTitle' as TranslationKeys, descKey: 'guideHeaderInstallDesc' as TranslationKeys },
       { icon: Home, titleKey: 'guideHeaderHomeTitle' as TranslationKeys, descKey: 'guideHeaderHomeDesc' as TranslationKeys },
