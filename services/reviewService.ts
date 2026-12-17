@@ -1,5 +1,6 @@
 import { doc, getDoc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { db } from './firebase';
+import firebaseConfig from '../firebase-applet-config.json';
 
 export interface AppReviewPayload {
   reviewerName: string;
@@ -92,36 +93,69 @@ function saveAndEmitReviewStats(stats: ReviewStats): void {
   }
 }
 
+function parseFirestoreRestNumber(field?: { integerValue?: string; doubleValue?: number }): number {
+  if (!field) return NaN;
+  if (typeof field.integerValue === 'string') return Number(field.integerValue);
+  if (typeof field.doubleValue === 'number') return field.doubleValue;
+  return NaN;
+}
+
 export async function fetchReviewStats(): Promise<ReviewStats | null> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return getCachedReviewStats();
+  }
   try {
-    const statsRef = doc(db, 'appMeta', 'reviewStats');
-    const snap = await getDoc(statsRef);
-    if (!snap.exists()) {
-      return getCachedReviewStats();
-    }
-    const data = snap.data();
-    const reviewCount = Number(data?.reviewCount);
-    const totalStars = Number(data?.totalStars);
-    if (
-      data?.kind === 'reviewStats' &&
-      Number.isFinite(reviewCount) &&
-      reviewCount >= 1 &&
-      Number.isFinite(totalStars) &&
-      totalStars >= 1
-    ) {
-      const averageRating = Math.max(
-        1,
-        Math.min(5, Math.round((totalStars / reviewCount) * 10) / 10)
-      );
-      const stats: ReviewStats = {
-        kind: 'reviewStats',
-        totalStars: Math.round(totalStars),
-        reviewCount: Math.round(reviewCount),
-        averageRating,
-        updatedAt: new Date().toISOString(),
+    const controller = new AbortController();
+    const timeoutId = typeof window !== 'undefined' ? window.setTimeout(() => controller.abort(), 5000) : null;
+    try {
+      const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+        firebaseConfig.projectId
+      )}/databases/${encodeURIComponent(firebaseConfig.firestoreDatabaseId)}/documents/appMeta/reviewStats`;
+      const res = await fetch(endpoint, {
+        method: 'GET',
+        headers: {
+          'X-Goog-Api-Key': firebaseConfig.apiKey,
+        },
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        return getCachedReviewStats();
+      }
+      const docJson = (await res.json()) as {
+        fields?: {
+          kind?: { stringValue?: string };
+          reviewCount?: { integerValue?: string; doubleValue?: number };
+          totalStars?: { integerValue?: string; doubleValue?: number };
+        };
       };
-      saveAndEmitReviewStats(stats);
-      return stats;
+      const fields = docJson?.fields;
+      const reviewCount = parseFirestoreRestNumber(fields?.reviewCount);
+      const totalStars = parseFirestoreRestNumber(fields?.totalStars);
+      if (
+        fields?.kind?.stringValue === 'reviewStats' &&
+        Number.isFinite(reviewCount) &&
+        reviewCount >= 1 &&
+        Number.isFinite(totalStars) &&
+        totalStars >= 1
+      ) {
+        const averageRating = Math.max(
+          1,
+          Math.min(5, Math.round((totalStars / reviewCount) * 10) / 10)
+        );
+        const stats: ReviewStats = {
+          kind: 'reviewStats',
+          totalStars: Math.round(totalStars),
+          reviewCount: Math.round(reviewCount),
+          averageRating,
+          updatedAt: new Date().toISOString(),
+        };
+        saveAndEmitReviewStats(stats);
+        return stats;
+      }
+    } finally {
+      if (timeoutId !== null && typeof window !== 'undefined') {
+        window.clearTimeout(timeoutId);
+      }
     }
   } catch {
     // Offline or not created yet — fall back cleanly to local cached stats

@@ -1,4 +1,5 @@
 import type { GeminiAuthMode } from "../utils/authHelpers";
+import { buildGeminiRequestHeaders } from "../utils/geminiAuthHeaders";
 
 export type ChatMode = "smart" | "deep" | "fast";
 export type ChatPersona = "general" | "tajwid" | "iqro" | "tafsir";
@@ -155,10 +156,13 @@ export async function streamGeminiChat(
   onChunk: (partialText: string, model: string) => void,
   signal?: AbortSignal
 ): Promise<{ fullText: string; model: string }> {
+  const { headers, hasToken } = await buildGeminiRequestHeaders();
+  const resolvedAuthMode: GeminiAuthMode =
+    hasToken && params.authMode === "google" ? "google" : "guest";
   const response = await fetch("/api/gemini/chat", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...params, stream: true }),
+    headers,
+    body: JSON.stringify({ ...params, authMode: resolvedAuthMode, stream: true }),
     signal,
   });
 
@@ -226,10 +230,13 @@ export async function runGeminiDecisions(params: {
   questions: Record<string, DecisionQuestionInput>;
   authMode?: GeminiAuthMode;
 }): Promise<{ model: string; answers: Record<string, DecisionAnswerResult> }> {
+  const { headers, hasToken } = await buildGeminiRequestHeaders();
+  const resolvedAuthMode: GeminiAuthMode =
+    hasToken && params.authMode === "google" ? "google" : "guest";
   const response = await fetch("/api/gemini/decisions", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(params),
+    headers,
+    body: JSON.stringify({ ...params, authMode: resolvedAuthMode }),
   });
   if (!response.ok) {
     throw await parseApiError(response, "Decisions API request failed");
@@ -255,10 +262,13 @@ export async function runSemanticEmbedSearch(params: {
   corpusSize?: number;
   results: EmbedSearchResult[];
 }> {
+  const { headers, hasToken } = await buildGeminiRequestHeaders();
+  const resolvedAuthMode: GeminiAuthMode =
+    hasToken && params.authMode === "google" ? "google" : "guest";
   const response = await fetch("/api/gemini/embed-search", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(params),
+    headers,
+    body: JSON.stringify({ ...params, authMode: resolvedAuthMode }),
   });
   if (!response.ok) {
     throw await parseApiError(response, "Semantic search failed");

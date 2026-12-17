@@ -1,13 +1,40 @@
 export class GoogleWorkspaceApiError extends Error {
   status: number;
   apiStatus?: string;
+  reason?: string;
 
-  constructor(message: string, status: number, apiStatus?: string) {
+  constructor(message: string, status: number, apiStatus?: string, reason?: string) {
     super(message);
     this.name = 'GoogleWorkspaceApiError';
     this.status = status;
     this.apiStatus = apiStatus;
+    this.reason = reason;
   }
+}
+
+function extractGoogleErrorMeta(parsed: Record<string, unknown>, fallbackStatus: number): {
+  message: string;
+  apiStatus?: string;
+  reason?: string;
+} {
+  const errObj = parsed.error as
+    | {
+        message?: string;
+        status?: string;
+        errors?: Array<{ reason?: string }>;
+        details?: Array<{ reason?: string }>;
+      }
+    | undefined;
+  const reason =
+    errObj?.details?.find((d) => typeof d?.reason === 'string')?.reason ||
+    errObj?.errors?.find((e) => typeof e?.reason === 'string')?.reason ||
+    undefined;
+  return {
+    message:
+      errObj?.message || `Google Workspace request failed with status ${fallbackStatus}`,
+    apiStatus: errObj?.status,
+    reason,
+  };
 }
 
 export interface ClassroomCourse {
@@ -172,13 +199,8 @@ async function requestGoogleApi<T>(
   }
 
   if (!response.ok) {
-    const errObj = parsed.error as
-      | { message?: string; status?: string }
-      | undefined;
-    const message =
-      errObj?.message ||
-      `Google Workspace request failed with status ${response.status}`;
-    throw new GoogleWorkspaceApiError(message, response.status, errObj?.status);
+    const meta = extractGoogleErrorMeta(parsed, response.status);
+    throw new GoogleWorkspaceApiError(meta.message, response.status, meta.apiStatus, meta.reason);
   }
 
   return parsed as T;
@@ -876,11 +898,12 @@ export async function uploadDriveMultipartFile(
   }
 
   if (!response.ok) {
-    const errObj = parsed.error as { message?: string; status?: string } | undefined;
+    const meta = extractGoogleErrorMeta(parsed, response.status);
     throw new GoogleWorkspaceApiError(
-      errObj?.message || `Google Drive upload failed with status ${response.status}`,
+      meta.message || `Google Drive upload failed with status ${response.status}`,
       response.status,
-      errObj?.status
+      meta.apiStatus,
+      meta.reason
     );
   }
 
@@ -903,14 +926,17 @@ export async function downloadDriveFileBlob(
   if (!response.ok) {
     let message = `Google Drive download failed with status ${response.status}`;
     let apiStatus: string | undefined;
+    let reason: string | undefined;
     try {
-      const errJson = (await response.json()) as { error?: { message?: string; status?: string } };
-      if (errJson?.error?.message) message = errJson.error.message;
-      apiStatus = errJson?.error?.status;
+      const errJson = (await response.json()) as Record<string, unknown>;
+      const meta = extractGoogleErrorMeta(errJson, response.status);
+      message = meta.message || message;
+      apiStatus = meta.apiStatus;
+      reason = meta.reason;
     } catch {
       // Ignore parse error
     }
-    throw new GoogleWorkspaceApiError(message, response.status, apiStatus);
+    throw new GoogleWorkspaceApiError(message, response.status, apiStatus, reason);
   }
 
   return response.blob();

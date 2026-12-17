@@ -32,6 +32,13 @@ export const WORKSPACE_SCOPES: readonly string[] = [
   'https://www.googleapis.com/auth/presentations',
 ];
 
+export const CORE_WORKSPACE_SCOPES: readonly string[] = [
+  'https://www.googleapis.com/auth/drive.file',
+  'https://www.googleapis.com/auth/calendar.readonly',
+  'https://www.googleapis.com/auth/calendar.events',
+  'https://www.googleapis.com/auth/classroom.courses',
+];
+
 export const AUTHORIZED_APP_URLS: readonly string[] = [
   'https://ais-dev-ta2o5ktyg7fohr4re762dm-121152400361.asia-east1.run.app',
   'https://ais-pre-ta2o5ktyg7fohr4re762dm-121152400361.asia-east1.run.app',
@@ -134,15 +141,20 @@ export const setWorkspaceAccessToken = (
 
 const createGoogleProvider = (
   loginHintOverride?: string | null,
-  includeWorkspaceScopes = true
+  scopeMode: 'full' | 'core' | 'basic' = 'full',
+  forceConsent = false
 ): GoogleAuthProvider => {
   const provider = new GoogleAuthProvider();
   provider.addScope('email');
   provider.addScope('profile');
-  if (includeWorkspaceScopes) {
-    for (const scope of WORKSPACE_SCOPES) {
-      provider.addScope(scope);
-    }
+  const scopesToAdd =
+    scopeMode === 'full'
+      ? WORKSPACE_SCOPES
+      : scopeMode === 'core'
+      ? CORE_WORKSPACE_SCOPES
+      : [];
+  for (const scope of scopesToAdd) {
+    provider.addScope(scope);
   }
   const activeHint =
     (typeof loginHintOverride === 'string' && loginHintOverride.trim()) ||
@@ -152,7 +164,7 @@ const createGoogleProvider = (
     null;
 
   provider.setCustomParameters({
-    prompt: 'select_account',
+    prompt: forceConsent ? 'select_account consent' : 'select_account',
     include_granted_scopes: 'true',
     ...(activeHint ? { login_hint: activeHint } : {}),
   });
@@ -198,14 +210,16 @@ export const initGoogleWorkspaceAuth = (
 };
 
 export const googleWorkspaceSignIn = async (
-  loginHint?: string | null
+  loginHint?: string | null,
+  options?: { forceConsent?: boolean }
 ): Promise<{ user: User; accessToken: string }> => {
   if (isSigningIn) {
     throw new WorkspaceAuthError('auth/cancelled-popup-request', 'Sign-in cancelled.', true);
   }
   try {
     isSigningIn = true;
-    const provider = createGoogleProvider(loginHint, true);
+    const forceConsent = Boolean(options?.forceConsent);
+    const provider = createGoogleProvider(loginHint, 'full', forceConsent);
     let result;
     try {
       result = await signInWithPopup(auth, provider);
@@ -215,9 +229,9 @@ export const googleWorkspaceSignIn = async (
         code === 'auth/access-denied' ||
         code === 'auth/admin-restricted-operation'
       ) {
-        // Fallback cleanly to lean Drive/Workspace essentials or basic profile if test-mode OAuth blocks full scope set
-        const basicProvider = createGoogleProvider(loginHint, false);
-        result = await signInWithPopup(auth, basicProvider);
+        // Fallback cleanly to core Workspace scopes (Drive, Calendar, Classroom courses) instead of scopeless login
+        const coreProvider = createGoogleProvider(loginHint, 'core', forceConsent);
+        result = await signInWithPopup(auth, coreProvider);
       } else {
         throw primaryErr;
       }

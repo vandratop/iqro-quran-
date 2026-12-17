@@ -1,4 +1,5 @@
 export type IqroUserRole = 'siswa' | 'guru_admin' | 'kepala_sekolah';
+export type IqroUserStatus = 'active' | 'suspended';
 
 export interface AccountUser {
   id: string;
@@ -6,7 +7,9 @@ export interface AccountUser {
   email: string;
   displayName?: string;
   authProvider: 'local' | 'google';
+  firebaseUid?: string;
   role: IqroUserRole;
+  status?: IqroUserStatus;
   createdAt: string;
   updatedAt: string;
 }
@@ -16,6 +19,23 @@ export interface AdminUserSummary {
   kepala_sekolah: number;
   guru_admin: number;
   siswa: number;
+}
+
+export interface TeacherStudentRelationship {
+  id: string;
+  teacherId: string;
+  teacherUid: string;
+  teacherUsername: string;
+  teacherEmail: string;
+  studentId: string;
+  studentUid: string;
+  studentUsername: string;
+  studentEmail: string;
+  studentName: string;
+  status: 'active' | 'inactive';
+  assignedBy: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export class AccountApiError extends Error {
@@ -139,6 +159,22 @@ export async function syncGoogleIdTokenAccount(
   }
 }
 
+export async function logoutUserAccountSession(): Promise<void> {
+  const token = inMemoryUserToken;
+  inMemoryUserToken = null;
+  if (!token) return;
+  try {
+    await fetch('/api/auth/logout', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+  } catch {
+    // Ignore network errors on logout revocation
+  }
+}
+
 export interface ResetPasswordPayload {
   username: string;
   email: string;
@@ -177,27 +213,14 @@ export async function fetchCurrentUserAccount(): Promise<AccountUser | null> {
 
 export interface AdminDevStatus {
   configuredByEnv: boolean;
+  hasConfiguredAdmin?: boolean;
   setupRequired: boolean;
+  firestoreAdminReady?: boolean;
 }
 
 export async function getAdminDevStatus(): Promise<AdminDevStatus> {
   const res = await fetch('/api/admin-dev/status', { method: 'GET' });
   return parseJsonOrThrow<AdminDevStatus>(res);
-}
-
-export async function setupAdminDev(payload: {
-  username: string;
-  password: string;
-  passwordConfirm: string;
-}): Promise<{ username: string }> {
-  const res = await fetch('/api/admin-dev/setup', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  const data = await parseJsonOrThrow<{ token: string; admin: { username: string } }>(res);
-  inMemoryAdminDevToken = data.token;
-  return data.admin;
 }
 
 export async function loginAdminDev(
@@ -236,6 +259,8 @@ export async function fetchAdminDevMe(): Promise<{ username: string } | null> {
 export async function fetchAdminDevUsers(): Promise<{
   users: AccountUser[];
   summary: AdminUserSummary;
+  relationships: TeacherStudentRelationship[];
+  storageSource?: 'firestore' | 'local_store';
 }> {
   if (!inMemoryAdminDevToken) {
     throw new AccountApiError('ADMIN_UNAUTHORIZED', 'Admin session required.', 401);
@@ -249,7 +274,77 @@ export async function fetchAdminDevUsers(): Promise<{
   if (res.status === 401) {
     inMemoryAdminDevToken = null;
   }
-  return parseJsonOrThrow<{ users: AccountUser[]; summary: AdminUserSummary }>(res);
+  return parseJsonOrThrow<{
+    users: AccountUser[];
+    summary: AdminUserSummary;
+    relationships: TeacherStudentRelationship[];
+    storageSource?: 'firestore' | 'local_store';
+  }>(res);
+}
+
+export async function createAdminDevUser(payload: {
+  username: string;
+  email: string;
+  displayName?: string;
+  password: string;
+  role: IqroUserRole;
+  status?: IqroUserStatus;
+}): Promise<AccountUser> {
+  if (!inMemoryAdminDevToken) {
+    throw new AccountApiError('ADMIN_UNAUTHORIZED', 'Admin session required.', 401);
+  }
+  const res = await fetch('/api/admin-dev/users', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${inMemoryAdminDevToken}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  if (res.status === 401) inMemoryAdminDevToken = null;
+  const data = await parseJsonOrThrow<{ user: AccountUser }>(res);
+  return data.user;
+}
+
+export async function updateAdminDevUser(
+  userId: string,
+  payload: {
+    username?: string;
+    email?: string;
+    displayName?: string;
+    password?: string;
+    role?: IqroUserRole;
+    status?: IqroUserStatus;
+  }
+): Promise<AccountUser> {
+  if (!inMemoryAdminDevToken) {
+    throw new AccountApiError('ADMIN_UNAUTHORIZED', 'Admin session required.', 401);
+  }
+  const res = await fetch(`/api/admin-dev/users/${encodeURIComponent(userId)}`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${inMemoryAdminDevToken}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  if (res.status === 401) inMemoryAdminDevToken = null;
+  const data = await parseJsonOrThrow<{ user: AccountUser }>(res);
+  return data.user;
+}
+
+export async function deleteAdminDevUser(userId: string): Promise<void> {
+  if (!inMemoryAdminDevToken) {
+    throw new AccountApiError('ADMIN_UNAUTHORIZED', 'Admin session required.', 401);
+  }
+  const res = await fetch(`/api/admin-dev/users/${encodeURIComponent(userId)}`, {
+    method: 'DELETE',
+    headers: {
+      Authorization: `Bearer ${inMemoryAdminDevToken}`,
+    },
+  });
+  if (res.status === 401) inMemoryAdminDevToken = null;
+  await parseJsonOrThrow<{ success: boolean }>(res);
 }
 
 export async function updateAdminDevUserRole(
@@ -272,4 +367,38 @@ export async function updateAdminDevUserRole(
   }
   const data = await parseJsonOrThrow<{ user: AccountUser }>(res);
   return data.user;
+}
+
+export async function createAdminDevRelationship(
+  teacherId: string,
+  studentId: string
+): Promise<TeacherStudentRelationship> {
+  if (!inMemoryAdminDevToken) {
+    throw new AccountApiError('ADMIN_UNAUTHORIZED', 'Admin session required.', 401);
+  }
+  const res = await fetch('/api/admin-dev/relationships', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${inMemoryAdminDevToken}`,
+    },
+    body: JSON.stringify({ teacherId, studentId }),
+  });
+  if (res.status === 401) inMemoryAdminDevToken = null;
+  const data = await parseJsonOrThrow<{ relationship: TeacherStudentRelationship }>(res);
+  return data.relationship;
+}
+
+export async function deleteAdminDevRelationship(relId: string): Promise<void> {
+  if (!inMemoryAdminDevToken) {
+    throw new AccountApiError('ADMIN_UNAUTHORIZED', 'Admin session required.', 401);
+  }
+  const res = await fetch(`/api/admin-dev/relationships/${encodeURIComponent(relId)}`, {
+    method: 'DELETE',
+    headers: {
+      Authorization: `Bearer ${inMemoryAdminDevToken}`,
+    },
+  });
+  if (res.status === 401) inMemoryAdminDevToken = null;
+  await parseJsonOrThrow<{ success: boolean }>(res);
 }

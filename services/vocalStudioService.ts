@@ -1,5 +1,6 @@
 import { evaluateRecitationLocally } from '../utils/localSpeechAnalyzer';
 import type { GeminiAuthMode } from '../utils/authHelpers';
+import { buildGeminiRequestHeaders } from '../utils/geminiAuthHeaders';
 
 export type RecitationFallbackReason = 'quota' | 'network' | 'offline' | 'server';
 
@@ -114,18 +115,19 @@ export const analyzeRecitation = async (
     }
 
     try {
+        const { headers, hasToken } = await buildGeminiRequestHeaders();
+        const resolvedAuthMode: GeminiAuthMode =
+            hasToken && authMode === 'google' ? 'google' : 'guest';
         const response = await fetch('/api/gemini/analyze-recitation', {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
+            headers,
             body: JSON.stringify({
                 audioBase64: request.audioBase64,
                 mimeType: request.mimeType,
                 textToAnalyze: request.textToAnalyze,
                 languageHint: request.languageHint || 'Arabic',
                 responseLanguage: request.responseLanguage || 'English',
-                authMode,
+                authMode: resolvedAuthMode,
             }),
         });
 

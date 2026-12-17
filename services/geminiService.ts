@@ -3,6 +3,7 @@ import {
   speakWithWebSpeech,
   stopWebSpeech,
 } from '../utils/webSpeech';
+import { buildGeminiRequestHeaders } from '../utils/geminiAuthHeaders';
 
 // Audio Decoding Functions (as per guidelines)
 export function decodeAudio(base64: string): Uint8Array {
@@ -281,9 +282,10 @@ const translateChunk = async (
     throw err;
   }
 
+  const { headers } = await buildGeminiRequestHeaders();
   const response = await fetch('/api/gemini/translate', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify({ texts: chunk, targetLanguage }),
   });
 
@@ -420,10 +422,12 @@ export const transcribeAudioWithStatus = async (
   }
 
   try {
+    const { headers, hasToken } = await buildGeminiRequestHeaders();
+    const resolvedAuthMode: 'google' | 'guest' = hasToken && authMode === 'google' ? 'google' : 'guest';
     const response = await fetch('/api/gemini/transcribe', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ audioBase64, mimeType, languageHint, authMode }),
+      headers,
+      body: JSON.stringify({ audioBase64, mimeType, languageHint, authMode: resolvedAuthMode }),
     });
 
     if (response.status === 401 || response.status === 403) {

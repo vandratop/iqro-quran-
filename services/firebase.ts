@@ -16,15 +16,45 @@ import {
   getFirestore,
   initializeFirestore,
 } from 'firebase/firestore';
+import { FirebaseStorage, getStorage } from 'firebase/storage';
 import firebaseConfig from '../firebase-applet-config.json';
 
 const GLOBAL_FIRESTORE_KEY = '__IQRO_FIRESTORE_DB__';
 const GLOBAL_FIRESTORE_TEST_KEY = '__IQRO_FIRESTORE_CONNECTION_TESTED__';
+const GLOBAL_FIRESTORE_LOG_GUARD_KEY = '__IQRO_FIRESTORE_LOG_GUARD__';
+
+function installFirestoreOfflineLogGuard(): void {
+  if (typeof window === 'undefined' || typeof console === 'undefined') return;
+  const g = globalThis as Record<string, unknown>;
+  if (g[GLOBAL_FIRESTORE_LOG_GUARD_KEY]) return;
+  g[GLOBAL_FIRESTORE_LOG_GUARD_KEY] = true;
+
+  const originalConsoleError = console.error.bind(console);
+  console.error = (...args: unknown[]) => {
+    const joined = args
+      .map((part) => (typeof part === 'string' ? part : ''))
+      .join(' ');
+    if (
+      joined.includes('@firebase/firestore') &&
+      joined.includes('Could not reach Cloud Firestore backend') &&
+      joined.includes('operate in offline mode')
+    ) {
+      console.warn(...args);
+      return;
+    }
+    originalConsoleError(...args);
+  };
+}
+
+installFirestoreOfflineLogGuard();
 
 export const app: FirebaseApp =
   getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
 function getOrInitAuth(): Auth {
+  if (typeof window === 'undefined') {
+    return getAuth(app);
+  }
   try {
     return initializeAuth(app, {
       persistence: [
@@ -50,9 +80,19 @@ function getOrInitFirestore(): Firestore {
 
   let instance: Firestore;
   try {
-    const settings: FirestoreSettings = {
-      experimentalForceLongPolling: true,
-    };
+    const supportsFetchStreams =
+      typeof window !== 'undefined' &&
+      typeof fetch === 'function' &&
+      typeof ReadableStream !== 'undefined';
+
+    const settings = {
+      experimentalAutoDetectLongPolling: true,
+      experimentalLongPollingOptions: {
+        timeoutSeconds: 5,
+      },
+      ...(supportsFetchStreams ? { useFetchStreams: true } : {}),
+    } as unknown as FirestoreSettings;
+
     instance = initializeFirestore(app, settings, firebaseConfig.firestoreDatabaseId);
   } catch {
     instance = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -64,6 +104,11 @@ function getOrInitFirestore(): Firestore {
 
 // CRITICAL: Explicitly pass firebaseConfig.firestoreDatabaseId for Enterprise Firestore
 export const db: Firestore = getOrInitFirestore();
+
+export const storage: FirebaseStorage = getStorage(
+  app,
+  firebaseConfig.storageBucket ? `gs://${firebaseConfig.storageBucket}` : undefined
+);
 
 export enum OperationType {
   CREATE = 'create',
@@ -125,11 +170,13 @@ async function checkFirestoreRestReachability(): Promise<{
     return { reachable: true, configValid: true };
   }
   const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 5000);
+  const timeoutId = window.setTimeout(() => controller.abort(), 3500);
   try {
+    // Query public appMeta/reviewStats (returns 200 OK instead of 403) to verify
+    // reachability and valid projectId / firestoreDatabaseId / apiKey without noisy 403 logs.
     const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
       firebaseConfig.projectId
-    )}/databases/${encodeURIComponent(firebaseConfig.firestoreDatabaseId)}/documents/test/connection`;
+    )}/databases/${encodeURIComponent(firebaseConfig.firestoreDatabaseId)}/documents/appMeta/reviewStats`;
     const response = await fetch(endpoint, {
       method: 'GET',
       headers: {
@@ -137,8 +184,6 @@ async function checkFirestoreRestReachability(): Promise<{
       },
       signal: controller.signal,
     });
-    // 200 or 403 PERMISSION_DENIED proves project, databaseId, and API key are valid and reachable.
-    // 400 or 404 indicates invalid projectId / databaseId / apiKey configuration.
     const configValid = response.status !== 400 && response.status !== 404;
     return { reachable: response.status > 0, configValid };
   } catch {
@@ -151,6 +196,7 @@ async function checkFirestoreRestReachability(): Promise<{
 async function testConnection(): Promise<void> {
   if (typeof window === 'undefined') return;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
   const g = globalThis as Record<string, unknown>;
   if (g[GLOBAL_FIRESTORE_TEST_KEY]) return;
   g[GLOBAL_FIRESTORE_TEST_KEY] = true;
@@ -181,15 +227,28 @@ async function testConnection(): Promise<void> {
 
 function scheduleConnectionTest(): void {
   if (typeof window === 'undefined') return;
-  const run = () => {
+  const triggerWhenReady = () => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      const onVisible = () => {
+        if (document.visibilityState === 'visible') {
+          document.removeEventListener('visibilitychange', onVisible);
+          window.setTimeout(() => {
+            void testConnection();
+          }, 800);
+        }
+      };
+      document.addEventListener('visibilitychange', onVisible);
+      return;
+    }
     window.setTimeout(() => {
       void testConnection();
-    }, 1000);
+    }, 800);
   };
+
   if (document.readyState === 'complete') {
-    run();
+    triggerWhenReady();
   } else {
-    window.addEventListener('load', run, { once: true });
+    window.addEventListener('load', triggerWhenReady, { once: true });
   }
 }
 
