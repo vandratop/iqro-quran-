@@ -23,7 +23,28 @@ const FAQ: React.FC = () => {
         { q: t('faq12_q' as TranslationKeys), a: t('faq12_a' as TranslationKeys) },
         { q: t('faq13_q' as TranslationKeys), a: t('faq13_a' as TranslationKeys) },
         { q: t('faq14_q' as TranslationKeys), a: t('faq14_a' as TranslationKeys) },
+        { q: t('faq15_q' as TranslationKeys), a: t('faq15_a' as TranslationKeys) },
     ];
+
+    const renderAnswerWithLinks = (answer: string) => {
+        const parts = answer.split(/(https?:\/\/[^\s]+)/g);
+        return parts.map((part, i) => {
+            if (/^https?:\/\//.test(part)) {
+                return (
+                    <a
+                        key={i}
+                        href={part}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-emerald-600 dark:text-emerald-400 underline font-semibold break-all hover:opacity-80"
+                    >
+                        {part}
+                    </a>
+                );
+            }
+            return <React.Fragment key={i}>{part}</React.Fragment>;
+        });
+    };
 
     return (
         <div className="max-w-4xl mx-auto p-8 bg-white dark:bg-slate-800 rounded-3xl shadow-sm border border-slate-100 dark:border-slate-700">
@@ -37,8 +58,8 @@ const FAQ: React.FC = () => {
                             {faq.q}
                             <span className="text-gray-400 group-open:rotate-90 transition-transform">›</span>
                         </summary>
-                        <p className="mt-3 px-4 pb-4 text-slate-600 dark:text-slate-400">
-                            {faq.a}
+                        <p className="mt-3 px-4 pb-4 text-slate-600 dark:text-slate-400 leading-relaxed">
+                            {renderAnswerWithLinks(faq.a)}
                         </p>
                     </details>
                 ))}

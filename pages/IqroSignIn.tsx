@@ -1,9 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowLeft,
-  CheckCircle2,
   Eye,
   EyeOff,
   KeyRound,
@@ -23,17 +22,15 @@ const IqroSignIn: React.FC = () => {
   const {
     isAdminDevAuthenticated,
     loginAsAdminDev,
-    setupAsAdminDev,
     refreshAdminDevSession,
   } = useUserAccount();
 
   const [loadingStatus, setLoadingStatus] = useState(true);
-  const [setupRequired, setSetupRequired] = useState(false);
   const [configuredByEnv, setConfiguredByEnv] = useState(false);
+  const [hasConfiguredAdmin, setHasConfiguredAdmin] = useState(true);
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [passwordConfirm, setPasswordConfirm] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -49,8 +46,8 @@ const IqroSignIn: React.FC = () => {
         }
         const status = await getAdminDevStatus();
         if (!cancelled) {
-          setSetupRequired(status.setupRequired);
-          setConfiguredByEnv(status.configuredByEnv);
+          setConfiguredByEnv(Boolean(status.configuredByEnv));
+          setHasConfiguredAdmin(Boolean(status.hasConfiguredAdmin ?? status.configuredByEnv));
         }
       } catch (err) {
         if (!cancelled) {
@@ -74,17 +71,6 @@ const IqroSignIn: React.FC = () => {
     }
   }, [isAdminDevAuthenticated, navigate]);
 
-  const strengthChecks = useMemo(
-    () => ({
-      minLength: password.length >= 8,
-      hasUpper: /[A-Z]/.test(password),
-      hasDigit: /[0-9]/.test(password),
-      hasSymbol: /[^A-Za-z0-9]/.test(password),
-      matches: password.length > 0 && password === passwordConfirm,
-    }),
-    [password, passwordConfirm]
-  );
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     triggerHaptic('tap');
@@ -96,48 +82,19 @@ const IqroSignIn: React.FC = () => {
       return;
     }
 
-    if (setupRequired) {
-      if (password !== passwordConfirm) {
-        setErrorMsg(t('authErrPasswordMismatch' as TranslationKeys));
-        return;
-      }
-      if (
-        !strengthChecks.minLength ||
-        !strengthChecks.hasUpper ||
-        !strengthChecks.hasDigit ||
-        !strengthChecks.hasSymbol
-      ) {
-        setErrorMsg(t('authErrPasswordWeak' as TranslationKeys));
-        return;
-      }
-    }
-
     setSubmitting(true);
     try {
-      if (setupRequired) {
-        await setupAsAdminDev({
-          username: trimmedUser,
-          password,
-          passwordConfirm,
-        });
-      } else {
-        await loginAsAdminDev(trimmedUser, password);
-      }
+      await loginAsAdminDev(trimmedUser, password);
       triggerHaptic('success');
       navigate('/iqro-admin-users', { replace: true });
     } catch (err) {
       if (err instanceof AccountApiError) {
-        if (err.code === 'ADMIN_SETUP_REQUIRED') {
-          setSetupRequired(true);
-          setErrorMsg(t('adminDevSetupNotice' as TranslationKeys));
-        } else if (err.code === 'INVALID_ADMIN_CREDENTIALS') {
+        if (err.code === 'INVALID_ADMIN_CREDENTIALS') {
           setErrorMsg(t('adminDevInvalidErr' as TranslationKeys));
-        } else if (err.code === 'PASSWORD_MISMATCH') {
-          setErrorMsg(t('authErrPasswordMismatch' as TranslationKeys));
-        } else if (err.code === 'PASSWORD_WEAK') {
-          setErrorMsg(t('authErrPasswordWeak' as TranslationKeys));
         } else if (err.code === 'TOO_MANY_ATTEMPTS') {
           setErrorMsg(t('authErrTooManyAttempts' as TranslationKeys));
+        } else if (err.code === 'ADMIN_NOT_CONFIGURED') {
+          setErrorMsg(t('adminDevEnvNotSetNotice' as TranslationKeys));
         } else {
           setErrorMsg(err.message);
         }
@@ -177,10 +134,10 @@ const IqroSignIn: React.FC = () => {
               <div className="rounded-xl bg-slate-800/80 border border-slate-700 px-3.5 py-2.5 text-xs text-slate-300 flex items-start gap-2">
                 <KeyRound className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                 <span className="leading-relaxed">
-                  {setupRequired
-                    ? t('adminDevSetupNotice' as TranslationKeys)
-                    : configuredByEnv
+                  {configuredByEnv
                     ? t('adminDevEnvNotice' as TranslationKeys)
+                    : !hasConfiguredAdmin
+                    ? t('adminDevEnvNotSetNotice' as TranslationKeys)
                     : t('adminDevSignInSubtitle' as TranslationKeys)}
                 </span>
               </div>
@@ -226,9 +183,7 @@ const IqroSignIn: React.FC = () => {
                     htmlFor="admin-dev-password"
                     className="block text-xs font-semibold text-slate-300 mb-1.5"
                   >
-                    {setupRequired
-                      ? t('authPassword1Label' as TranslationKeys)
-                      : t('authPasswordLabel' as TranslationKeys)}
+                    {t('authPasswordLabel' as TranslationKeys)}
                   </label>
                   <div className="relative">
                     <Lock
@@ -239,7 +194,7 @@ const IqroSignIn: React.FC = () => {
                       id="admin-dev-password"
                       type={showPassword ? 'text' : 'password'}
                       required
-                      autoComplete={setupRequired ? 'new-password' : 'current-password'}
+                      autoComplete="current-password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="••••••••"
@@ -256,66 +211,13 @@ const IqroSignIn: React.FC = () => {
                   </div>
                 </div>
 
-                {setupRequired && (
-                  <>
-                    <div>
-                      <label
-                        htmlFor="admin-dev-password-confirm"
-                        className="block text-xs font-semibold text-slate-300 mb-1.5"
-                      >
-                        {t('authPassword2Label' as TranslationKeys)}
-                      </label>
-                      <div className="relative">
-                        <Lock
-                          size={15}
-                          className={`absolute ${isRTL ? 'right-3' : 'left-3'} top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none`}
-                        />
-                        <input
-                          id="admin-dev-password-confirm"
-                          type={showPassword ? 'text' : 'password'}
-                          required
-                          autoComplete="new-password"
-                          value={passwordConfirm}
-                          onChange={(e) => setPasswordConfirm(e.target.value)}
-                          placeholder="••••••••"
-                          className={`w-full ${isRTL ? 'pr-9 pl-3' : 'pl-9 pr-3'} py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:ring-2 focus:ring-emerald-500`}
-                        />
-                      </div>
-                    </div>
-
-                    <ul className="space-y-1 rounded-xl bg-slate-950/80 border border-slate-800 p-2.5 text-[11px]">
-                      {[
-                        { ok: strengthChecks.minLength, label: t('authRuleMinLength' as TranslationKeys) },
-                        { ok: strengthChecks.hasUpper, label: t('authRuleUppercase' as TranslationKeys) },
-                        { ok: strengthChecks.hasDigit, label: t('authRuleNumber' as TranslationKeys) },
-                        { ok: strengthChecks.hasSymbol, label: t('authRuleSymbol' as TranslationKeys) },
-                        { ok: strengthChecks.matches, label: t('authRuleMatch' as TranslationKeys) },
-                      ].map((item) => (
-                        <li
-                          key={item.label}
-                          className={`flex items-center gap-1.5 ${
-                            item.ok ? 'text-emerald-400 font-semibold' : 'text-slate-400'
-                          }`}
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                          <span>{item.label}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </>
-                )}
-
                 <button
                   type="submit"
                   disabled={submitting}
                   className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm shadow-lg transition min-h-[46px] disabled:opacity-60"
                 >
                   {submitting && <Loader2 className="w-4 h-4 animate-spin shrink-0" />}
-                  <span>
-                    {setupRequired
-                      ? t('adminDevClaimBtn' as TranslationKeys)
-                      : t('adminDevLoginBtn' as TranslationKeys)}
-                  </span>
+                  <span>{t('adminDevLoginBtn' as TranslationKeys)}</span>
                 </button>
               </form>
             </>

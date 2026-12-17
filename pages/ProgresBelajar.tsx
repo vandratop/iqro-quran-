@@ -6,6 +6,7 @@ import LearningProgressWidget from '../components/dashboard/LearningProgressWidg
 import DailyGoalWidget from '../components/dashboard/DailyGoalWidget';
 import ReadingStreakTracker from '../components/dashboard/ReadingStreakTracker';
 import DailyQuranQuiz from '../components/dashboard/DailyQuranQuiz';
+import QuranStatsWidget from '../components/dashboard/QuranStatsWidget';
 
 const ProgresBelajar: React.FC = () => {
   const { t, isRTL } = useTranslation();
@@ -56,6 +57,7 @@ const ProgresBelajar: React.FC = () => {
 
       <DailyGoalWidget />
       <ReadingStreakTracker />
+      <QuranStatsWidget />
     </div>
   );
 };

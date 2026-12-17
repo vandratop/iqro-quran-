@@ -6,13 +6,18 @@ import {
   CheckCircle2,
   Crown,
   Database,
+  Edit3,
   GraduationCap,
+  Link2,
   Loader2,
   LogOut,
+  Plus,
   RefreshCw,
   Search,
   ShieldCheck,
+  Trash2,
   Users,
+  X,
 } from 'lucide-react';
 import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
 import { useUserAccount } from '../contexts/UserAccountContext';
@@ -20,8 +25,15 @@ import {
   AccountApiError,
   AccountUser,
   AdminUserSummary,
+  createAdminDevRelationship,
+  createAdminDevUser,
+  deleteAdminDevRelationship,
+  deleteAdminDevUser,
   fetchAdminDevUsers,
   IqroUserRole,
+  IqroUserStatus,
+  TeacherStudentRelationship,
+  updateAdminDevUser,
   updateAdminDevUserRole,
 } from '../services/accountAuthService';
 import { triggerHaptic } from '../utils/haptics';
@@ -38,6 +50,8 @@ const IqroAdminUsers: React.FC = () => {
 
   const [checkingSession, setCheckingSession] = useState(true);
   const [users, setUsers] = useState<AccountUser[]>([]);
+  const [relationships, setRelationships] = useState<TeacherStudentRelationship[]>([]);
+  const [storageSource, setStorageSource] = useState<'firestore' | 'local_store'>('local_store');
   const [summary, setSummary] = useState<AdminUserSummary>({
     total: 0,
     kepala_sekolah: 0,
@@ -51,6 +65,31 @@ const IqroAdminUsers: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
+  // Create / Edit User Modal state
+  const [showUserModal, setShowUserModal] = useState(false);
+  const [editingUser, setEditingUser] = useState<AccountUser | null>(null);
+  const [formUsername, setFormUsername] = useState('');
+  const [formEmail, setFormEmail] = useState('');
+  const [formDisplayName, setFormDisplayName] = useState('');
+  const [formPassword, setFormPassword] = useState('');
+  const [formRole, setFormRole] = useState<IqroUserRole>('siswa');
+  const [formStatus, setFormStatus] = useState<IqroUserStatus>('active');
+  const [savingModal, setSavingModal] = useState(false);
+
+  // Teacher-Student Linking state
+  const [selectedTeacherId, setSelectedTeacherId] = useState('');
+  const [selectedStudentId, setSelectedStudentId] = useState('');
+  const [linkingRel, setLinkingRel] = useState(false);
+
+  const recomputeSummary = useCallback((list: AccountUser[]): AdminUserSummary => {
+    return {
+      total: list.length,
+      kepala_sekolah: list.filter((u) => u.role === 'kepala_sekolah').length,
+      guru_admin: list.filter((u) => u.role === 'guru_admin').length,
+      siswa: list.filter((u) => u.role === 'siswa').length,
+    };
+  }, []);
+
   const loadUsers = useCallback(async () => {
     setLoadingUsers(true);
     setErrorMsg(null);
@@ -58,6 +97,8 @@ const IqroAdminUsers: React.FC = () => {
       const data = await fetchAdminDevUsers();
       setUsers(data.users);
       setSummary(data.summary);
+      setRelationships(Array.isArray(data.relationships) ? data.relationships : []);
+      if (data.storageSource) setStorageSource(data.storageSource);
     } catch (err) {
       if (err instanceof AccountApiError && err.status === 401) {
         logoutAdminDev();
@@ -88,6 +129,115 @@ const IqroAdminUsers: React.FC = () => {
     };
   }, [isAdminDevAuthenticated, loadUsers, navigate, refreshAdminDevSession]);
 
+  const openCreateModal = () => {
+    triggerHaptic('tap');
+    setEditingUser(null);
+    setFormUsername('');
+    setFormEmail('');
+    setFormDisplayName('');
+    setFormPassword('');
+    setFormRole('siswa');
+    setFormStatus('active');
+    setErrorMsg(null);
+    setShowUserModal(true);
+  };
+
+  const openEditModal = (u: AccountUser) => {
+    triggerHaptic('tap');
+    setEditingUser(u);
+    setFormUsername(u.username);
+    setFormEmail(u.email);
+    setFormDisplayName(u.displayName || '');
+    setFormPassword('');
+    setFormRole(u.role);
+    setFormStatus(u.status || 'active');
+    setErrorMsg(null);
+    setShowUserModal(true);
+  };
+
+  const handleSaveUserModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    triggerHaptic('tap');
+    setSavingModal(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+
+    try {
+      if (editingUser) {
+        const updated = await updateAdminDevUser(editingUser.id, {
+          username: formUsername.trim(),
+          email: formEmail.trim(),
+          displayName: formDisplayName.trim(),
+          role: formRole,
+          status: formStatus,
+          ...(formPassword ? { password: formPassword } : {}),
+        });
+        setUsers((prev) => {
+          const next = prev.map((u) => (u.id === updated.id ? updated : u));
+          setSummary(recomputeSummary(next));
+          return next;
+        });
+        setSuccessMsg(
+          t('adminDevUpdatedMsg' as TranslationKeys).replace('{{username}}', updated.username)
+        );
+      } else {
+        const created = await createAdminDevUser({
+          username: formUsername.trim(),
+          email: formEmail.trim(),
+          displayName: formDisplayName.trim(),
+          password: formPassword,
+          role: formRole,
+          status: formStatus,
+        });
+        setUsers((prev) => {
+          const next = [created, ...prev];
+          setSummary(recomputeSummary(next));
+          return next;
+        });
+        setSuccessMsg(
+          t('adminDevCreatedMsg' as TranslationKeys).replace('{{username}}', created.username)
+        );
+      }
+      triggerHaptic('success');
+      setShowUserModal(false);
+    } catch (err) {
+      if (err instanceof AccountApiError && err.status === 401) {
+        logoutAdminDev();
+        navigate('/iqro-sign-in', { replace: true });
+        return;
+      }
+      setErrorMsg(err instanceof Error ? err.message : 'Operation failed.');
+    } finally {
+      setSavingModal(false);
+    }
+  };
+
+  const handleDeleteUser = async (targetUser: AccountUser) => {
+    triggerHaptic('tap');
+    setUpdatingUserId(targetUser.id);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      await deleteAdminDevUser(targetUser.id);
+      setUsers((prev) => {
+        const next = prev.filter((u) => u.id !== targetUser.id);
+        setSummary(recomputeSummary(next));
+        return next;
+      });
+      setRelationships((prev) =>
+        prev.filter((r) => r.teacherId !== targetUser.id && r.studentId !== targetUser.id)
+      );
+      triggerHaptic('success');
+      setSuccessMsg(
+        t('adminDevDeletedMsg' as TranslationKeys).replace('{{username}}', targetUser.username)
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to delete user.');
+    } finally {
+      setUpdatingUserId(null);
+    }
+  };
+
   const handleRoleChange = async (targetUser: AccountUser, nextRole: IqroUserRole) => {
     if (targetUser.role === nextRole) return;
     triggerHaptic('tap');
@@ -98,12 +248,7 @@ const IqroAdminUsers: React.FC = () => {
       const updated = await updateAdminDevUserRole(targetUser.id, nextRole);
       setUsers((prev) => {
         const nextList = prev.map((u) => (u.id === updated.id ? updated : u));
-        setSummary({
-          total: nextList.length,
-          kepala_sekolah: nextList.filter((u) => u.role === 'kepala_sekolah').length,
-          guru_admin: nextList.filter((u) => u.role === 'guru_admin').length,
-          siswa: nextList.filter((u) => u.role === 'siswa').length,
-        });
+        setSummary(recomputeSummary(nextList));
         return nextList;
       });
       triggerHaptic('success');
@@ -125,11 +270,55 @@ const IqroAdminUsers: React.FC = () => {
     }
   };
 
+  const handleLinkRelationship = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedTeacherId || !selectedStudentId) return;
+    triggerHaptic('tap');
+    setLinkingRel(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const rel = await createAdminDevRelationship(selectedTeacherId, selectedStudentId);
+      setRelationships((prev) => [rel, ...prev.filter((r) => r.id !== rel.id)]);
+      setSelectedStudentId('');
+      triggerHaptic('success');
+      setSuccessMsg(t('adminDevRelCreatedMsg' as TranslationKeys));
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to link teacher and student.');
+    } finally {
+      setLinkingRel(false);
+    }
+  };
+
+  const handleRemoveRelationship = async (relId: string) => {
+    triggerHaptic('tap');
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      await deleteAdminDevRelationship(relId);
+      setRelationships((prev) => prev.filter((r) => r.id !== relId));
+      triggerHaptic('success');
+      setSuccessMsg(t('adminDevRelRemovedMsg' as TranslationKeys));
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to remove relationship.');
+    }
+  };
+
   const handleLogout = () => {
     triggerHaptic('tap');
     logoutAdminDev();
     navigate('/iqro-sign-in', { replace: true });
   };
+
+  const teachersList = useMemo(
+    () => users.filter((u) => u.role === 'guru_admin' || u.role === 'kepala_sekolah'),
+    [users]
+  );
+
+  const studentsList = useMemo(
+    () => users.filter((u) => u.role === 'siswa'),
+    [users]
+  );
 
   const filteredUsers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -202,6 +391,16 @@ const IqroAdminUsers: React.FC = () => {
                     <ShieldCheck className="w-3.5 h-3.5" />@{adminDevSession.username}
                   </span>
                 )}
+                <span
+                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                    storageSource === 'firestore'
+                      ? 'bg-blue-500/15 border-blue-500/30 text-blue-300'
+                      : 'bg-amber-500/15 border-amber-500/30 text-amber-300'
+                  }`}
+                >
+                  {t('adminDevDirectorySourceLabel' as TranslationKeys)}:{' '}
+                  {storageSource === 'firestore' ? 'Cloud Firestore' : 'Local Store'}
+                </span>
               </div>
               <p className="text-xs sm:text-sm text-slate-400 mt-1 max-w-2xl leading-relaxed">
                 {t('adminDevUsersSubtitle' as TranslationKeys)}
@@ -210,6 +409,15 @@ const IqroAdminUsers: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white transition min-h-[40px]"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{t('adminDevCreateUserBtn' as TranslationKeys)}</span>
+            </button>
+
             <button
               type="button"
               onClick={() => void loadUsers()}
@@ -314,7 +522,7 @@ const IqroAdminUsers: React.FC = () => {
           </div>
         )}
 
-        {/* Filter Bar + Table */}
+        {/* Filter Bar + User Directory Table */}
         <section className="bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-xl">
           <div className="p-4 sm:p-5 border-b border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="relative flex-1 max-w-md">
@@ -379,16 +587,23 @@ const IqroAdminUsers: React.FC = () => {
                       {t('adminDevColMethod' as TranslationKeys)}
                     </th>
                     <th className="py-3.5 px-4 text-start">
+                      {t('adminDevColStatus' as TranslationKeys)}
+                    </th>
+                    <th className="py-3.5 px-4 text-start">
                       {t('adminDevColCreated' as TranslationKeys)}
                     </th>
                     <th className="py-3.5 px-4 text-start">
                       {t('adminDevColRole' as TranslationKeys)}
+                    </th>
+                    <th className="py-3.5 px-4 text-start">
+                      {t('adminDevColActions' as TranslationKeys)}
                     </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/80 text-sm">
                   {filteredUsers.map((user) => {
                     const isUpdating = updatingUserId === user.id;
+                    const isSuspended = user.status === 'suspended';
                     return (
                       <tr
                         key={user.id}
@@ -414,13 +629,26 @@ const IqroAdminUsers: React.FC = () => {
                             {user.authProvider === 'google' ? 'Google / Gmail' : 'Username'}
                           </span>
                         </td>
+                        <td className="py-3.5 px-4">
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold border ${
+                              isSuspended
+                                ? 'bg-red-500/15 text-red-300 border-red-500/30'
+                                : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                            }`}
+                          >
+                            {isSuspended
+                              ? t('adminDevStatusSuspended' as TranslationKeys)
+                              : t('adminDevStatusActive' as TranslationKeys)}
+                          </span>
+                        </td>
                         <td className="py-3.5 px-4 text-xs text-slate-400 whitespace-nowrap">
                           {formatDate(user.createdAt)}
                         </td>
                         <td className="py-3.5 px-4">
                           <div className="flex items-center gap-2">
                             <span
-                              className={`hidden sm:inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold border ${getRoleBadgeStyle(
+                              className={`hidden md:inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold border ${getRoleBadgeStyle(
                                 user.role
                               )}`}
                             >
@@ -453,6 +681,28 @@ const IqroAdminUsers: React.FC = () => {
                             )}
                           </div>
                         </td>
+                        <td className="py-3.5 px-4">
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(user)}
+                              disabled={isUpdating}
+                              aria-label={`Edit ${user.username}`}
+                              className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteUser(user)}
+                              disabled={isUpdating}
+                              aria-label={`Delete ${user.username}`}
+                              className="p-2 rounded-lg bg-red-500/15 hover:bg-red-500/25 text-red-300 transition"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
                       </tr>
                     );
                   })}
@@ -461,7 +711,236 @@ const IqroAdminUsers: React.FC = () => {
             </div>
           )}
         </section>
+
+        {/* Teacher–Student Assignment Console */}
+        <section className="bg-slate-900 border border-slate-800 rounded-3xl p-5 sm:p-6 space-y-4 shadow-xl">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
+              <Link2 className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-lg font-extrabold text-white">
+                {t('adminDevRelTitle' as TranslationKeys)}
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                {t('adminDevRelSubtitle' as TranslationKeys)}
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handleLinkRelationship} className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                {t('adminDevTeacherLabel' as TranslationKeys)}
+              </label>
+              <select
+                value={selectedTeacherId}
+                onChange={(e) => setSelectedTeacherId(e.target.value)}
+                required
+                className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              >
+                <option value="">-- Select --</option>
+                {teachersList.map((tUser) => (
+                  <option key={tUser.id} value={tUser.id}>
+                    @{tUser.username} ({tUser.email})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                {t('adminDevStudentLabel' as TranslationKeys)}
+              </label>
+              <select
+                value={selectedStudentId}
+                onChange={(e) => setSelectedStudentId(e.target.value)}
+                required
+                className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              >
+                <option value="">-- Select --</option>
+                {studentsList.map((sUser) => (
+                  <option key={sUser.id} value={sUser.id}>
+                    @{sUser.username} ({sUser.email})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              type="submit"
+              disabled={linkingRel || !selectedTeacherId || !selectedStudentId}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold min-h-[42px] disabled:opacity-50 transition"
+            >
+              {linkingRel && <Loader2 className="w-4 h-4 animate-spin" />}
+              <span>{t('adminDevAssignTeacherBtn' as TranslationKeys)}</span>
+            </button>
+          </form>
+
+          {relationships.length === 0 ? (
+            <p className="text-xs text-slate-400 pt-2">
+              {t('adminDevNoRels' as TranslationKeys)}
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-2">
+              {relationships.map((rel) => (
+                <div
+                  key={rel.id}
+                  className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs"
+                >
+                  <div className="min-w-0">
+                    <p className="font-bold text-emerald-300 truncate">
+                      {t('adminDevTeacherLabel' as TranslationKeys)}: @{rel.teacherUsername}
+                    </p>
+                    <p className="text-slate-300 truncate mt-0.5">
+                      {t('adminDevStudentLabel' as TranslationKeys)}: @{rel.studentUsername} ({rel.studentEmail})
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleRemoveRelationship(rel.id)}
+                    aria-label="Remove relationship"
+                    className="p-2 rounded-lg bg-red-500/15 hover:bg-red-500/25 text-red-300 shrink-0"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
       </div>
+
+      {/* Create / Edit User Modal */}
+      {showUserModal && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-extrabold text-white">
+                {editingUser
+                  ? t('adminDevEditUserTitle' as TranslationKeys)
+                  : t('adminDevCreateUserTitle' as TranslationKeys)}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowUserModal(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveUserModal} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  {t('authUsernameLabel' as TranslationKeys)}
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={formUsername}
+                  onChange={(e) => setFormUsername(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  {t('adminDevColEmail' as TranslationKeys)}
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={formEmail}
+                  onChange={(e) => setFormEmail(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  {t('adminDevDisplayNameLabel' as TranslationKeys)}
+                </label>
+                <input
+                  type="text"
+                  value={formDisplayName}
+                  onChange={(e) => setFormDisplayName(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  {editingUser
+                    ? t('adminDevPasswordOptionalLabel' as TranslationKeys)
+                    : t('authPasswordLabel' as TranslationKeys)}
+                </label>
+                <input
+                  type="password"
+                  required={!editingUser}
+                  value={formPassword}
+                  onChange={(e) => setFormPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    {t('adminDevColRole' as TranslationKeys)}
+                  </label>
+                  <select
+                    value={formRole}
+                    onChange={(e) => setFormRole(e.target.value as IqroUserRole)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white"
+                  >
+                    <option value="siswa">{t('roleSiswaLabel' as TranslationKeys)}</option>
+                    <option value="guru_admin">{t('roleGuruAdminLabel' as TranslationKeys)}</option>
+                    <option value="kepala_sekolah">
+                      {t('roleKepalaSekolahLabel' as TranslationKeys)}
+                    </option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    {t('adminDevColStatus' as TranslationKeys)}
+                  </label>
+                  <select
+                    value={formStatus}
+                    onChange={(e) => setFormStatus(e.target.value as IqroUserStatus)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white"
+                  >
+                    <option value="active">{t('adminDevStatusActive' as TranslationKeys)}</option>
+                    <option value="suspended">
+                      {t('adminDevStatusSuspended' as TranslationKeys)}
+                    </option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowUserModal(false)}
+                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200"
+                >
+                  {t('adminDevCancelBtn' as TranslationKeys)}
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingModal}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white disabled:opacity-50"
+                >
+                  {savingModal && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{t('adminDevSaveBtn' as TranslationKeys)}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

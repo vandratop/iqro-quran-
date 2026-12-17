@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { User } from 'firebase/auth';
 import {
@@ -17,6 +17,7 @@ import {
   Loader2,
   LogOut,
   MessageSquare,
+  Play,
   Plus,
   Presentation,
   RefreshCw,
@@ -24,7 +25,9 @@ import {
   Send,
   ShieldAlert,
   ShieldCheck,
+  Star,
   Trash2,
+  UploadCloud,
   Users,
   Video,
   X,
@@ -87,8 +90,30 @@ import {
 } from '../services/googleWorkspaceApi';
 import GoogleDriveSyncPanel from '../components/drive/GoogleDriveSyncPanel';
 import { isGoogleOrGmailUser } from '../utils/authHelpers';
+import {
+  AssignedStudentLink,
+  deleteTeachingSchedule,
+  fetchStudentSubmissionsForTeacher,
+  fetchSubmissionTeacherFeedback,
+  fetchTeacherAssignedStudents,
+  fetchTeachingSchedules,
+  getSubmissionAudioUrl,
+  listenStudentSubmissions,
+  RecitationSubmissionRecord,
+  saveTeachingSchedule,
+  submitTeacherFeedback,
+  TeacherFeedbackRecord,
+  TeachingScheduleRecord,
+} from '../services/submissionService';
 
-type WorkspaceTab = 'classroom' | 'meet' | 'forms' | 'calendar' | 'slides' | 'drive';
+type WorkspaceTab =
+  | 'classroom'
+  | 'meet'
+  | 'forms'
+  | 'calendar'
+  | 'slides'
+  | 'drive'
+  | 'class_monitoring';
 
 interface PendingConfirm {
   title: string;
@@ -146,7 +171,7 @@ const GoogleSignInButton: React.FC<{
 
 const GuruNgaji: React.FC = () => {
   const { t, isRTL } = useTranslation();
-  const { firebaseUser } = useFirebase();
+  const { firebaseUser, effectiveRole } = useFirebase();
   const { currentAccount, refreshAccount } = useUserAccount();
 
   // Google Auth State (in-memory access token only)
@@ -182,6 +207,7 @@ const GuruNgaji: React.FC = () => {
   const [statusSuccess, setStatusSuccess] = useState<string | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
   const [isConfirmExecuting, setIsConfirmExecuting] = useState(false);
+  const attemptedTabsRef = useRef<Set<WorkspaceTab>>(new Set());
 
   // Classroom State
   const [courses, setCourses] = useState<ClassroomCourse[]>([]);
@@ -274,6 +300,33 @@ const GuruNgaji: React.FC = () => {
   const [newSlideHeading, setNewSlideHeading] = useState('');
   const [newSlideBody, setNewSlideBody] = useState('');
 
+  // Kelas Guru-Murid (Firebase Classroom Monitoring & Evaluation)
+  const resolvedRole =
+    currentAccount?.role && currentAccount.role !== 'siswa'
+      ? currentAccount.role
+      : effectiveRole;
+  const isTeacherOrPrincipal =
+    resolvedRole === 'guru_admin' || resolvedRole === 'kepala_sekolah';
+  const [assignedStudents, setAssignedStudents] = useState<AssignedStudentLink[]>([]);
+  const [selectedStudentUid, setSelectedStudentUid] = useState<string | null>(null);
+  const [monitoringLoading, setMonitoringLoading] = useState(false);
+  const [monitoringSubmissions, setMonitoringSubmissions] = useState<RecitationSubmissionRecord[]>([]);
+  const [selectedSubmission, setSelectedSubmission] =
+    useState<RecitationSubmissionRecord | null>(null);
+  const [submissionAudioUrls, setSubmissionAudioUrls] = useState<Record<string, string>>({});
+  const [feedbackMap, setFeedbackMap] = useState<Record<string, TeacherFeedbackRecord[]>>({});
+  const [fbRating, setFbRating] = useState<number>(5);
+  const [fbNotes, setFbNotes] = useState<string>('');
+  const [fbCorrection, setFbCorrection] = useState<string>('');
+  const [fbStatus, setFbStatus] = useState<'reviewed' | 'revision_required'>('reviewed');
+  const [fbSaving, setFbSaving] = useState(false);
+  const [teachingSchedules, setTeachingSchedules] = useState<TeachingScheduleRecord[]>([]);
+  const [schedTitle, setSchedTitle] = useState('');
+  const [schedDay, setSchedDay] = useState('');
+  const [schedTime, setSchedTime] = useState('');
+  const [schedMeetLink, setSchedMeetLink] = useState('');
+  const [schedSaving, setSchedSaving] = useState(false);
+
   const tr = useCallback(
     (key: string, vars?: Record<string, string>) => {
       let text = t(key as TranslationKeys);
@@ -289,12 +342,48 @@ const GuruNgaji: React.FC = () => {
 
   const handleApiError = useCallback(
     (err: unknown) => {
-      if (err instanceof GoogleWorkspaceApiError && (err.status === 401 || err.status === 403)) {
-        invalidateWorkspaceAccessToken();
-        setAccessToken(null);
-        setNeedsAuth(true);
-        setStatusError(tr('wsReconnectPrompt'));
-        return;
+      if (err instanceof GoogleWorkspaceApiError) {
+        const isExpiredOrInvalidSession =
+          err.status === 401 || err.apiStatus === 'UNAUTHENTICATED';
+        if (isExpiredOrInvalidSession) {
+          attemptedTabsRef.current.clear();
+          invalidateWorkspaceAccessToken();
+          setAccessToken(null);
+          setNeedsAuth(true);
+          setStatusError(tr('wsReconnectPrompt'));
+          return;
+        }
+        if (err.status === 403) {
+          // Keep the signed-in Google session intact for other Workspace tabs instead of triggering a re-login loop
+          const reason = (err.reason || '').toLowerCase();
+          const detail = (err.message || '').toLowerCase();
+          if (
+            reason.includes('access_token_scope_insufficient') ||
+            reason.includes('insufficientpermissions') ||
+            detail.includes('insufficient authentication scopes')
+          ) {
+            setStatusError(
+              `${tr('wsReconnectPrompt')} (${tr('wsTabDrive')} & ${tr('guruMuridTabLabel')} remain available.)`
+            );
+            return;
+          }
+          if (
+            reason.includes('accessnotconfigured') ||
+            reason.includes('service_disabled') ||
+            detail.includes('has not been used') ||
+            detail.includes('is disabled')
+          ) {
+            setStatusError(
+              'This Google Workspace service is not enabled or requires an eligible Google Workspace account. Other tabs such as Drive Sync and Calendar remain accessible.'
+            );
+            return;
+          }
+          setStatusError(
+            sanitizeWorkspaceAuthMessage(err.message, tr('wsReconnectPrompt')) ||
+              tr('wsReconnectPrompt')
+          );
+          return;
+        }
       }
       const msg = sanitizeWorkspaceAuthMessage(err, tr('wsAuthFailed'));
       if (msg) {
@@ -491,33 +580,32 @@ const GuruNgaji: React.FC = () => {
     [accessToken, handleApiError]
   );
 
-  // Automatically fetch initial data once authenticated
+  // Automatically fetch initial data once per tab after authentication (prevents infinite empty/403 retry loops)
   useEffect(() => {
     if (!accessToken || needsAuth) return;
-    if (activeTab === 'classroom' && courses.length === 0 && !coursesLoading) {
-      loadCourses(accessToken);
-    } else if (activeTab === 'forms' && driveForms.length === 0 && !formsLoading) {
-      loadDriveForms(accessToken);
-    } else if (
-      (activeTab === 'calendar' || activeTab === 'meet') &&
-      calendars.length === 0 &&
-      !calendarLoading
-    ) {
-      loadCalendarWorkspace(accessToken);
-    } else if (activeTab === 'slides' && drivePresentations.length === 0 && !slidesLoading) {
-      loadDrivePresentations(accessToken);
+    if (attemptedTabsRef.current.has(activeTab)) return;
+
+    if (activeTab === 'classroom' && !coursesLoading) {
+      attemptedTabsRef.current.add('classroom');
+      void loadCourses(accessToken);
+    } else if (activeTab === 'forms' && !formsLoading) {
+      attemptedTabsRef.current.add('forms');
+      void loadDriveForms(accessToken);
+    } else if ((activeTab === 'calendar' || activeTab === 'meet') && !calendarLoading) {
+      attemptedTabsRef.current.add('calendar');
+      attemptedTabsRef.current.add('meet');
+      void loadCalendarWorkspace(accessToken);
+    } else if (activeTab === 'slides' && !slidesLoading) {
+      attemptedTabsRef.current.add('slides');
+      void loadDrivePresentations(accessToken);
     }
   }, [
     accessToken,
     needsAuth,
     activeTab,
-    courses.length,
     coursesLoading,
-    driveForms.length,
     formsLoading,
-    calendars.length,
     calendarLoading,
-    drivePresentations.length,
     slidesLoading,
     loadCourses,
     loadDriveForms,
@@ -537,11 +625,13 @@ const GuruNgaji: React.FC = () => {
     setStatusError(null);
     setStatusSuccess(null);
     try {
-      const { user, accessToken: freshToken } = await googleWorkspaceSignIn(activeEmail);
+      const { user, accessToken: freshToken } = await googleWorkspaceSignIn(activeEmail, {
+        forceConsent: true,
+      });
+      attemptedTabsRef.current.clear();
       setWorkspaceUser(user);
       setAccessToken(freshToken);
       setNeedsAuth(false);
-      await loadCourses(freshToken);
     } catch (err) {
       if (isWorkspaceAuthCancelled(err)) {
         setStatusError(null);
@@ -555,6 +645,7 @@ const GuruNgaji: React.FC = () => {
 
   const handleGoogleLogout = async () => {
     await googleWorkspaceLogout();
+    attemptedTabsRef.current.clear();
     setWorkspaceUser(null);
     setAccessToken(null);
     setNeedsAuth(true);
@@ -1071,6 +1162,185 @@ const GuruNgaji: React.FC = () => {
     }
   };
 
+  const loadTeacherMonitoring = useCallback(async () => {
+    if (!firebaseUser?.uid || !firebaseUser.emailVerified || !isTeacherOrPrincipal) {
+      return;
+    }
+    setMonitoringLoading(true);
+    try {
+      const [studs, scheds] = await Promise.all([
+        fetchTeacherAssignedStudents(firebaseUser.uid).catch(() => []),
+        fetchTeachingSchedules(firebaseUser.uid).catch(() => []),
+      ]);
+      setAssignedStudents(studs);
+      setTeachingSchedules(scheds);
+      setSelectedStudentUid((prev) => {
+        if (prev && studs.some((s) => s.studentUid === prev)) return prev;
+        return studs[0]?.studentUid || null;
+      });
+    } finally {
+      setMonitoringLoading(false);
+    }
+  }, [firebaseUser?.uid, firebaseUser?.emailVerified, isTeacherOrPrincipal]);
+
+  useEffect(() => {
+    if (activeTab !== 'class_monitoring' || !firebaseUser?.uid || !firebaseUser.emailVerified) {
+      return;
+    }
+    if (isTeacherOrPrincipal) {
+      void loadTeacherMonitoring();
+      return;
+    }
+    const unsub = listenStudentSubmissions(firebaseUser.uid, (items) => {
+      setMonitoringSubmissions(items);
+      items.forEach((item) => {
+        if (item.status === 'reviewed' || item.status === 'revision_required') {
+          void fetchSubmissionTeacherFeedback(firebaseUser.uid, item.submissionId).then((fb) => {
+            if (fb.length > 0) {
+              setFeedbackMap((prev) => ({ ...prev, [item.submissionId]: fb }));
+            }
+          });
+        }
+      });
+    });
+    return () => unsub();
+  }, [activeTab, firebaseUser?.uid, firebaseUser?.emailVerified, isTeacherOrPrincipal, loadTeacherMonitoring]);
+
+  useEffect(() => {
+    if (
+      activeTab !== 'class_monitoring' ||
+      !isTeacherOrPrincipal ||
+      !selectedStudentUid ||
+      !firebaseUser?.emailVerified
+    ) {
+      if (isTeacherOrPrincipal) {
+        setMonitoringSubmissions([]);
+        setSelectedSubmission(null);
+      }
+      return;
+    }
+    let cancelled = false;
+    setMonitoringLoading(true);
+    void fetchStudentSubmissionsForTeacher(selectedStudentUid)
+      .then((subs) => {
+        if (cancelled) return;
+        setMonitoringSubmissions(subs);
+        setSelectedSubmission(subs[0] || null);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setStatusError(err instanceof Error ? err.message : tr('guruMuridTeacherLinkRequired'));
+          setMonitoringSubmissions([]);
+          setSelectedSubmission(null);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setMonitoringLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, isTeacherOrPrincipal, selectedStudentUid, firebaseUser?.emailVerified, tr]);
+
+  useEffect(() => {
+    if (!selectedSubmission) return;
+    void fetchSubmissionTeacherFeedback(
+      selectedSubmission.studentUid,
+      selectedSubmission.submissionId
+    ).then((fb) => {
+      setFeedbackMap((prev) => ({ ...prev, [selectedSubmission.submissionId]: fb }));
+      const mine = fb.find((f) => f.teacherUid === firebaseUser?.uid);
+      if (mine) {
+        setFbRating(mine.rating || 5);
+        setFbNotes(mine.notes || '');
+        setFbCorrection(mine.correction || '');
+        setFbStatus(mine.status || 'reviewed');
+      } else {
+        setFbRating(5);
+        setFbNotes('');
+        setFbCorrection('');
+        setFbStatus('reviewed');
+      }
+    });
+  }, [selectedSubmission, firebaseUser?.uid]);
+
+  const handleLoadMonitoringAudio = async (sub: RecitationSubmissionRecord) => {
+    if (submissionAudioUrls[sub.submissionId]) return;
+    try {
+      const url = await getSubmissionAudioUrl(sub.audioPath);
+      setSubmissionAudioUrls((prev) => ({ ...prev, [sub.submissionId]: url }));
+    } catch {
+      setStatusError('Unable to load recitation audio URL.');
+    }
+  };
+
+  const handleSaveTeacherFeedback = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!firebaseUser?.uid || !selectedSubmission || !isTeacherOrPrincipal) return;
+    setFbSaving(true);
+    setStatusError(null);
+    setStatusSuccess(null);
+    try {
+      await submitTeacherFeedback({
+        teacherUid: firebaseUser.uid,
+        teacherName: activeDisplayName || firebaseUser.email || 'Guru Ngaji',
+        studentUid: selectedSubmission.studentUid,
+        submissionId: selectedSubmission.submissionId,
+        rating: fbRating,
+        notes: fbNotes,
+        correction: fbCorrection,
+        status: fbStatus,
+      });
+      setStatusSuccess(tr('guruMuridFeedbackSavedMsg'));
+      const [subs, fb] = await Promise.all([
+        fetchStudentSubmissionsForTeacher(selectedSubmission.studentUid),
+        fetchSubmissionTeacherFeedback(
+          selectedSubmission.studentUid,
+          selectedSubmission.submissionId
+        ),
+      ]);
+      setMonitoringSubmissions(subs);
+      setFeedbackMap((prev) => ({ ...prev, [selectedSubmission.submissionId]: fb }));
+      const updated = subs.find((s) => s.submissionId === selectedSubmission.submissionId);
+      if (updated) setSelectedSubmission(updated);
+    } catch (err) {
+      setStatusError(err instanceof Error ? err.message : 'Failed to save feedback.');
+    } finally {
+      setFbSaving(false);
+    }
+  };
+
+  const handleAddTeachingSchedule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!firebaseUser?.uid || !isTeacherOrPrincipal || !schedTitle.trim()) return;
+    setSchedSaving(true);
+    try {
+      await saveTeachingSchedule({
+        teacherUid: firebaseUser.uid,
+        title: schedTitle.trim(),
+        dayLabel: schedDay.trim() || 'Monday',
+        timeRange: schedTime.trim() || '18:30 - 19:30',
+        meetLink: schedMeetLink.trim(),
+      });
+      setSchedTitle('');
+      setSchedDay('');
+      setSchedTime('');
+      setSchedMeetLink('');
+      const updated = await fetchTeachingSchedules(firebaseUser.uid);
+      setTeachingSchedules(updated);
+    } catch (err) {
+      setStatusError(err instanceof Error ? err.message : 'Failed to save schedule.');
+    } finally {
+      setSchedSaving(false);
+    }
+  };
+
+  const handleRemoveTeachingSchedule = async (scheduleId: string) => {
+    if (!firebaseUser?.uid || !isTeacherOrPrincipal) return;
+    await deleteTeachingSchedule(firebaseUser.uid, scheduleId);
+    setTeachingSchedules((prev) => prev.filter((s) => s.scheduleId !== scheduleId));
+  };
+
   return (
     <div dir={isRTL ? 'rtl' : 'ltr'} className="max-w-6xl mx-auto py-4 sm:py-6 pb-24 space-y-5">
       {/* Header Banner */}
@@ -1353,7 +1623,7 @@ const GuruNgaji: React.FC = () => {
       ) : (
         <>
           {/* Workspace Segmented Tabs */}
-          <div className="bg-white dark:bg-dark-blue-card rounded-2xl p-1.5 border border-slate-200 dark:border-slate-700 grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-1.5 shadow-sm">
+          <div className="bg-white dark:bg-dark-blue-card rounded-2xl p-1.5 border border-slate-200 dark:border-slate-700 grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-1.5 shadow-sm">
             {[
               { id: 'classroom' as WorkspaceTab, icon: GraduationCap, label: tr('wsTabClassroom') },
               { id: 'meet' as WorkspaceTab, icon: Video, label: tr('wsTabMeet') },
@@ -1361,6 +1631,7 @@ const GuruNgaji: React.FC = () => {
               { id: 'calendar' as WorkspaceTab, icon: Calendar, label: tr('wsTabCalendar') },
               { id: 'slides' as WorkspaceTab, icon: Presentation, label: tr('wsTabSlides') },
               { id: 'drive' as WorkspaceTab, icon: HardDrive, label: tr('wsTabDrive') },
+              { id: 'class_monitoring' as WorkspaceTab, icon: Users, label: tr('guruMuridTabLabel') },
             ].map((tab) => {
               const Icon = tab.icon;
               const selected = activeTab === tab.id;
@@ -1382,7 +1653,7 @@ const GuruNgaji: React.FC = () => {
             })}
           </div>
 
-          {activeTab !== 'drive' && (needsAuth || !accessToken) && (
+          {activeTab !== 'drive' && activeTab !== 'class_monitoring' && (needsAuth || !accessToken) && (
             <div className="bg-white dark:bg-dark-blue-card rounded-3xl border border-slate-200 dark:border-slate-700 overflow-hidden shadow-sm">
               <div className="px-6 py-4 bg-slate-50/80 dark:bg-slate-900/40 border-b border-slate-200/80 dark:border-slate-700 flex items-center justify-center gap-2.5">
                 <img
@@ -2969,6 +3240,471 @@ const GuruNgaji: React.FC = () => {
               onApiError={handleApiError}
               onConfirmAction={(req) => setPendingConfirm(req)}
             />
+          )}
+
+          {/* TAB 7: KELAS GURU-MURID (FIREBASE VERIFIED CLASSROOM & EVALUATION) */}
+          {activeTab === 'class_monitoring' && (
+            <div className="space-y-5">
+              {!firebaseUser?.uid || !firebaseUser.emailVerified ? (
+                <div className="bg-white dark:bg-dark-blue-card rounded-3xl border border-slate-200 dark:border-slate-700 p-6 sm:p-8 text-center space-y-4 shadow-sm">
+                  <div className="mx-auto w-12 h-12 rounded-2xl bg-emerald-dark/10 text-emerald-dark dark:text-emerald-light flex items-center justify-center">
+                    <ShieldAlert size={24} />
+                  </div>
+                  <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
+                    {tr('guruMuridTitle')}
+                  </h2>
+                  <p className="text-sm text-slate-600 dark:text-slate-300 max-w-lg mx-auto">
+                    {tr('wsGoogleGmailOnlyDesc')}
+                  </p>
+                  <div className="flex justify-center">
+                    <GoogleSignInButton
+                      label={tr('wsSignInGoogleBtn')}
+                      loading={isLoggingIn}
+                      onClick={handleGoogleLogin}
+                    />
+                  </div>
+                </div>
+              ) : isTeacherOrPrincipal ? (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                  {/* Left Column: Assigned Students & Teaching Schedule */}
+                  <div className="lg:col-span-5 space-y-4">
+                    <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-4 space-y-3 shadow-sm">
+                      <div className="flex items-center justify-between gap-2">
+                        <h2 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                          <Users size={16} className="text-emerald-dark dark:text-emerald-light" />
+                          <span>{tr('guruMuridAssignedStudentsTitle')}</span>
+                          <span className="text-xs font-semibold text-slate-500 tabular-nums">
+                            · {assignedStudents.length}
+                          </span>
+                        </h2>
+                        <button
+                          type="button"
+                          onClick={() => void loadTeacherMonitoring()}
+                          disabled={monitoringLoading}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition min-h-[36px]"
+                        >
+                          <RefreshCw size={13} className={monitoringLoading ? 'animate-spin' : ''} />
+                          <span>{tr('wsRefreshBtn')}</span>
+                        </button>
+                      </div>
+
+                      {assignedStudents.length === 0 ? (
+                        <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1.5 text-xs text-slate-600 dark:text-slate-300">
+                          <p className="font-bold">{tr('guruMuridNoStudents')}</p>
+                          <p>{tr('guruMuridTeacherLinkRequired')}</p>
+                        </div>
+                      ) : (
+                        <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                          {assignedStudents.map((stu) => {
+                            const selected = selectedStudentUid === stu.studentUid;
+                            return (
+                              <button
+                                key={stu.studentUid}
+                                type="button"
+                                onClick={() => setSelectedStudentUid(stu.studentUid)}
+                                className={`w-full text-left p-3 rounded-xl border transition ${
+                                  selected
+                                    ? 'border-emerald-dark bg-emerald-50/70 dark:bg-emerald-900/25 dark:border-emerald-light'
+                                    : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600'
+                                }`}
+                              >
+                                <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                                  {stu.studentName || stu.studentUsername || stu.studentUid}
+                                </p>
+                                {stu.studentEmail && (
+                                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                                    {stu.studentEmail}
+                                  </p>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Teaching Schedule Card */}
+                    <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-4 space-y-3 shadow-sm">
+                      <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                        <Calendar size={16} className="text-emerald-dark dark:text-emerald-light" />
+                        <span>{tr('guruMuridScheduleTitle')}</span>
+                      </h3>
+
+                      <form onSubmit={handleAddTeachingSchedule} className="space-y-2">
+                        <input
+                          type="text"
+                          required
+                          value={schedTitle}
+                          onChange={(e) => setSchedTitle(e.target.value)}
+                          placeholder={tr('guruMuridScheduleTopicLabel')}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm text-slate-900 dark:text-white"
+                        />
+                        <div className="grid grid-cols-2 gap-2">
+                          <input
+                            type="text"
+                            value={schedDay}
+                            onChange={(e) => setSchedDay(e.target.value)}
+                            placeholder={tr('guruMuridScheduleDayLabel')}
+                            className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm text-slate-900 dark:text-white"
+                          />
+                          <input
+                            type="text"
+                            value={schedTime}
+                            onChange={(e) => setSchedTime(e.target.value)}
+                            placeholder={tr('guruMuridScheduleTimeLabel')}
+                            className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm text-slate-900 dark:text-white"
+                          />
+                        </div>
+                        <input
+                          type="url"
+                          value={schedMeetLink}
+                          onChange={(e) => setSchedMeetLink(e.target.value)}
+                          placeholder="https://meet.google.com/..."
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm text-slate-900 dark:text-white"
+                        />
+                        <button
+                          type="submit"
+                          disabled={schedSaving}
+                          className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-xs sm:text-sm font-bold transition min-h-[42px] disabled:opacity-60"
+                        >
+                          <Plus size={15} />
+                          <span>{tr('guruMuridAddScheduleBtn')}</span>
+                        </button>
+                      </form>
+
+                      {teachingSchedules.length === 0 ? (
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          {tr('guruMuridNoSchedule')}
+                        </p>
+                      ) : (
+                        <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                          {teachingSchedules.map((sched) => {
+                            const safeMeet = safeHttpsUrl(sched.meetLink);
+                            return (
+                              <div
+                                key={sched.scheduleId}
+                                className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex items-start justify-between gap-2"
+                              >
+                                <div className="min-w-0 space-y-0.5">
+                                  <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                                    {sched.title}
+                                  </p>
+                                  <p className="text-[11px] text-emerald-700 dark:text-emerald-300 font-semibold">
+                                    {sched.dayLabel} · {sched.timeRange}
+                                  </p>
+                                  {safeMeet && (
+                                    <a
+                                      href={safeMeet}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1 text-[11px] text-blue-600 dark:text-blue-400 hover:underline font-semibold"
+                                    >
+                                      <ExternalLink size={11} />
+                                      <span>Google Meet</span>
+                                    </a>
+                                  )}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleRemoveTeachingSchedule(sched.scheduleId)}
+                                  className="p-1.5 rounded-lg text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/30 shrink-0"
+                                  aria-label={tr('wsDeleteBtn')}
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Right Column: Student Submissions & Teacher Evaluation */}
+                  <div className="lg:col-span-7 space-y-4">
+                    <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-5 space-y-4 shadow-sm">
+                      <h2 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                        <UploadCloud size={18} className="text-emerald-dark dark:text-emerald-light" />
+                        <span>{tr('guruMuridSubmissionsTitle')}</span>
+                        <span className="text-xs font-semibold text-slate-500 tabular-nums">
+                          · {monitoringSubmissions.length}
+                        </span>
+                      </h2>
+
+                      {monitoringSubmissions.length === 0 ? (
+                        <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 py-4">
+                          {tr('guruMuridNoSubmissions')}
+                        </p>
+                      ) : (
+                        <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
+                          {monitoringSubmissions.map((sub) => {
+                            const isSelected =
+                              selectedSubmission?.submissionId === sub.submissionId;
+                            return (
+                              <button
+                                key={sub.submissionId}
+                                type="button"
+                                onClick={() => setSelectedSubmission(sub)}
+                                className={`w-full text-left p-3.5 rounded-xl border transition flex flex-wrap items-center justify-between gap-2 ${
+                                  isSelected
+                                    ? 'border-emerald-dark bg-emerald-50/70 dark:bg-emerald-900/25 dark:border-emerald-light'
+                                    : 'border-slate-200 dark:border-slate-700 hover:border-slate-300'
+                                }`}
+                              >
+                                <div className="min-w-0">
+                                  <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                                    {sub.ayahReference}
+                                  </p>
+                                  <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                                    {tr('guruMuridAiAnalysisLabel')}: {sub.aiAnalysis?.score ?? 0}%
+                                  </p>
+                                </div>
+                                <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
+                                  {sub.status === 'reviewed'
+                                    ? tr('guruMuridStatusReviewed')
+                                    : sub.status === 'revision_required'
+                                    ? tr('guruMuridStatusRevision')
+                                    : sub.status === 'processing'
+                                    ? tr('guruMuridStatusProcessing')
+                                    : tr('guruMuridStatusUploaded')}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    {selectedSubmission && (
+                      <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-5 space-y-4 shadow-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+                          <div>
+                            <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
+                              {selectedSubmission.ayahReference}
+                            </h3>
+                            <p className="text-xs text-slate-500 dark:text-slate-400">
+                              {selectedSubmission.studentName}
+                            </p>
+                          </div>
+                          {submissionAudioUrls[selectedSubmission.submissionId] ? (
+                            <audio
+                              controls
+                              src={submissionAudioUrls[selectedSubmission.submissionId]}
+                              className="h-9 max-w-full"
+                            />
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => void handleLoadMonitoringAudio(selectedSubmission)}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 dark:bg-slate-700 text-white text-xs font-bold min-h-[38px]"
+                            >
+                              <Play size={14} />
+                              <span>{tr('listenToCorrectPronunciation')}</span>
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Immutable AI Analysis Summary */}
+                        <div className="p-3.5 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 space-y-1.5">
+                          <p className="text-xs font-extrabold text-emerald-800 dark:text-emerald-300 uppercase">
+                            {tr('guruMuridAiAnalysisLabel')} · {selectedSubmission.aiAnalysis?.score ?? 0}%
+                          </p>
+                          {selectedSubmission.aiAnalysis?.feedback && (
+                            <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+                              {selectedSubmission.aiAnalysis.feedback}
+                            </p>
+                          )}
+                        </div>
+
+                        {/* Teacher Feedback Evaluation Form */}
+                        <form onSubmit={handleSaveTeacherFeedback} className="space-y-3">
+                          <h4 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                            <MessageSquare size={15} className="text-emerald-dark dark:text-emerald-light" />
+                            <span>{tr('guruMuridWriteFeedbackTitle')}</span>
+                          </h4>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                                {tr('guruMuridRatingLabel')}
+                              </label>
+                              <select
+                                value={fbRating}
+                                onChange={(e) => setFbRating(Number(e.target.value))}
+                                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
+                              >
+                                {[5, 4, 3, 2, 1].map((r) => (
+                                  <option key={r} value={r}>
+                                    {r} / 5
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                                {tr('guruMuridStatusLabel')}
+                              </label>
+                              <select
+                                value={fbStatus}
+                                onChange={(e) =>
+                                  setFbStatus(
+                                    e.target.value === 'revision_required'
+                                      ? 'revision_required'
+                                      : 'reviewed'
+                                  )
+                                }
+                                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
+                              >
+                                <option value="reviewed">{tr('guruMuridStatusReviewed')}</option>
+                                <option value="revision_required">
+                                  {tr('guruMuridStatusRevision')}
+                                </option>
+                              </select>
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                              {tr('guruMuridNotesLabel')}
+                            </label>
+                            <textarea
+                              rows={2}
+                              value={fbNotes}
+                              onChange={(e) => setFbNotes(e.target.value)}
+                              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                              {tr('guruMuridCorrectionLabel')}
+                            </label>
+                            <textarea
+                              rows={2}
+                              value={fbCorrection}
+                              onChange={(e) => setFbCorrection(e.target.value)}
+                              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
+                            />
+                          </div>
+
+                          <button
+                            type="submit"
+                            disabled={fbSaving}
+                            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-sm font-bold transition min-h-[44px] disabled:opacity-60"
+                          >
+                            <Send size={15} />
+                            <span>{tr('guruMuridSaveFeedbackBtn')}</span>
+                          </button>
+                        </form>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                /* Student View: My Cloud Submissions & Teacher Feedback */
+                <div className="bg-white dark:bg-dark-blue-card rounded-3xl border border-slate-200 dark:border-slate-700 p-5 sm:p-6 space-y-4 shadow-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+                    <div>
+                      <h2 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                        <UploadCloud size={18} className="text-emerald-dark dark:text-emerald-light" />
+                        <span>{tr('guruMuridMySubmissionsTitle')}</span>
+                      </h2>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        {tr('guruMuridSubtitle')}
+                      </p>
+                    </div>
+                    <Link
+                      to="/setoran-berhadiah"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-dark text-white text-xs font-bold hover:bg-opacity-90 transition min-h-[40px]"
+                    >
+                      <UploadCloud size={14} />
+                      <span>{tr('guruMuridSubmitCloudBtn')}</span>
+                    </Link>
+                  </div>
+
+                  {monitoringSubmissions.length === 0 ? (
+                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 py-4">
+                      {tr('guruMuridNoSubmissions')}
+                    </p>
+                  ) : (
+                    <div className="space-y-3">
+                      {monitoringSubmissions.map((sub) => {
+                        const fbList = feedbackMap[sub.submissionId] || [];
+                        return (
+                          <div
+                            key={sub.submissionId}
+                            className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2.5"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <p className="text-sm font-bold text-slate-900 dark:text-white">
+                                  {sub.ayahReference}
+                                </p>
+                                <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                                  {tr('guruMuridAiAnalysisLabel')}: {sub.aiAnalysis?.score ?? 0}%
+                                </p>
+                              </div>
+                              <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-200">
+                                {sub.status === 'reviewed'
+                                  ? tr('guruMuridStatusReviewed')
+                                  : sub.status === 'revision_required'
+                                  ? tr('guruMuridStatusRevision')
+                                  : sub.status === 'processing'
+                                  ? tr('guruMuridStatusProcessing')
+                                  : tr('guruMuridStatusUploaded')}
+                              </span>
+                            </div>
+
+                            {submissionAudioUrls[sub.submissionId] ? (
+                              <audio
+                                controls
+                                src={submissionAudioUrls[sub.submissionId]}
+                                className="w-full h-9"
+                              />
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => void handleLoadMonitoringAudio(sub)}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 text-xs font-bold text-slate-700 dark:text-slate-200"
+                              >
+                                <Play size={14} />
+                                <span>{tr('listenToCorrectPronunciation')}</span>
+                              </button>
+                            )}
+
+                            {fbList.length > 0 && (
+                              <div className="p-3 rounded-xl bg-white dark:bg-slate-900/70 border border-emerald-200 dark:border-emerald-800/60 space-y-1.5">
+                                <p className="text-xs font-extrabold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+                                  <MessageSquare size={14} />
+                                  <span>{tr('guruMuridTeacherFeedbackLabel')}</span>
+                                </p>
+                                {fbList.map((fb) => (
+                                  <div key={fb.teacherUid} className="space-y-1 text-xs text-slate-700 dark:text-slate-200">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="font-bold">{fb.teacherName}</span>
+                                      <span className="inline-flex items-center gap-1 text-amber-500 font-bold tabular-nums">
+                                        <Star size={12} fill="currentColor" />
+                                        {fb.rating}/5
+                                      </span>
+                                    </div>
+                                    {fb.notes && <p>{fb.notes}</p>}
+                                    {fb.correction && (
+                                      <p className="text-emerald-800 dark:text-emerald-200 font-semibold">
+                                        {tr('guruMuridCorrectionLabel')}: {fb.correction}
+                                      </p>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           )}
         </>
       )}

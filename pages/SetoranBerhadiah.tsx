@@ -25,6 +25,9 @@ import {
     HardDrive,
     ExternalLink,
     ClipboardList,
+    UploadCloud,
+    MessageSquare,
+    Star,
 } from 'lucide-react';
 import {
     useTranslation,
@@ -85,6 +88,15 @@ import {
 import { useFirebase } from '../contexts/FirebaseContext';
 import { useUserAccount } from '../contexts/UserAccountContext';
 import { getGeminiAuthMode, isGoogleOrGmailUser } from '../utils/authHelpers';
+import {
+    createDeterministicSubmissionId,
+    fetchSubmissionTeacherFeedback,
+    getSubmissionAudioUrl,
+    listenStudentSubmissions,
+    RecitationSubmissionRecord,
+    TeacherFeedbackRecord,
+    uploadRecitationAndSubmit,
+} from '../services/submissionService';
 
 interface AyahForQuiz {
     number: number;
@@ -175,6 +187,14 @@ const SetoranBerhadiah: React.FC = () => {
     const recapExportRef = useRef<HTMLDivElement | null>(null);
     const recapShareImageRef = useRef<HTMLDivElement | null>(null);
     const pdfChoiceMenuRef = useRef<HTMLDivElement | null>(null);
+    const lastRecordingKeyRef = useRef<string>('');
+    const [isSubmittingCloud, setIsSubmittingCloud] = useState(false);
+    const [cloudSubmitSuccess, setCloudSubmitSuccess] = useState<string | null>(null);
+    const [cloudSubmitError, setCloudSubmitError] = useState<string | null>(null);
+    const [studentSubmissions, setStudentSubmissions] = useState<RecitationSubmissionRecord[]>([]);
+    const [feedbackBySubId, setFeedbackBySubId] = useState<Record<string, TeacherFeedbackRecord[]>>({});
+    const [cloudAudioUrlById, setCloudAudioUrlById] = useState<Record<string, string>>({});
+    const [loadingAudioSubId, setLoadingAudioSubId] = useState<string | null>(null);
 
     const activeLanguageName = useMemo(() => {
         const matched = languages.find((l) => l.code === currentLanguage);
@@ -219,6 +239,9 @@ const SetoranBerhadiah: React.FC = () => {
         setScore(null);
         setBadge(null);
         setPendingRecitationResult(null);
+        setCloudSubmitSuccess(null);
+        setCloudSubmitError(null);
+        lastRecordingKeyRef.current = '';
         for (const source of sourcesRef.current.values()) {
             source.stop();
         }
@@ -227,6 +250,39 @@ const SetoranBerhadiah: React.FC = () => {
         nextStartTime = 0;
         stopQoriReferenceAudio();
     }, [stopQoriReferenceAudio]);
+
+    // Real-time listener for student's cloud recitation submissions & teacher evaluations
+    useEffect(() => {
+        if (!firebaseUser?.uid || !firebaseUser.emailVerified) {
+            setStudentSubmissions([]);
+            setFeedbackBySubId({});
+            return;
+        }
+        const unsubscribe = listenStudentSubmissions(
+            firebaseUser.uid,
+            (items) => {
+                setStudentSubmissions(items);
+                items.forEach((item) => {
+                    if (item.status === 'reviewed' || item.status === 'revision_required') {
+                        void fetchSubmissionTeacherFeedback(firebaseUser.uid, item.submissionId).then(
+                            (fb) => {
+                                if (fb.length > 0) {
+                                    setFeedbackBySubId((prev) => ({
+                                        ...prev,
+                                        [item.submissionId]: fb,
+                                    }));
+                                }
+                            }
+                        );
+                    }
+                });
+            },
+            () => {
+                // Keep UI resilient when offline
+            }
+        );
+        return () => unsubscribe();
+    }, [firebaseUser?.uid, firebaseUser?.emailVerified]);
 
     useEffect(() => {
         const loadSurahs = async () => {
@@ -452,9 +508,12 @@ const SetoranBerhadiah: React.FC = () => {
                 stream.getTracks().forEach((track) => track.stop());
                 const finalTranscript = speechHandleRef.current?.stop() || '';
                 const blob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
+                lastRecordingKeyRef.current = `${Date.now()}_${blob.size}`;
                 localAudioBlobRef.current = blob;
                 localAudioURLRef.current = URL.createObjectURL(blob);
                 setRecordedBlobState(blob);
+                setCloudSubmitSuccess(null);
+                setCloudSubmitError(null);
                 audioChunksRef.current = [];
                 setIsRecording(false);
 
@@ -615,6 +674,8 @@ const SetoranBerhadiah: React.FC = () => {
         }
     };
 
+    const currentAyah = ayahsForQuiz[selectedAyahIndex];
+
     const handleDownloadMyRecording = async () => {
         if (!recordedBlobState || !currentAyah) return;
         const fileName = buildIqroQuranFileName({
@@ -626,6 +687,67 @@ const SetoranBerhadiah: React.FC = () => {
         await downloadRecordingToDevice(recordedBlobState, fileName);
     };
 
+    const handleSubmitRecitationToCloud = useCallback(async () => {
+        if (!firebaseUser?.uid || !firebaseUser.emailVerified || !recordedBlobState || !currentAyah) {
+            return;
+        }
+        setIsSubmittingCloud(true);
+        setCloudSubmitError(null);
+        setCloudSubmitSuccess(null);
+        try {
+            const recKey =
+                lastRecordingKeyRef.current || `${currentAyah.number}_${recordedBlobState.size}`;
+            const submissionId = createDeterministicSubmissionId({
+                studentUid: firebaseUser.uid,
+                surahNumber: currentAyah.surahNumber,
+                ayahStart: currentAyah.numberInSurah,
+                ayahEnd: currentAyah.numberInSurah,
+                recordingKey: recKey,
+            });
+            await uploadRecitationAndSubmit({
+                user: firebaseUser,
+                audioBlob: recordedBlobState,
+                surahNumber: currentAyah.surahNumber,
+                ayahStart: currentAyah.numberInSurah,
+                ayahEnd: currentAyah.numberInSurah,
+                ayahReference: `${currentAyah.surahName} · ${currentAyah.numberInSurah}`,
+                audioDuration: analysisResult?.durationSec ?? 0,
+                aiAnalysis: {
+                    score: score ?? analysisResult?.score ?? 0,
+                    makhrajScore: analysisResult?.makhrajScore,
+                    intonationScore: analysisResult?.intonationScore,
+                    fluencyScore: analysisResult?.fluencyScore,
+                    feedback:
+                        (analysisResult?.feedbackKey
+                            ? t(analysisResult.feedbackKey as TranslationKeys, analysisResult.feedbackParams)
+                            : analysisResult?.feedback) || '',
+                    isFallback: analysisResult?.isFallback,
+                },
+                submissionId,
+            });
+            setCloudSubmitSuccess(t('guruMuridCloudSavedMsg' as TranslationKeys));
+        } catch (err) {
+            setCloudSubmitError(
+                err instanceof Error ? err.message : 'Failed to upload recitation to cloud.'
+            );
+        } finally {
+            setIsSubmittingCloud(false);
+        }
+    }, [firebaseUser, recordedBlobState, currentAyah, analysisResult, score, t]);
+
+    const handleLoadCloudSubmissionAudio = useCallback(async (sub: RecitationSubmissionRecord) => {
+        if (cloudAudioUrlById[sub.submissionId]) return;
+        setLoadingAudioSubId(sub.submissionId);
+        try {
+            const url = await getSubmissionAudioUrl(sub.audioPath);
+            setCloudAudioUrlById((prev) => ({ ...prev, [sub.submissionId]: url }));
+        } catch {
+            // Silently ignore if Storage file is unavailable
+        } finally {
+            setLoadingAudioSubId(null);
+        }
+    }, [cloudAudioUrlById]);
+
     const handleNextAyah = useCallback(() => {
         resetRecordingState();
         setSelectedAyahIndex((prev) => Math.min(prev + 1, ayahsForQuiz.length - 1));
@@ -636,7 +758,6 @@ const SetoranBerhadiah: React.FC = () => {
         setSelectedAyahIndex((prev) => Math.max(prev - 1, 0));
     }, [resetRecordingState]);
 
-    const currentAyah = ayahsForQuiz[selectedAyahIndex];
     const activeSurahMeta = surahs.find((s) => s.number === selectedSurahNumber);
     const activeSurahName =
         currentAyah?.surahName || activeSurahMeta?.englishName || t('setoranBerhadiahTitle' as TranslationKeys);
@@ -1602,6 +1723,35 @@ const SetoranBerhadiah: React.FC = () => {
                             </button>
                         )}
                     </div>
+
+                    {firebaseUser?.emailVerified && recordedBlobState && currentAyah && (
+                        <div className="pt-2 space-y-2">
+                            <button
+                                type="button"
+                                disabled={isSubmittingCloud}
+                                onClick={() => void handleSubmitRecitationToCloud()}
+                                className="w-full min-h-[46px] px-4 py-3 rounded-2xl bg-emerald-dark hover:bg-emerald-800 text-white font-black text-sm flex items-center justify-center gap-2 shadow-sm transition disabled:opacity-60"
+                            >
+                                {isSubmittingCloud ? (
+                                    <Loader2 size={18} className="animate-spin shrink-0" />
+                                ) : (
+                                    <UploadCloud size={18} className="shrink-0" />
+                                )}
+                                <span>{t('guruMuridSubmitCloudBtn' as TranslationKeys)}</span>
+                            </button>
+                            {cloudSubmitSuccess && (
+                                <div className="p-3 rounded-xl bg-emerald-100/80 dark:bg-emerald-900/40 border border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-100 text-xs font-bold flex items-center gap-2">
+                                    <CheckCircle2 size={16} className="shrink-0" />
+                                    <span>{cloudSubmitSuccess}</span>
+                                </div>
+                            )}
+                            {cloudSubmitError && (
+                                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-700 text-rose-800 dark:text-rose-200 text-xs font-bold">
+                                    {cloudSubmitError}
+                                </div>
+                            )}
+                        </div>
+                    )}
                 </div>
             )}
 
@@ -1877,6 +2027,112 @@ const SetoranBerhadiah: React.FC = () => {
                     userNameInput={userName}
                 />
             </div>
+
+            {/* 6. My Cloud Recitations & Teacher Feedback (Synced across devices) */}
+            {firebaseUser?.emailVerified && (
+                <div className="bg-white dark:bg-dark-blue-card p-5 sm:p-6 rounded-3xl shadow-md border border-slate-200 dark:border-slate-700 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+                        <h3 className="text-base sm:text-lg font-black text-emerald-dark dark:text-white flex items-center gap-2">
+                            <UploadCloud size={20} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+                            <span>{t('guruMuridMySubmissionsTitle' as TranslationKeys)}</span>
+                            <span className="text-xs font-bold text-slate-500 tabular-nums">
+                                · {studentSubmissions.length}
+                            </span>
+                        </h3>
+                    </div>
+
+                    {studentSubmissions.length === 0 ? (
+                        <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+                            {t('guruMuridNoSubmissions' as TranslationKeys)}
+                        </p>
+                    ) : (
+                        <div className="space-y-3">
+                            {studentSubmissions.slice(0, 10).map((sub) => {
+                                const fbList = feedbackBySubId[sub.submissionId] || [];
+                                const audioUrl = cloudAudioUrlById[sub.submissionId];
+                                const statusLabel =
+                                    sub.status === 'reviewed'
+                                        ? t('guruMuridStatusReviewed' as TranslationKeys)
+                                        : sub.status === 'revision_required'
+                                          ? t('guruMuridStatusRevision' as TranslationKeys)
+                                          : sub.status === 'processing'
+                                            ? t('guruMuridStatusProcessing' as TranslationKeys)
+                                            : t('guruMuridStatusUploaded' as TranslationKeys);
+                                const statusBadgeClass =
+                                    sub.status === 'reviewed'
+                                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-200'
+                                        : sub.status === 'revision_required'
+                                          ? 'bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-200'
+                                          : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200';
+                                return (
+                                    <div
+                                        key={sub.submissionId}
+                                        className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2.5"
+                                    >
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <div>
+                                                <p className="text-sm font-extrabold text-slate-900 dark:text-white">
+                                                    {sub.ayahReference}
+                                                </p>
+                                                <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                                                    {t('guruMuridAiAnalysisLabel' as TranslationKeys)}: {sub.aiAnalysis?.score ?? 0}%
+                                                </p>
+                                            </div>
+                                            <span className={`px-3 py-1 rounded-full text-xs font-bold ${statusBadgeClass}`}>
+                                                {statusLabel}
+                                            </span>
+                                        </div>
+
+                                        {audioUrl ? (
+                                            <audio controls src={audioUrl} className="w-full h-9" />
+                                        ) : (
+                                            <button
+                                                type="button"
+                                                disabled={loadingAudioSubId === sub.submissionId}
+                                                onClick={() => void handleLoadCloudSubmissionAudio(sub)}
+                                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 min-h-[36px]"
+                                            >
+                                                {loadingAudioSubId === sub.submissionId ? (
+                                                    <Loader2 size={14} className="animate-spin" />
+                                                ) : (
+                                                    <Play size={14} />
+                                                )}
+                                                <span>{t('listenToCorrectPronunciation' as TranslationKeys)}</span>
+                                            </button>
+                                        )}
+
+                                        {fbList.length > 0 && (
+                                            <div className="p-3 rounded-xl bg-white dark:bg-slate-900/70 border border-emerald-200 dark:border-emerald-800/60 space-y-1.5">
+                                                <p className="text-xs font-extrabold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+                                                    <MessageSquare size={14} />
+                                                    <span>{t('guruMuridTeacherFeedbackLabel' as TranslationKeys)}</span>
+                                                </p>
+                                                {fbList.map((fb) => (
+                                                    <div key={fb.teacherUid} className="space-y-1 text-xs text-slate-700 dark:text-slate-200">
+                                                        <div className="flex items-center justify-between gap-2">
+                                                            <span className="font-bold">{fb.teacherName}</span>
+                                                            <span className="inline-flex items-center gap-1 text-amber-500 font-bold tabular-nums">
+                                                                <Star size={12} fill="currentColor" />
+                                                                {fb.rating}/5
+                                                            </span>
+                                                        </div>
+                                                        {fb.notes && <p>{fb.notes}</p>}
+                                                        {fb.correction && (
+                                                            <p className="text-emerald-800 dark:text-emerald-200 font-semibold">
+                                                                {t('guruMuridCorrectionLabel' as TranslationKeys)}: {fb.correction}
+                                                            </p>
+                                                        )}
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    )}
+                </div>
+            )}
 
             </>
             ) : (

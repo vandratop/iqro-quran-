@@ -457,13 +457,11 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
       const emailBody = t('regEmailBody' as TranslationKeys)
         .replace(/\{\{username\}\}/g, trimmedUser)
         .replace(/\{\{email\}\}/g, trimmedEmail)
-        .replace(/\{\{password\}\}/g, regPassword1)
         .replace(/\{\{sender\}\}/g, REGISTRATION_EMAIL_SENDER);
 
       await queueRegistrationEmail({
         toEmail: trimmedEmail,
         username: trimmedUser,
-        password: regPassword1,
         language: currentLanguage,
         subject: emailSubject,
         body: emailBody,
