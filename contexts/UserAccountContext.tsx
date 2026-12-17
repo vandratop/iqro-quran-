@@ -16,14 +16,15 @@ import {
   getInMemoryAdminDevToken,
   loginAdminDev,
   loginUserWithUsername,
+  logoutUserAccountSession,
   registerUserAccount,
   RegisterPayload,
   resetUserPassword,
   ResetPasswordPayload,
-  setupAdminDev,
   syncGoogleIdTokenAccount,
 } from '../services/accountAuthService';
 import { useFirebase } from './FirebaseContext';
+import { ensureUserRoleAndProfile } from '../services/firebaseSyncService';
 import { getSingletonContext } from '../utils/singletonContext';
 
 interface UserAccountContextValue {
@@ -38,11 +39,6 @@ interface UserAccountContextValue {
   refreshAccount: () => Promise<AccountUser | null>;
   logoutAccount: () => void;
   loginAsAdminDev: (username: string, password: string) => Promise<{ username: string }>;
-  setupAsAdminDev: (payload: {
-    username: string;
-    password: string;
-    passwordConfirm: string;
-  }) => Promise<{ username: string }>;
   logoutAdminDev: () => void;
   refreshAdminDevSession: () => Promise<boolean>;
 }
@@ -82,19 +78,39 @@ export const UserAccountProvider: React.FC<{ children: React.ReactNode }> = ({
   );
 
   const syncFirebaseUserInternal = useCallback(async (user: User): Promise<AccountUser> => {
+    const rolePromise = user.emailVerified
+      ? ensureUserRoleAndProfile(user).catch(() => 'siswa' as const)
+      : Promise.resolve('siswa' as const);
+
     try {
       const idToken = await user.getIdToken();
-      return await syncGoogleIdTokenAccount(idToken);
+      const [account, firestoreRole] = await Promise.all([
+        syncGoogleIdTokenAccount(idToken),
+        rolePromise,
+      ]);
+      if (account.role === 'siswa' && firestoreRole !== 'siswa') {
+        return { ...account, role: firestoreRole };
+      }
+      return account;
     } catch (err) {
       if (err instanceof AccountApiError && err.status === 401) {
         try {
           const freshToken = await user.getIdToken(true);
-          return await syncGoogleIdTokenAccount(freshToken);
+          const [account, firestoreRole] = await Promise.all([
+            syncGoogleIdTokenAccount(freshToken),
+            rolePromise,
+          ]);
+          if (account.role === 'siswa' && firestoreRole !== 'siswa') {
+            return { ...account, role: firestoreRole };
+          }
+          return account;
         } catch {
           // Fall back cleanly if backend Google cert fetch or session sync is temporarily unavailable
         }
       }
-      return buildFallbackGoogleAccount(user);
+      const fallback = buildFallbackGoogleAccount(user);
+      const firestoreRole = await rolePromise;
+      return { ...fallback, role: firestoreRole };
     }
   }, []);
 
@@ -160,6 +176,7 @@ export const UserAccountProvider: React.FC<{ children: React.ReactNode }> = ({
   }, []);
 
   const logoutAccount = useCallback(() => {
+    void logoutUserAccountSession();
     clearInMemoryUserToken();
     setCurrentAccount(null);
   }, []);
@@ -169,15 +186,6 @@ export const UserAccountProvider: React.FC<{ children: React.ReactNode }> = ({
     setAdminDevSession(admin);
     return admin;
   }, []);
-
-  const setupAsAdminDev = useCallback(
-    async (payload: { username: string; password: string; passwordConfirm: string }) => {
-      const admin = await setupAdminDev(payload);
-      setAdminDevSession(admin);
-      return admin;
-    },
-    []
-  );
 
   const logoutAdminDev = useCallback(() => {
     clearInMemoryAdminDevToken();
@@ -208,7 +216,6 @@ export const UserAccountProvider: React.FC<{ children: React.ReactNode }> = ({
         refreshAccount,
         logoutAccount,
         loginAsAdminDev,
-        setupAsAdminDev,
         logoutAdminDev,
         refreshAdminDevSession,
       }}

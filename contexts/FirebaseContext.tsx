@@ -9,9 +9,15 @@ import {
 } from 'firebase/auth';
 import { auth } from '../services/firebase';
 import {
+  clearSensitiveUserSessionCaches,
+  ensureUserRoleAndProfile,
+  flushPendingSyncQueue,
   pullCloudStateAndMergeLocal,
+  subscribeToCloudSync,
   syncLocalStateToCloud,
+  SyncStatusMode,
 } from '../services/firebaseSyncService';
+import type { IqroUserRole } from '../services/accountAuthService';
 import {
   invalidateWorkspaceAccessToken,
   setWorkspaceAccessToken,
@@ -32,6 +38,8 @@ interface FirebaseContextValue {
   authReady: boolean;
   isSigningIn: boolean;
   isSyncingCloud: boolean;
+  syncStatus: SyncStatusMode;
+  effectiveRole: IqroUserRole;
   cloudSyncError: string | null;
   lastCloudSyncAt: string | null;
   signInWithGoogle: () => Promise<User | null>;
@@ -74,6 +82,10 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [authReady, setAuthReady] = useState(false);
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [isSyncingCloud, setIsSyncingCloud] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<SyncStatusMode>(() =>
+    typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'synced'
+  );
+  const [effectiveRole, setEffectiveRole] = useState<IqroUserRole>('siswa');
   const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
   const [lastCloudSyncAt, setLastCloudSyncAt] = useState<string | null>(() => {
     try {
@@ -93,12 +105,18 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (initialMergedUidRef.current === user.uid) return;
     initialMergedUidRef.current = user.uid;
     setIsSyncingCloud(true);
+    setSyncStatus('syncing');
     setCloudSyncError(null);
     try {
+      const role = await ensureUserRoleAndProfile(user);
+      setEffectiveRole(role);
       await pullCloudStateAndMergeLocal(user);
-      setLastCloudSyncAt(localStorage.getItem('iqro_last_sync_at'));
+      const syncedAt = localStorage.getItem('iqro_last_sync_at');
+      setLastCloudSyncAt(syncedAt);
+      setSyncStatus(typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'synced');
     } catch (err) {
       setCloudSyncError(formatCloudSyncError(err));
+      setSyncStatus('offline');
     } finally {
       setIsSyncingCloud(false);
     }
@@ -113,6 +131,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setWorkspaceLoginHint(user.email || user.providerData?.[0]?.email || null);
       } else {
         setWorkspaceLoginHint(null);
+        setEffectiveRole('siswa');
       }
       if (user && user.emailVerified) {
         void runInitialCloudMerge(user);
@@ -123,19 +142,59 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return unsubscribe;
   }, [runInitialCloudMerge]);
 
+  // Real-time multi-device Firestore snapshot listeners + online reconnect queue flush
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !firebaseUser.emailVerified) return;
+
+    const unsubRealtime = subscribeToCloudSync(firebaseUser, {
+      onStatusChange: (status) => {
+        setSyncStatus(status);
+      },
+      onRemoteDataApplied: (syncedAt) => {
+        if (syncedAt) setLastCloudSyncAt(syncedAt);
+      },
+    });
+
+    const handleOnline = () => {
+      setSyncStatus('syncing');
+      void flushPendingSyncQueue(firebaseUser).then((ok) => {
+        if (ok) {
+          setSyncStatus('synced');
+          setLastCloudSyncAt(localStorage.getItem('iqro_last_sync_at'));
+        }
+      });
+    };
+
+    const handleOffline = () => {
+      setSyncStatus('offline');
+    };
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+
+    return () => {
+      unsubRealtime();
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, [authReady, firebaseUser]);
+
   const syncNowWithCloud = useCallback(async (): Promise<boolean> => {
     const user = auth.currentUser;
     if (!authReady || !user || !user.emailVerified) return false;
     if (isSyncingRef.current) return true;
     isSyncingRef.current = true;
     setIsSyncingCloud(true);
+    setSyncStatus('syncing');
     setCloudSyncError(null);
     try {
       const syncedAt = await syncLocalStateToCloud(user);
       setLastCloudSyncAt(syncedAt);
+      setSyncStatus('synced');
       return true;
     } catch (err) {
       setCloudSyncError(formatCloudSyncError(err));
+      setSyncStatus('offline');
       return false;
     } finally {
       isSyncingRef.current = false;
@@ -271,6 +330,9 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const signOutFirebase = useCallback(async () => {
     setCloudSyncError(null);
     initialMergedUidRef.current = null;
+    setEffectiveRole('siswa');
+    setSyncStatus('offline');
+    clearSensitiveUserSessionCaches();
     invalidateWorkspaceAccessToken();
     setWorkspaceLoginHint(null);
     await signOut(auth);
@@ -283,6 +345,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         authReady,
         isSigningIn,
         isSyncingCloud,
+        syncStatus,
+        effectiveRole,
         cloudSyncError,
         lastCloudSyncAt,
         signInWithGoogle,
