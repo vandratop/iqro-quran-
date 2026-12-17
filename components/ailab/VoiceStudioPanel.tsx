@@ -30,6 +30,7 @@ import { saveRecordingOffline } from '../../utils/offlineRecordingStore';
 import { useFirebase } from '../../contexts/FirebaseContext';
 import { useUserAccount } from '../../contexts/UserAccountContext';
 import { formatGeminiUiError, getGeminiAuthMode, isGoogleOrGmailUser } from '../../utils/authHelpers';
+import { getVerifiedGeminiAuthToken } from '../../utils/geminiAuthHeaders';
 
 interface VoiceStudioPanelProps {
   onSaveNote: (kind: 'translation', title: string, summary: string) => Promise<void>;
@@ -411,6 +412,7 @@ const VoiceStudioPanel: React.FC<VoiceStudioPanelProps> = ({ onSaveNote }) => {
         await outputAudioContextRef.current.resume().catch(() => {});
       }
 
+      const verifiedToken = await getVerifiedGeminiAuthToken();
       const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const ws = new WebSocket(`${wsProtocol}//${window.location.host}/api/gemini/live`);
       wsRef.current = ws;
@@ -450,7 +452,7 @@ const VoiceStudioPanel: React.FC<VoiceStudioPanelProps> = ({ onSaveNote }) => {
             type: 'start',
             systemInstruction: `${t('recordingSystemInstruction' as TranslationKeys)} Respond clearly in ${targetLangName}.`,
             voiceName,
-            authMode,
+            ...(verifiedToken ? { token: verifiedToken, authMode } : { authMode: 'guest' }),
             ...(liveThinkingLevel !== 'MINIMAL' ? { thinkingLevel: liveThinkingLevel } : {}),
           })
         );

@@ -7,6 +7,7 @@ import AudioWaveform from '../AudioWaveform';
 import { useFirebase } from '../../contexts/FirebaseContext';
 import { useUserAccount } from '../../contexts/UserAccountContext';
 import { formatGeminiUiError, getGeminiAuthMode, isGoogleOrGmailUser } from '../../utils/authHelpers';
+import { getVerifiedGeminiAuthToken } from '../../utils/geminiAuthHeaders';
 
 interface LiveTranslatePanelProps {
   onSaveNote: (kind: 'translation', title: string, summary: string) => Promise<void>;
@@ -116,6 +117,7 @@ const LiveTranslatePanel: React.FC<LiveTranslatePanelProps> = ({ onSaveNote }) =
         await outputCtxRef.current.resume().catch(() => {});
       }
 
+      const verifiedToken = await getVerifiedGeminiAuthToken();
       const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const ws = new WebSocket(`${wsProtocol}//${window.location.host}/api/gemini/live-translate`);
       wsRef.current = ws;
@@ -153,7 +155,7 @@ const LiveTranslatePanel: React.FC<LiveTranslatePanelProps> = ({ onSaveNote }) =
             type: 'start',
             targetLanguageCode: targetLang,
             voiceName,
-            authMode,
+            ...(verifiedToken ? { token: verifiedToken, authMode } : { authMode: 'guest' }),
           })
         );
       };
