@@ -265,6 +265,29 @@ export function getV1BetaAi(): GoogleGenAI {
   return cachedV1BetaAi!;
 }
 
+export function isNetworkFetchError(error: unknown, message?: string): boolean {
+  const errObj = error as {
+    name?: string;
+    code?: string;
+    message?: string;
+    cause?: { code?: string; message?: string; name?: string };
+  } | null;
+  const parts = [
+    errObj?.name,
+    errObj?.code,
+    errObj?.message,
+    errObj?.cause?.name,
+    errObj?.cause?.code,
+    errObj?.cause?.message,
+    message,
+  ]
+    .filter((v): v is string => typeof v === "string" && v.length > 0)
+    .join(" ");
+  return /fetch failed|econnrefused|enotfound|etimedout|econnreset|epipe|eai_again|und_err_|socket hang up|aborterror|network error|failed to fetch/i.test(
+    parts
+  );
+}
+
 export async function withGeminiRetry<T>(fn: () => Promise<T>, maxAttempts = 2): Promise<T> {
   let lastErr: unknown;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -273,7 +296,10 @@ export async function withGeminiRetry<T>(fn: () => Promise<T>, maxAttempts = 2):
     } catch (err: any) {
       lastErr = err;
       const parsed = parseServerGeminiError(err, "Request failed");
-      if ((parsed.status === 429 || parsed.status === 503) && attempt < maxAttempts) {
+      if (
+        (parsed.status === 429 || parsed.status === 503 || isNetworkFetchError(err, parsed.message)) &&
+        attempt < maxAttempts
+      ) {
         const delayMs = 250 * Math.pow(2, attempt - 1);
         await new Promise((r) => setTimeout(r, delayMs));
         continue;
@@ -1269,6 +1295,16 @@ export async function handleSpeechRequest(req: ApiRequest, res: ApiResponse) {
       });
       return;
     }
+    if (isNetworkFetchError(error, parsed.message)) {
+      console.warn("[Gemini] Speech service temporarily unreachable; using Web Speech fallback.");
+      res.json({
+        unavailable: true,
+        reason: "GEMINI_NETWORK_UNAVAILABLE",
+        errorCode: "GEMINI_NETWORK_UNAVAILABLE",
+        message: "Gemini speech service unreachable; use Web Speech fallback.",
+      });
+      return;
+    }
     console.error("Server Gemini speech error:", parsed.message);
     if (parsed.quotaExceeded) {
       res.status(429).json(buildQuotaPayload(authMode, { unavailable: true, reason: "QUOTA_LIMITED" }));
@@ -1369,6 +1405,17 @@ export async function handleTranslateRequest(req: ApiRequest, res: ApiResponse) 
         errorCode: "GEMINI_KEY_UNAVAILABLE",
         translations: null,
         message: parsed.message,
+      });
+      return;
+    }
+    if (isNetworkFetchError(error, parsed.message)) {
+      console.warn("[Gemini] Translation service temporarily unreachable; using bundled strings.");
+      res.json({
+        unavailable: true,
+        reason: "GEMINI_NETWORK_UNAVAILABLE",
+        errorCode: "GEMINI_NETWORK_UNAVAILABLE",
+        translations: null,
+        message: "Translation service temporarily unreachable; using bundled strings.",
       });
       return;
     }
