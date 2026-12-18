@@ -1,9 +1,9 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { cert, getApps, initializeApp, type App } from 'firebase-admin/app';
-import { getAuth, type Auth } from 'firebase-admin/auth';
-import { FieldValue, getFirestore, type Firestore } from 'firebase-admin/firestore';
+import type { App } from 'firebase-admin/app';
+import type { Auth } from 'firebase-admin/auth';
+import type { FieldValue, Firestore } from 'firebase-admin/firestore';
 
 interface AppletFirebaseConfig {
   projectId?: string;
@@ -48,7 +48,28 @@ const RESOLVED_DATABASE_ID =
 let cachedAdminApp: App | null = null;
 let cachedAdminDb: Firestore | null = null;
 let cachedAdminAuth: Auth | null = null;
+let cachedFieldValue: typeof FieldValue | null = null;
 let invalidKeyWarningLogged = false;
+
+export async function withFirestoreTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs = 3500,
+  fallbackValue?: T
+): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T | undefined>((resolve) => {
+        timer = setTimeout(() => resolve(fallbackValue), timeoutMs);
+      }),
+    ]);
+  } catch {
+    return fallbackValue;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 function stripOuterQuotesAndComma(value: string): string {
   let s = value.trim().replace(/,$/, '').trim();
@@ -210,18 +231,19 @@ export function getAdminProjectId(): string {
   return RESOLVED_PROJECT_ID;
 }
 
-function getOrInitAdminApp(): App | null {
+async function getOrInitAdminApp(): Promise<App | null> {
   if (cachedAdminApp) return cachedAdminApp;
   const creds = getServiceAccountCredentials();
   if (!creds) return null;
 
-  const existing = getApps().find((a) => a.name === 'iqro-admin');
-  if (existing) {
-    cachedAdminApp = existing;
-    return cachedAdminApp;
-  }
-
   try {
+    const { cert, getApps, initializeApp } = await import('firebase-admin/app');
+    const existing = getApps().find((a) => a.name === 'iqro-admin');
+    if (existing) {
+      cachedAdminApp = existing;
+      return cachedAdminApp;
+    }
+
     cachedAdminApp = initializeApp(
       {
         credential: cert({
@@ -246,26 +268,44 @@ function getOrInitAdminApp(): App | null {
   }
 }
 
-export function getAdminDb(): Firestore | null {
+export async function getAdminDb(): Promise<Firestore | null> {
   if (cachedAdminDb) return cachedAdminDb;
-  const app = getOrInitAdminApp();
+  const app = await getOrInitAdminApp();
   if (!app) return null;
   try {
-    cachedAdminDb = getFirestore(app, RESOLVED_DATABASE_ID);
+    const firestoreMod = await import('firebase-admin/firestore');
+    cachedFieldValue = firestoreMod.FieldValue;
+    cachedAdminDb = firestoreMod.getFirestore(app, RESOLVED_DATABASE_ID);
     return cachedAdminDb;
-  } catch {
+  } catch (err) {
+    console.warn('[FirebaseAdmin] Firestore Admin unavailable:', err instanceof Error ? err.message : err);
     return null;
   }
 }
 
-export function getAdminAuth(): Auth | null {
+export async function getServerTimestampValue(): Promise<unknown> {
+  if (cachedFieldValue) {
+    return cachedFieldValue.serverTimestamp();
+  }
+  try {
+    const firestoreMod = await import('firebase-admin/firestore');
+    cachedFieldValue = firestoreMod.FieldValue;
+    return cachedFieldValue.serverTimestamp();
+  } catch {
+    return new Date().toISOString();
+  }
+}
+
+export async function getAdminAuth(): Promise<Auth | null> {
   if (cachedAdminAuth) return cachedAdminAuth;
-  const app = getOrInitAdminApp();
+  const app = await getOrInitAdminApp();
   if (!app) return null;
   try {
+    const { getAuth } = await import('firebase-admin/auth');
     cachedAdminAuth = getAuth(app);
     return cachedAdminAuth;
-  } catch {
+  } catch (err) {
+    console.warn('[FirebaseAdmin] Auth Admin unavailable:', err instanceof Error ? err.message : err);
     return null;
   }
 }
@@ -276,16 +316,20 @@ export async function logAdminAudit(
   target: string,
   details: Record<string, unknown> = {}
 ): Promise<void> {
-  const db = getAdminDb();
+  const db = await getAdminDb();
   if (!db) return;
   try {
-    await db.collection('admin').doc('auditLogs').collection('entries').add({
-      action: action.slice(0, 80),
-      actor: actor.slice(0, 80),
-      target: target.slice(0, 128),
-      details,
-      createdAt: FieldValue.serverTimestamp(),
-    });
+    const ts = await getServerTimestampValue();
+    await withFirestoreTimeout(
+      db.collection('admin').doc('auditLogs').collection('entries').add({
+        action: action.slice(0, 80),
+        actor: actor.slice(0, 80),
+        target: target.slice(0, 128),
+        details,
+        createdAt: ts,
+      }),
+      2500
+    );
   } catch (err) {
     console.warn('[FirebaseAdmin] Audit log write skipped:', err);
   }

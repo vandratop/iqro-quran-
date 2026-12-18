@@ -3,13 +3,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { FieldValue } from 'firebase-admin/firestore';
 import {
   getAdminAuth,
   getAdminDb,
   getAdminProjectId,
+  getServerTimestampValue,
   isFirebaseAdminReady,
   logAdminAudit,
+  withFirestoreTimeout,
 } from './_firebaseAdmin.js';
 
 export type IqroUserRole = 'siswa' | 'guru_admin' | 'kepala_sekolah';
@@ -317,7 +318,7 @@ function getEffectiveUid(user: StoredUserAccount): string {
 }
 
 async function syncUserToFirestoreAdmin(user: StoredUserAccount): Promise<void> {
-  const db = getAdminDb();
+  const db = await getAdminDb();
   if (!db) return;
 
   const cleanRole: IqroUserRole = VALID_ROLES.includes(user.role) ? user.role : 'siswa';
@@ -326,60 +327,70 @@ async function syncUserToFirestoreAdmin(user: StoredUserAccount): Promise<void> 
   const effectiveUid = getEffectiveUid(user);
 
   try {
-    await db
-      .collection('userDirectory')
-      .doc(user.id)
-      .set(
-        {
-          id: user.id,
-          username: user.username,
-          usernameLower: user.usernameLower,
-          email: user.email,
-          emailLower: user.emailLower,
-          displayName: user.displayName || '',
-          authProvider: user.authProvider,
-          firebaseUid: user.firebaseUid || '',
-          passwordHash: user.passwordHash || '',
-          passwordSalt: user.passwordSalt || '',
-          role: cleanRole,
-          status: cleanStatus,
-          sessionVersion: user.sessionVersion || 1,
-          createdAt: user.createdAt,
-          updatedAt: user.updatedAt,
-        },
-        { merge: true }
-      );
+    const ts = await getServerTimestampValue();
+    await withFirestoreTimeout(
+      db
+        .collection('userDirectory')
+        .doc(user.id)
+        .set(
+          {
+            id: user.id,
+            username: user.username,
+            usernameLower: user.usernameLower,
+            email: user.email,
+            emailLower: user.emailLower,
+            displayName: user.displayName || '',
+            authProvider: user.authProvider,
+            firebaseUid: user.firebaseUid || '',
+            passwordHash: user.passwordHash || '',
+            passwordSalt: user.passwordSalt || '',
+            role: cleanRole,
+            status: cleanStatus,
+            sessionVersion: user.sessionVersion || 1,
+            createdAt: user.createdAt,
+            updatedAt: user.updatedAt,
+          },
+          { merge: true }
+        ),
+      3500
+    );
 
-    await db
-      .collection('userRoles')
-      .doc(effectiveUid)
-      .set(
-        {
-          uid: effectiveUid,
-          role: cleanRole,
-          status: cleanStatus,
-          displayName: (user.displayName || user.username).slice(0, 120),
-          email: user.email.slice(0, 160),
-          emailVerified: true,
-          authProvider: user.authProvider,
-          createdAt: FieldValue.serverTimestamp(),
-          updatedAt: FieldValue.serverTimestamp(),
-        },
-        { merge: true }
-      );
+    await withFirestoreTimeout(
+      db
+        .collection('userRoles')
+        .doc(effectiveUid)
+        .set(
+          {
+            uid: effectiveUid,
+            role: cleanRole,
+            status: cleanStatus,
+            displayName: (user.displayName || user.username).slice(0, 120),
+            email: user.email.slice(0, 160),
+            emailVerified: true,
+            authProvider: user.authProvider,
+            createdAt: ts,
+            updatedAt: ts,
+          },
+          { merge: true }
+        ),
+      3500
+    );
 
     if (user.firebaseUid) {
-      const adminAuth = getAdminAuth();
+      const adminAuth = await getAdminAuth();
       if (adminAuth) {
         const claimsRole =
           cleanRole === 'guru_admin' || cleanRole === 'kepala_sekolah' ? 'teacher' : 'student';
-        await adminAuth
-          .setCustomUserClaims(user.firebaseUid, {
-            role: claimsRole,
-            iqroRole: cleanRole,
-            iqroAccountId: user.id,
-          })
-          .catch(() => undefined);
+        await withFirestoreTimeout(
+          adminAuth
+            .setCustomUserClaims(user.firebaseUid, {
+              role: claimsRole,
+              iqroRole: cleanRole,
+              iqroAccountId: user.id,
+            })
+            .catch(() => undefined),
+          2500
+        );
       }
     }
   } catch (err) {
@@ -388,12 +399,18 @@ async function syncUserToFirestoreAdmin(user: StoredUserAccount): Promise<void> 
 }
 
 async function deleteUserFromFirestoreAdmin(user: StoredUserAccount): Promise<void> {
-  const db = getAdminDb();
+  const db = await getAdminDb();
   if (!db) return;
   try {
-    await db.collection('userDirectory').doc(user.id).delete().catch(() => undefined);
+    await withFirestoreTimeout(
+      db.collection('userDirectory').doc(user.id).delete().catch(() => undefined),
+      3000
+    );
     const effectiveUid = getEffectiveUid(user);
-    await db.collection('userRoles').doc(effectiveUid).delete().catch(() => undefined);
+    await withFirestoreTimeout(
+      db.collection('userRoles').doc(effectiveUid).delete().catch(() => undefined),
+      3000
+    );
   } catch (err) {
     console.warn('[AccountStore] Firestore Admin delete failed:', err);
   }
@@ -401,14 +418,19 @@ async function deleteUserFromFirestoreAdmin(user: StoredUserAccount): Promise<vo
 
 async function hydrateStoreFromFirestoreAdmin(): Promise<AccountStoreData> {
   const store = loadStore();
-  const db = getAdminDb();
+  const db = await getAdminDb();
   if (!db) return store;
 
   try {
-    const [dirSnap, rolesSnap] = await Promise.all([
-      db.collection('userDirectory').limit(500).get(),
-      db.collection('userRoles').limit(500).get(),
-    ]);
+    const snaps = await withFirestoreTimeout(
+      Promise.all([
+        db.collection('userDirectory').limit(500).get(),
+        db.collection('userRoles').limit(500).get(),
+      ]),
+      3500
+    );
+    if (!snaps) return store;
+    const [dirSnap, rolesSnap] = snaps;
 
     const byId = new Map<string, StoredUserAccount>();
     for (const u of store.users) {
@@ -494,8 +516,11 @@ async function hydrateStoreFromFirestoreAdmin(): Promise<AccountStoreData> {
     store.users = Array.from(byId.values());
 
     // Hydrate relationships from Firestore
-    const relSnap = await db.collection('admin').doc('relationships').collection('links').limit(500).get();
-    if (!relSnap.empty) {
+    const relSnap = await withFirestoreTimeout(
+      db.collection('admin').doc('relationships').collection('links').limit(500).get(),
+      3000
+    );
+    if (relSnap && !relSnap.empty) {
       const relMap = new Map<string, TeacherStudentRelationship>();
       for (const rel of store.relationships) relMap.set(rel.id, rel);
       for (const docSnap of relSnap.docs) {
@@ -737,7 +762,7 @@ export async function verifyFirebaseIdToken(
   idToken: string
 ): Promise<VerifiedFirebaseTokenClaims> {
   // Prefer Firebase Admin Auth when explicit service account is configured
-  const adminAuth = getAdminAuth();
+  const adminAuth = await getAdminAuth();
   if (adminAuth) {
     try {
       const decoded = await adminAuth.verifyIdToken(idToken, true);
@@ -1766,7 +1791,7 @@ export async function handleAdminDevDeleteUser(
   saveStore(store);
 
   await deleteUserFromFirestoreAdmin(removed);
-  const db = getAdminDb();
+  const db = await getAdminDb();
   if (db) {
     for (const rel of removedRels) {
       await db
@@ -1849,7 +1874,7 @@ export async function handleAdminDevRelationships(
   if (!verified) return;
 
   const store = await hydrateStoreFromFirestoreAdmin();
-  const db = getAdminDb();
+  const db = await getAdminDb();
 
   if (req.method === 'GET') {
     sendAccountJson(res, 200, {
@@ -1916,6 +1941,7 @@ export async function handleAdminDevRelationships(
 
     if (db) {
       try {
+        const ts = await getServerTimestampValue();
         await db
           .collection('teachers')
           .doc(teacherUid)
@@ -1929,8 +1955,8 @@ export async function handleAdminDevRelationships(
               studentEmail: rel.studentEmail,
               status: 'active',
               assignedBy: verified.sub,
-              createdAt: FieldValue.serverTimestamp(),
-              updatedAt: FieldValue.serverTimestamp(),
+              createdAt: ts,
+              updatedAt: ts,
             },
             { merge: true }
           );
