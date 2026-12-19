@@ -211,11 +211,30 @@ export async function fetchCurrentUserAccount(): Promise<AccountUser | null> {
 
 // --- Private Admin Developer ("iqro sign-in") APIs ---
 
+export type FirebaseAdminDiagnostic =
+  | 'CONNECTED'
+  | 'MISSING_ENV'
+  | 'MISSING_CLIENT_EMAIL'
+  | 'INVALID_KEY';
+
+export interface GuruNgajiAdminRecord {
+  recordId: string;
+  uid: string;
+  kind: string;
+  title: string;
+  subtitle: string;
+  externalId: string;
+  externalUrl: string;
+  status: string;
+  createdAtIso: string;
+}
+
 export interface AdminDevStatus {
   configuredByEnv: boolean;
   hasConfiguredAdmin?: boolean;
   setupRequired: boolean;
   firestoreAdminReady?: boolean;
+  firestoreDiagnostic?: FirebaseAdminDiagnostic;
 }
 
 export async function getAdminDevStatus(): Promise<AdminDevStatus> {
@@ -261,6 +280,7 @@ export async function fetchAdminDevUsers(): Promise<{
   summary: AdminUserSummary;
   relationships: TeacherStudentRelationship[];
   storageSource?: 'firestore' | 'local_store';
+  firestoreDiagnostic?: FirebaseAdminDiagnostic;
 }> {
   if (!inMemoryAdminDevToken) {
     throw new AccountApiError('ADMIN_UNAUTHORIZED', 'Admin session required.', 401);
@@ -279,6 +299,31 @@ export async function fetchAdminDevUsers(): Promise<{
     summary: AdminUserSummary;
     relationships: TeacherStudentRelationship[];
     storageSource?: 'firestore' | 'local_store';
+    firestoreDiagnostic?: FirebaseAdminDiagnostic;
+  }>(res);
+}
+
+export async function fetchAdminDevGuruNgajiRecords(): Promise<{
+  records: GuruNgajiAdminRecord[];
+  storageSource?: 'firestore' | 'local_store';
+  firestoreDiagnostic?: FirebaseAdminDiagnostic;
+}> {
+  if (!inMemoryAdminDevToken) {
+    throw new AccountApiError('ADMIN_UNAUTHORIZED', 'Admin session required.', 401);
+  }
+  const res = await fetch('/api/admin-dev/guru-ngaji', {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${inMemoryAdminDevToken}`,
+    },
+  });
+  if (res.status === 401) {
+    inMemoryAdminDevToken = null;
+  }
+  return parseJsonOrThrow<{
+    records: GuruNgajiAdminRecord[];
+    storageSource?: 'firestore' | 'local_store';
+    firestoreDiagnostic?: FirebaseAdminDiagnostic;
   }>(res);
 }
 

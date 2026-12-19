@@ -108,6 +108,95 @@ export const sanitizeWorkspaceAuthMessage = (raw: unknown, fallback: string): st
   return rawStr;
 };
 
+export interface ClassifiedWorkspaceApiError {
+  kind:
+    | 'service_disabled'
+    | 'insufficient_scope'
+    | 'auth_expired'
+    | 'forbidden'
+    | 'other';
+  serviceName?: string;
+  projectId?: string;
+  enableUrl?: string;
+}
+
+const TRUSTED_CONSOLE_URL_RE =
+  /^https:\/\/console\.(?:developers|cloud)\.google\.com\/apis\/api\/[a-z0-9.\-]+\/overview\?project=[a-z0-9.\-]+$/i;
+
+export const classifyWorkspaceApiError = (err: unknown): ClassifiedWorkspaceApiError => {
+  const status =
+    err && typeof err === 'object' && 'status' in err && typeof (err as any).status === 'number'
+      ? (err as any).status
+      : undefined;
+  const reason =
+    err && typeof err === 'object' && 'reason' in err && typeof (err as any).reason === 'string'
+      ? (err as any).reason
+      : '';
+  const apiStatus =
+    err &&
+    typeof err === 'object' &&
+    'apiStatus' in err &&
+    typeof (err as any).apiStatus === 'string'
+      ? (err as any).apiStatus
+      : '';
+  const message =
+    err instanceof Error
+      ? err.message
+      : typeof err === 'string'
+      ? err
+      : err && typeof err === 'object' && 'message' in err && typeof (err as any).message === 'string'
+      ? (err as any).message
+      : '';
+
+  if (status === 401 || apiStatus.toUpperCase() === 'UNAUTHENTICATED') {
+    return { kind: 'auth_expired' };
+  }
+
+  const lowerReason = reason.toLowerCase();
+  const lowerMsg = message.toLowerCase();
+
+  if (
+    lowerReason.includes('access_token_scope_insufficient') ||
+    lowerReason.includes('insufficientpermissions') ||
+    lowerMsg.includes('insufficient authentication scopes') ||
+    lowerMsg.includes('insufficient permission')
+  ) {
+    return { kind: 'insufficient_scope' };
+  }
+
+  if (
+    lowerReason.includes('accessnotconfigured') ||
+    lowerReason.includes('service_disabled') ||
+    lowerMsg.includes('has not been used in project') ||
+    lowerMsg.includes('has not been used') ||
+    lowerMsg.includes('api has not been used') ||
+    lowerMsg.includes('is disabled')
+  ) {
+    const serviceMatch = /^([A-Za-z0-9 ._-]+?)\s+API\s+has not been used/i.exec(message);
+    const projectMatch = /project\s+([a-z0-9.\-]+)/i.exec(message);
+    const urlMatch =
+      /(https:\/\/console\.(?:developers|cloud)\.google\.com\/apis\/api\/[a-z0-9.\-]+\/overview\?project=[a-z0-9.\-]+)/i.exec(
+        message
+      );
+    const candidateUrl = urlMatch?.[1];
+    const safeEnableUrl =
+      candidateUrl && TRUSTED_CONSOLE_URL_RE.test(candidateUrl) ? candidateUrl : undefined;
+
+    return {
+      kind: 'service_disabled',
+      serviceName: serviceMatch?.[1]?.trim() ? `${serviceMatch[1].trim()} API` : undefined,
+      projectId: projectMatch?.[1]?.trim(),
+      enableUrl: safeEnableUrl,
+    };
+  }
+
+  if (status === 403) {
+    return { kind: 'forbidden' };
+  }
+
+  return { kind: 'other' };
+};
+
 let workspaceLoginHint: string | null = null;
 // Access token is strictly cached in memory only (never localStorage or sessionStorage).
 let cachedAccessToken: string | null = null;
