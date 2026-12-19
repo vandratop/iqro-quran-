@@ -858,6 +858,11 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
                       className={`w-full ${isRTL ? 'pr-9 pl-3' : 'pl-9 pr-3'} py-2.5 rounded-xl bg-gray-50 dark:bg-dark-blue border border-gray-200 dark:border-gray-700 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-dark`}
                     />
                   </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                    {currentLanguage === 'id'
+                      ? 'Masukkan username (dengan atau tanpa @) atau email terdaftar.'
+                      : 'Enter your username (with or without @) or registered email.'}
+                  </p>
                 </div>
 
                 <div>

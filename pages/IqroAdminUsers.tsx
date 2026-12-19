@@ -7,6 +7,7 @@ import {
   Crown,
   Database,
   Edit3,
+  ExternalLink,
   GraduationCap,
   Link2,
   Loader2,
@@ -29,7 +30,10 @@ import {
   createAdminDevUser,
   deleteAdminDevRelationship,
   deleteAdminDevUser,
+  fetchAdminDevGuruNgajiRecords,
   fetchAdminDevUsers,
+  FirebaseAdminDiagnostic,
+  GuruNgajiAdminRecord,
   IqroUserRole,
   IqroUserStatus,
   TeacherStudentRelationship,
@@ -51,7 +55,9 @@ const IqroAdminUsers: React.FC = () => {
   const [checkingSession, setCheckingSession] = useState(true);
   const [users, setUsers] = useState<AccountUser[]>([]);
   const [relationships, setRelationships] = useState<TeacherStudentRelationship[]>([]);
+  const [guruNgajiRecords, setGuruNgajiRecords] = useState<GuruNgajiAdminRecord[]>([]);
   const [storageSource, setStorageSource] = useState<'firestore' | 'local_store'>('local_store');
+  const [firestoreDiagnostic, setFirestoreDiagnostic] = useState<FirebaseAdminDiagnostic>('MISSING_ENV');
   const [summary, setSummary] = useState<AdminUserSummary>({
     total: 0,
     kepala_sekolah: 0,
@@ -94,11 +100,18 @@ const IqroAdminUsers: React.FC = () => {
     setLoadingUsers(true);
     setErrorMsg(null);
     try {
-      const data = await fetchAdminDevUsers();
+      const [data, gnData] = await Promise.all([
+        fetchAdminDevUsers(),
+        fetchAdminDevGuruNgajiRecords().catch(() => ({
+          records: [] as GuruNgajiAdminRecord[],
+        })),
+      ]);
       setUsers(data.users);
       setSummary(data.summary);
       setRelationships(Array.isArray(data.relationships) ? data.relationships : []);
+      setGuruNgajiRecords(Array.isArray(gnData.records) ? gnData.records : []);
       if (data.storageSource) setStorageSource(data.storageSource);
+      if (data.firestoreDiagnostic) setFirestoreDiagnostic(data.firestoreDiagnostic);
     } catch (err) {
       if (err instanceof AccountApiError && err.status === 401) {
         logoutAdminDev();
@@ -449,6 +462,27 @@ const IqroAdminUsers: React.FC = () => {
             </button>
           </div>
         </header>
+
+        {/* Actionable warning when backend falls back to ephemeral Local Store */}
+        {storageSource === 'local_store' && (
+          <div
+            role="alert"
+            className="bg-amber-500/10 border border-amber-500/40 rounded-2xl p-4 sm:p-5 flex items-start gap-3 text-amber-100"
+          >
+            <AlertCircle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+            <div className="min-w-0 space-y-1.5 text-xs sm:text-sm leading-relaxed">
+              <p className="font-bold text-amber-300">
+                Database Back-End masih menggunakan Local Store sementara ({firestoreDiagnostic})
+              </p>
+              <p className="text-amber-100/90 break-words">
+                Pada Vercel, file lokal (<code className="text-amber-200">/tmp</code>) bersifat sementara sehingga akun baru, pengguna Google, dan relasi guru-murid dapat hilang atau gagal login saat instance berganti.
+              </p>
+              <p className="text-amber-100/80 break-words">
+                Solusi: tambahkan <code className="text-amber-200 font-semibold">FIREBASE_CLIENT_EMAIL</code> &amp; <code className="text-amber-200 font-semibold">FIREBASE_PRIVATE_KEY</code> (atau <code className="text-amber-200 font-semibold">FIREBASE_SERVICE_ACCOUNT_JSON</code>) di Vercel Environment Variables, lalu redeploy.
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* Summary Cards */}
         <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -804,6 +838,64 @@ const IqroAdminUsers: React.FC = () => {
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Guru Ngaji Workspace History (from Cloud Firestore via Admin SDK) */}
+        <section className="bg-slate-900 border border-slate-800 rounded-3xl p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <GraduationCap className="w-5 h-5 text-emerald-400 shrink-0" />
+              <h2 className="text-base sm:text-lg font-extrabold text-white">
+                Riwayat Aktivitas Guru Ngaji
+              </h2>
+            </div>
+            <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 tabular-nums">
+              {guruNgajiRecords.length} record
+            </span>
+          </div>
+
+          {guruNgajiRecords.length === 0 ? (
+            <p className="text-xs text-slate-400 leading-relaxed">
+              {storageSource === 'firestore'
+                ? 'Belum ada kelas Classroom, Meet, Slides, atau jadwal belajar yang tersimpan di Cloud Firestore.'
+                : 'Aktifkan Cloud Firestore Admin SDK di Vercel Environment Variables agar riwayat Classroom, Meet, Slides, dan jadwal dari seluruh pengguna tampil di sini.'}
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              {guruNgajiRecords.map((rec) => (
+                <div
+                  key={`${rec.uid}_${rec.recordId}`}
+                  className="flex items-start justify-between gap-3 p-3.5 rounded-xl bg-slate-950 border border-slate-800 text-xs"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-bold uppercase text-[10px]">
+                        {rec.kind}
+                      </span>
+                      <span className="font-bold text-white truncate">{rec.title}</span>
+                    </div>
+                    {rec.subtitle && (
+                      <p className="text-slate-400 truncate">{rec.subtitle}</p>
+                    )}
+                    <p className="text-[11px] text-slate-500 truncate">
+                      UID: {rec.uid} · {new Date(rec.createdAtIso).toLocaleString()}
+                    </p>
+                  </div>
+                  {rec.externalUrl && /^https:\/\//i.test(rec.externalUrl) && (
+                    <a
+                      href={rec.externalUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 font-semibold shrink-0"
+                    >
+                      <ExternalLink className="w-3 h-3" />
+                      <span>Buka</span>
+                    </a>
+                  )}
                 </div>
               ))}
             </div>

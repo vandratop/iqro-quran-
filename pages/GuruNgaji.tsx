@@ -36,6 +36,8 @@ import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
 import { useFirebase } from '../contexts/FirebaseContext';
 import { useUserAccount } from '../contexts/UserAccountContext';
 import {
+  ClassifiedWorkspaceApiError,
+  classifyWorkspaceApiError,
   getWorkspaceAccessToken,
   googleWorkspaceLogout,
   googleWorkspaceSignIn,
@@ -44,6 +46,12 @@ import {
   isWorkspaceAuthCancelled,
   sanitizeWorkspaceAuthMessage,
 } from '../services/googleWorkspaceAuth';
+import {
+  deleteGuruNgajiRecord,
+  GuruNgajiRecord,
+  listUserGuruNgajiRecords,
+  saveGuruNgajiRecord,
+} from '../services/guruNgajiDbService';
 import {
   addGoogleFormQuestion,
   addSlideWithText,
@@ -170,7 +178,7 @@ const GoogleSignInButton: React.FC<{
 );
 
 const GuruNgaji: React.FC = () => {
-  const { t, isRTL } = useTranslation();
+  const { t, isRTL, currentLanguage } = useTranslation();
   const { firebaseUser, effectiveRole } = useFirebase();
   const { currentAccount, refreshAccount } = useUserAccount();
 
@@ -204,7 +212,11 @@ const GuruNgaji: React.FC = () => {
   // Navigation & Feedback State
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('classroom');
   const [statusError, setStatusError] = useState<string | null>(null);
+  const [statusErrorMeta, setStatusErrorMeta] = useState<ClassifiedWorkspaceApiError | null>(null);
   const [statusSuccess, setStatusSuccess] = useState<string | null>(null);
+  const [savedRecords, setSavedRecords] = useState<GuruNgajiRecord[]>([]);
+  const [savedRecordsSource, setSavedRecordsSource] = useState<'firestore' | 'local'>('local');
+  const [savedRecordsLoading, setSavedRecordsLoading] = useState(false);
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
   const [isConfirmExecuting, setIsConfirmExecuting] = useState(false);
   const attemptedTabsRef = useRef<Set<WorkspaceTab>>(new Set());
@@ -340,57 +352,69 @@ const GuruNgaji: React.FC = () => {
     [t]
   );
 
+  const isId = currentLanguage === 'id';
+
+  const refreshSavedRecords = useCallback(async (uidOverride?: string | null) => {
+    setSavedRecordsLoading(true);
+    try {
+      const res = await listUserGuruNgajiRecords(uidOverride || activeGoogleUser?.uid || null);
+      setSavedRecords(res.records);
+      setSavedRecordsSource(res.source);
+    } finally {
+      setSavedRecordsLoading(false);
+    }
+  }, [activeGoogleUser?.uid]);
+
+  useEffect(() => {
+    void refreshSavedRecords(activeGoogleUser?.uid || null);
+  }, [activeGoogleUser?.uid, refreshSavedRecords]);
+
   const handleApiError = useCallback(
     (err: unknown) => {
-      if (err instanceof GoogleWorkspaceApiError) {
-        const isExpiredOrInvalidSession =
-          err.status === 401 || err.apiStatus === 'UNAUTHENTICATED';
-        if (isExpiredOrInvalidSession) {
-          attemptedTabsRef.current.clear();
-          invalidateWorkspaceAccessToken();
-          setAccessToken(null);
-          setNeedsAuth(true);
-          setStatusError(tr('wsReconnectPrompt'));
-          return;
-        }
-        if (err.status === 403) {
-          // Keep the signed-in Google session intact for other Workspace tabs instead of triggering a re-login loop
-          const reason = (err.reason || '').toLowerCase();
-          const detail = (err.message || '').toLowerCase();
-          if (
-            reason.includes('access_token_scope_insufficient') ||
-            reason.includes('insufficientpermissions') ||
-            detail.includes('insufficient authentication scopes')
-          ) {
-            setStatusError(
-              `${tr('wsReconnectPrompt')} (${tr('wsTabDrive')} & ${tr('guruMuridTabLabel')} remain available.)`
-            );
-            return;
-          }
-          if (
-            reason.includes('accessnotconfigured') ||
-            reason.includes('service_disabled') ||
-            detail.includes('has not been used') ||
-            detail.includes('is disabled')
-          ) {
-            setStatusError(
-              'This Google Workspace service is not enabled or requires an eligible Google Workspace account. Other tabs such as Drive Sync and Calendar remain accessible.'
-            );
-            return;
-          }
-          setStatusError(
-            sanitizeWorkspaceAuthMessage(err.message, tr('wsReconnectPrompt')) ||
-              tr('wsReconnectPrompt')
-          );
-          return;
-        }
+      const classified = classifyWorkspaceApiError(err);
+      if (classified.kind === 'auth_expired') {
+        attemptedTabsRef.current.clear();
+        invalidateWorkspaceAccessToken();
+        setAccessToken(null);
+        setNeedsAuth(true);
+        setStatusErrorMeta(null);
+        setStatusError(tr('wsReconnectPrompt'));
+        return;
       }
+      if (classified.kind === 'insufficient_scope') {
+        setStatusErrorMeta(classified);
+        setStatusError(
+          isId
+            ? `Izin Google Workspace pada sesi ini belum lengkap. Silakan hubungkan ulang akun Google (${tr('wsTabDrive')} & ${tr('guruMuridTabLabel')} tetap tersedia).`
+            : `${tr('wsReconnectPrompt')} (${tr('wsTabDrive')} & ${tr('guruMuridTabLabel')} remain available.)`
+        );
+        return;
+      }
+      if (classified.kind === 'service_disabled') {
+        const svc = classified.serviceName || 'Google Workspace API';
+        setStatusErrorMeta(classified);
+        setStatusError(
+          isId
+            ? `${svc} belum diaktifkan di Google Cloud Console (atau membutuhkan akun Google Workspace yang memenuhi syarat). Aktifkan API tersebut lalu coba lagi. Tab lain dan riwayat Cloud Firestore tetap dapat diakses.`
+            : `${svc} is not enabled in Google Cloud Console yet (or requires an eligible Google Workspace account). Enable it and retry. Other tabs and Cloud Firestore history remain accessible.`
+        );
+        return;
+      }
+      if (err instanceof GoogleWorkspaceApiError && err.status === 403) {
+        setStatusErrorMeta(classified);
+        setStatusError(
+          sanitizeWorkspaceAuthMessage(err.message, tr('wsReconnectPrompt')) ||
+            tr('wsReconnectPrompt')
+        );
+        return;
+      }
+      setStatusErrorMeta(null);
       const msg = sanitizeWorkspaceAuthMessage(err, tr('wsAuthFailed'));
       if (msg) {
         setStatusError(msg);
       }
     },
-    [tr]
+    [isId, tr]
   );
 
   // Auth listener
@@ -704,6 +728,15 @@ const GuruNgaji: React.FC = () => {
           section: newCourseSection.trim() || undefined,
           descriptionHeading: 'IQRO QURAN',
         });
+        await saveGuruNgajiRecord({
+          kind: 'classroom',
+          title: created.name || name,
+          subtitle: created.section || newCourseSection.trim() || 'Google Classroom',
+          externalId: created.id,
+          externalUrl: created.alternateLink,
+          status: 'active',
+        });
+        await refreshSavedRecords();
         setNewCourseName('');
         setNewCourseSection('');
         await loadCourses(token);
@@ -818,6 +851,15 @@ const GuruNgaji: React.FC = () => {
           return;
         }
         const created = await createMeetSpace(token, meetAccessType);
+        await saveGuruNgajiRecord({
+          kind: 'meet',
+          title: created.meetingCode ? `Meet · ${created.meetingCode}` : 'Google Meet Session',
+          subtitle: `Access: ${meetAccessType}`,
+          externalId: created.meetingCode || created.name,
+          externalUrl: created.meetingUri,
+          status: 'active',
+        });
+        await refreshSavedRecords();
         setActiveMeetSpace(created);
         if (created.config?.accessType) {
           setMeetEditAccess(created.config.accessType as MeetAccessType);
@@ -928,6 +970,18 @@ const GuruNgaji: React.FC = () => {
           attachGoogleMeet: true,
           attendees,
         });
+        const meetUri = extractMeetUriFromEvent(created);
+        await saveGuruNgajiRecord({
+          kind: 'meet',
+          title: summary,
+          subtitle: `${startDate.toLocaleString()} (${meetScheduleDuration} min)`,
+          externalId: created.id,
+          externalUrl: meetUri || created.htmlLink,
+          status: 'scheduled',
+          dayLabel: startDate.toLocaleDateString(),
+          timeRange: `${startDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} – ${endDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
+        });
+        await refreshSavedRecords();
         setLastScheduledMeetEvent(created);
         setMeetScheduleTitle('');
         setMeetScheduleNotes('');
@@ -971,6 +1025,15 @@ const GuruNgaji: React.FC = () => {
           return;
         }
         const created = await createGoogleForm(token, title, title);
+        await saveGuruNgajiRecord({
+          kind: 'form',
+          title: created.info?.title || title,
+          subtitle: 'Google Forms',
+          externalId: created.formId,
+          externalUrl: created.responderUri,
+          status: 'active',
+        });
+        await refreshSavedRecords();
         setNewFormTitle('');
         setSelectedForm(created);
         setFormResponses([]);
@@ -1032,7 +1095,7 @@ const GuruNgaji: React.FC = () => {
           setNeedsAuth(true);
           return;
         }
-        await createCalendarEvent(token, selectedCalendarId, {
+        const createdEvent = await createCalendarEvent(token, selectedCalendarId, {
           summary,
           description: newEventDescription.trim() || undefined,
           location: newEventLocation.trim() || undefined,
@@ -1040,6 +1103,17 @@ const GuruNgaji: React.FC = () => {
           endDateTime: newEventEnd,
           attachGoogleMeet: newEventAttachMeet,
         });
+        await saveGuruNgajiRecord({
+          kind: 'schedule',
+          title: summary,
+          subtitle: [newEventLocation.trim(), newEventStart].filter(Boolean).join(' · '),
+          externalId: createdEvent.id,
+          externalUrl: extractMeetUriFromEvent(createdEvent) || createdEvent.htmlLink,
+          status: 'scheduled',
+          dayLabel: newEventStart.slice(0, 10),
+          timeRange: `${newEventStart.slice(11, 16) || '00:00'} – ${newEventEnd.slice(11, 16) || '01:00'}`,
+        });
+        await refreshSavedRecords();
         setNewEventSummary('');
         setNewEventDescription('');
         setNewEventLocation('');
@@ -1084,6 +1158,15 @@ const GuruNgaji: React.FC = () => {
           return;
         }
         const created = await createPresentation(token, title);
+        await saveGuruNgajiRecord({
+          kind: 'slides',
+          title: created.title || title,
+          subtitle: 'Google Slides',
+          externalId: created.presentationId,
+          externalUrl: `https://docs.google.com/presentation/d/${encodeURIComponent(created.presentationId)}/edit`,
+          status: 'active',
+        });
+        await refreshSavedRecords();
         setNewPresentationTitle('');
         setSelectedPresentation(created);
         await loadDrivePresentations(token);
@@ -1510,20 +1593,38 @@ const GuruNgaji: React.FC = () => {
       {statusError && (
         <div
           role="alert"
-          className="flex items-start justify-between gap-3 p-4 rounded-2xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-sm"
+          className="flex flex-col gap-2.5 p-4 rounded-2xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-sm overflow-hidden"
         >
-          <div className="flex items-start gap-2.5 min-w-0">
-            <ShieldAlert size={18} className="shrink-0 mt-0.5" />
-            <p className="break-words">{statusError}</p>
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <ShieldAlert size={18} className="shrink-0 mt-0.5" />
+              <p className="break-words leading-relaxed">{statusError}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setStatusError(null);
+                setStatusErrorMeta(null);
+              }}
+              aria-label={tr('close')}
+              className="p-1.5 rounded-lg hover:bg-amber-100 dark:hover:bg-amber-900/40 shrink-0"
+            >
+              <X size={16} />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => setStatusError(null)}
-            aria-label={tr('close')}
-            className="p-1.5 rounded-lg hover:bg-amber-100 dark:hover:bg-amber-900/40 shrink-0"
-          >
-            <X size={16} />
-          </button>
+          {statusErrorMeta?.enableUrl && (
+            <div className="flex flex-wrap items-center gap-2 pl-7">
+              <a
+                href={statusErrorMeta.enableUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition min-h-[34px]"
+              >
+                <ExternalLink size={13} />
+                <span>{isId ? 'Aktifkan API di Google Cloud' : 'Enable API in Google Cloud'}</span>
+              </a>
+            </div>
+          )}
         </div>
       )}
 
@@ -3708,6 +3809,97 @@ const GuruNgaji: React.FC = () => {
           )}
         </>
       )}
+
+      {/* Persisted Guru Ngaji Activity History (Firestore + Local Cache) */}
+      <section className="bg-white dark:bg-dark-blue-card rounded-3xl border border-slate-200 dark:border-slate-700 p-4 sm:p-6 shadow-sm space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <BookOpen size={17} className="text-emerald-dark dark:text-emerald-light shrink-0" />
+            <h2 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white truncate">
+              {isId ? 'Riwayat Kelas & Aktivitas Tersimpan' : 'Saved Classes & Activity History'}
+            </h2>
+            <span
+              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                savedRecordsSource === 'firestore'
+                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200'
+                  : 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200'
+              }`}
+            >
+              {savedRecordsSource === 'firestore'
+                ? 'Cloud Firestore'
+                : isId
+                ? 'Cache Lokal'
+                : 'Local Cache'}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void refreshSavedRecords()}
+            disabled={savedRecordsLoading}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+          >
+            <RefreshCw size={12} className={savedRecordsLoading ? 'animate-spin' : ''} />
+            <span>{tr('wsRefreshBtn')}</span>
+          </button>
+        </div>
+
+        {savedRecords.length === 0 ? (
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {isId
+              ? 'Kelas Classroom, sesi Google Meet, slide materi, form, dan jadwal belajar yang Anda buat akan otomatis tersimpan di sini.'
+              : 'Classroom courses, Google Meet sessions, Slides decks, Forms, and learning schedules you create will be saved here automatically.'}
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {savedRecords.slice(0, 12).map((rec) => (
+              <div
+                key={rec.recordId}
+                className="flex items-start justify-between gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 text-xs"
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-dark/10 dark:bg-emerald-light/15 text-emerald-dark dark:text-emerald-light text-[10px] font-bold uppercase">
+                      {rec.kind}
+                    </span>
+                    <span className="font-bold text-slate-900 dark:text-white truncate">
+                      {rec.title}
+                    </span>
+                  </div>
+                  {rec.subtitle && (
+                    <p className="text-slate-500 dark:text-slate-400 truncate">{rec.subtitle}</p>
+                  )}
+                  <p className="text-[10px] text-slate-400 tabular-nums">
+                    {new Date(rec.createdAtIso).toLocaleString()}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  {rec.externalUrl && safeHttpsUrl(rec.externalUrl) && (
+                    <a
+                      href={safeHttpsUrl(rec.externalUrl)!}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="p-1.5 rounded-lg text-emerald-dark dark:text-emerald-light hover:bg-emerald-100/70 dark:hover:bg-emerald-900/40"
+                      aria-label={tr('wsOpenExternal')}
+                    >
+                      <ExternalLink size={13} />
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void deleteGuruNgajiRecord(rec.recordId).then(() => refreshSavedRecords());
+                    }}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20"
+                    aria-label={tr('wsDeleteBtn')}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
 
       {/* Mandatory User Confirmation Dialog for Mutations/Deletions */}
       {pendingConfirm && (
