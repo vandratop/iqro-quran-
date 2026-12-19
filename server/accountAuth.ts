@@ -3,6 +3,7 @@ import {
   getSharedSessionSecret,
   handleAdminDevCreateUser,
   handleAdminDevDeleteUser,
+  handleAdminDevGuruNgajiRecords,
   handleAdminDevLogin,
   handleAdminDevMe,
   handleAdminDevRelationships,
@@ -106,5 +107,9 @@ export function registerAccountAndAdminRoutes(
       String(req.params.id || ''),
       sessionSecret
     );
+  });
+
+  app.get('/api/admin-dev/guru-ngaji', (req, res) => {
+    void handleAdminDevGuruNgajiRecords(req, res, sessionSecret);
   });
 }
