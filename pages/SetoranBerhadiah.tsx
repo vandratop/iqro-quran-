@@ -1656,6 +1656,54 @@ const SetoranBerhadiah: React.FC = () => {
                         </div>
                     )}
 
+                    {(analysisResult.confusedLetters?.length ||
+                        analysisResult.commonErrors?.length ||
+                        analysisResult.harakatNotes ||
+                        analysisResult.pronunciationTips) && (
+                        <div className="bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 rounded-xl p-3.5 space-y-2.5 text-xs text-slate-700 dark:text-slate-300">
+                            {analysisResult.confusedLetters && analysisResult.confusedLetters.length > 0 && (
+                                <div className="space-y-1">
+                                    <p className="font-bold text-amber-700 dark:text-amber-300 uppercase tracking-wide text-[11px]">
+                                        {t('aiRecConfusedLettersLabel' as TranslationKeys)}
+                                    </p>
+                                    <ul className="list-disc pl-4 space-y-0.5">
+                                        {analysisResult.confusedLetters.map((item, idx) => (
+                                            <li key={`conf-${idx}`} className="leading-snug">{item}</li>
+                                        ))}
+                                    </ul>
+                                </div>
+                            )}
+                            {analysisResult.commonErrors && analysisResult.commonErrors.length > 0 && (
+                                <div className="space-y-1">
+                                    <p className="font-bold text-rose-700 dark:text-rose-300 uppercase tracking-wide text-[11px]">
+                                        {t('aiRecCommonErrorsLabel' as TranslationKeys)}
+                                    </p>
+                                    <ul className="list-disc pl-4 space-y-0.5">
+                                        {analysisResult.commonErrors.map((item, idx) => (
+                                            <li key={`err-${idx}`} className="leading-snug">{item}</li>
+                                        ))}
+                                    </ul>
+                                </div>
+                            )}
+                            {analysisResult.harakatNotes && (
+                                <p className="leading-snug">
+                                    <span className="font-bold text-slate-900 dark:text-white">
+                                        {t('aiRecHarakatNotesLabel' as TranslationKeys)}:{' '}
+                                    </span>
+                                    {analysisResult.harakatNotes}
+                                </p>
+                            )}
+                            {analysisResult.pronunciationTips && (
+                                <p className="leading-snug">
+                                    <span className="font-bold text-emerald-700 dark:text-emerald-300">
+                                        {t('aiRecPronunciationTipsLabel' as TranslationKeys)}:{' '}
+                                    </span>
+                                    {analysisResult.pronunciationTips}
+                                </p>
+                            )}
+                        </div>
+                    )}
+
                     {analysisResult.modelAudio && (
                         <div className="flex items-center gap-3 bg-white dark:bg-slate-800 p-3 rounded-xl border border-slate-200 dark:border-slate-700">
                             <button
