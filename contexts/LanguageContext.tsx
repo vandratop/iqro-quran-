@@ -411,6 +411,8 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
           val.trim() === enVal.trim() &&
           (key.startsWith('hijaiyahMakhraj_') ||
             key.startsWith('dashboardMenu') ||
+            key.startsWith('makhrajMod') ||
+            key.startsWith('aiRec') ||
             key === 'mainLearningMenuHeading' ||
             enVal.trim().length >= 20);
         if (typeof val !== 'string' || val.trim().length === 0 || isUntranslatedEnglishCopy) {
