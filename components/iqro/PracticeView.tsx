@@ -849,6 +849,46 @@ const PracticeView: React.FC<PracticeViewProps> = ({
                                             </p>
                                         )}
 
+                                        {(lastAnalysis.confusedLetters?.length ||
+                                            lastAnalysis.commonErrors?.length ||
+                                            lastAnalysis.harakatNotes ||
+                                            lastAnalysis.pronunciationTips) && (
+                                            <div className="pt-2 border-t border-emerald-200/80 dark:border-emerald-800/60 space-y-2 text-[11px] sm:text-xs text-slate-700 dark:text-slate-200">
+                                                {lastAnalysis.confusedLetters && lastAnalysis.confusedLetters.length > 0 && (
+                                                    <div>
+                                                        <span className="font-bold text-amber-700 dark:text-amber-300">
+                                                            {t('aiRecConfusedLettersLabel' as TranslationKeys)}:{' '}
+                                                        </span>
+                                                        <span>{lastAnalysis.confusedLetters.join(' · ')}</span>
+                                                    </div>
+                                                )}
+                                                {lastAnalysis.commonErrors && lastAnalysis.commonErrors.length > 0 && (
+                                                    <div>
+                                                        <span className="font-bold text-rose-700 dark:text-rose-300">
+                                                            {t('aiRecCommonErrorsLabel' as TranslationKeys)}:{' '}
+                                                        </span>
+                                                        <span>{lastAnalysis.commonErrors.join(' · ')}</span>
+                                                    </div>
+                                                )}
+                                                {lastAnalysis.harakatNotes && (
+                                                    <div>
+                                                        <span className="font-bold text-slate-900 dark:text-white">
+                                                            {t('aiRecHarakatNotesLabel' as TranslationKeys)}:{' '}
+                                                        </span>
+                                                        <span>{lastAnalysis.harakatNotes}</span>
+                                                    </div>
+                                                )}
+                                                {lastAnalysis.pronunciationTips && (
+                                                    <div>
+                                                        <span className="font-bold text-emerald-700 dark:text-emerald-300">
+                                                            {t('aiRecPronunciationTipsLabel' as TranslationKeys)}:{' '}
+                                                        </span>
+                                                        <span>{lastAnalysis.pronunciationTips}</span>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        )}
+
                                         {/* Audio Controls: Play, Save Offline (IqroQuran), Download (IqroQuran) */}
                                         {recordedAudioURL && (
                                             <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
