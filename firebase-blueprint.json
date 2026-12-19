@@ -680,6 +680,24 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["fromEmail", "replyToEmail", "toEmail", "username", "subject", "body", "language", "status", "createdAt"]
+    },
+    "GuruNgajiRecord": {
+      "title": "Guru Ngaji Workspace Record",
+      "description": "Persisted Classroom, Meet, Slides, Schedule, or Form activity created in Guru Ngaji for multi-device history and admin visibility.",
+      "type": "object",
+      "properties": {
+        "recordId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["classroom", "meet", "slides", "schedule", "form"], "maxLength": 20 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "subtitle": { "type": "string", "maxLength": 300 },
+        "externalId": { "type": "string", "maxLength": 200 },
+        "externalUrl": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["active", "scheduled", "completed", "archived"], "maxLength": 24 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recordId", "uid", "kind", "title", "subtitle", "externalId", "externalUrl", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -750,6 +768,10 @@
     "/registration_emails/{emailId}": {
       "schema": { "$ref": "#/entities/RegistrationEmail" },
       "description": "Write-only queue of registration confirmation emails sent from hijr.time+iqroquran@gmail.com without plaintext passwords."
+    },
+    "/users/{userId}/guruNgajiRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/GuruNgajiRecord" },
+      "description": "Owner-scoped Guru Ngaji history of Classroom courses, Meet sessions, Slides decks, Calendar schedules, and Forms."
     }
   }
 }

@@ -647,6 +647,68 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidGuruNgajiRecord(data, userId, recordId) {
+      return data.keys().hasAll([
+          'recordId',
+          'uid',
+          'kind',
+          'title',
+          'subtitle',
+          'externalId',
+          'externalUrl',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'recordId',
+          'uid',
+          'kind',
+          'title',
+          'subtitle',
+          'externalId',
+          'externalUrl',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.recordId is string
+        && isValidId(data.recordId)
+        && data.recordId == recordId
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.kind is string
+        && data.kind.size() <= 20
+        && (
+          data.kind == 'classroom'
+          || data.kind == 'meet'
+          || data.kind == 'slides'
+          || data.kind == 'schedule'
+          || data.kind == 'form'
+        )
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 200
+        && data.subtitle is string
+        && data.subtitle.size() <= 300
+        && data.externalId is string
+        && data.externalId.size() <= 200
+        && data.externalUrl is string
+        && data.externalUrl.size() <= 500
+        && data.status is string
+        && data.status.size() <= 24
+        && (
+          data.status == 'active'
+          || data.status == 'scheduled'
+          || data.status == 'completed'
+          || data.status == 'archived'
+        )
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // Authoritative User Roles (clients may only self-initialize 'siswa' once; never update/escalate)
     match /userRoles/{userId} {
       allow get: if isOwner(userId) && (resource == null || existing().uid == request.auth.uid);
@@ -1019,6 +1081,39 @@ service cloud.firestore {
       allow create: if isValidId(emailId)
         && isValidRegistrationEmail(incoming())
         && incoming().createdAt == request.time;
+    }
+
+    // Per-User Guru Ngaji Workspace History (Classroom, Meet, Slides, Schedule, Forms)
+    match /users/{userId}/guruNgajiRecords/{recordId} {
+      allow get: if isOwner(userId)
+        && isValidId(recordId)
+        && (resource == null || existing().uid == request.auth.uid);
+      allow list: if isOwner(userId)
+        && existing().uid == request.auth.uid;
+      allow create: if isOwner(userId)
+        && isValidId(recordId)
+        && isValidGuruNgajiRecord(incoming(), userId, recordId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(recordId)
+        && isValidGuruNgajiRecord(incoming(), userId, recordId)
+        && incoming().recordId == existing().recordId
+        && incoming().uid == existing().uid
+        && incoming().kind == existing().kind
+        && incoming().externalId == existing().externalId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title',
+          'subtitle',
+          'externalUrl',
+          'status',
+          'updatedAt'
+        ]);
+      allow delete: if isOwner(userId)
+        && isValidId(recordId)
+        && existing().uid == request.auth.uid;
     }
   }
 }

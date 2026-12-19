@@ -1,7 +1,6 @@
 
 import React, { useState, useEffect } from 'react';
 import { HashRouter, Routes, Route, useLocation, useNavigate, Link, Navigate, Outlet } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
 import { HomeIcon, BookOpen, Mic, Headphones, BookHeart, Menu, X, Cog, Bookmark, Mail, Heart, HeartHandshake, ShieldCheck, FileText, HelpCircle, Users, Accessibility, Award, Download, BarChart3, GraduationCap, ChevronDown, Music, Tv, Globe, Sparkles, Box, LogIn } from 'lucide-react'; // Import icons
 
 import { ThemeProvider, useTheme } from './contexts/ThemeContext';
@@ -28,7 +27,6 @@ import Bookmarks from './pages/Bookmarks';
 import ScrollButtons from './components/ui/ScrollButtons';
 import SettingsDropdown from './components/SettingsDropdown';
 import ReadingModeExitButton from './components/ui/ReadingModeExitButton';
-import Welcome from './pages/Welcome';
 import Login from './pages/Login';
 import PrivacyPolicy from './pages/PrivacyPolicy';
 import TermsOfService from './pages/TermsOfService';
@@ -187,7 +185,6 @@ const AppRoutes: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(true);
-  const [hasSeenWelcome, setHasSeenWelcome] = useState(sessionStorage.getItem('hasSeenWelcome') === 'true');
   const { signOut } = usePiAuth();
   const { signOutFirebase } = useFirebase();
   const { logoutAccount } = useUserAccount();
@@ -253,64 +250,49 @@ const AppRoutes: React.FC = () => {
   }
 
   return (
-    <AnimatePresence mode="wait">
-      {!hasSeenWelcome ? (
-        <motion.div
-          key="welcome"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.5 }}
-          className="h-full"
-        >
-          <Welcome onFinish={() => setHasSeenWelcome(true)} />
-        </motion.div>
-      ) : (
-        <div className="h-full">
-          <Routes>
-            <Route element={<MainLayout isLoggedIn={isLoggedIn} handleLogout={handleLogout} />}>
-              <Route path="/" element={<Dashboard />} />
-              <Route path="/login" element={<Login onLogin={handleLogin} />} />
-              <Route path="/mushaf" element={<Mushaf />} />
-              <Route path="/surah/:number" element={<SurahDetail />} />
-              <Route path="/juz/:number" element={<JuzDetail />} />
-              <Route path="/iqro" element={<Iqro />} />
-              <Route path="/iqro/hijaiyah" element={<HijaiyahPage />} />
-              <Route path="/iqro/:levelNumber" element={<IqroDetail />} />
-              <Route path="/iqro/:levelNumber/certificate" element={<CertificatePage />} />
-              <Route path="/iqro/:levelNumber/certificate/:score" element={<CertificatePage />} />
-              <Route path="/murotal" element={<Murotal />} />
-              <Route path="/tafsir" element={<Tafsir />} />
-              <Route path="/doa" element={<DoaPage />} />
-              <Route path="/rekam" element={<Rekam />} />
-              <Route path="/ai-lab" element={<AiLab />} />
-              <Route path="/makhraj-3d" element={<Makhraj3D />} />
-              <Route path="/setoran-berhadiah" element={<SetoranBerhadiah />} /> {/* NEW ROUTE */}
-              <Route path="/progres-belajar" element={<ProgresBelajar />} />
-              <Route path="/guru-ngaji" element={<GuruNgaji />} />
-              <Route path="/bookmarks" element={<Bookmarks />} />
-              <Route path="/privacy" element={<PrivacyPolicy />} />
-              <Route path="/terms" element={<TermsOfService />} />
-              <Route path="/faq" element={<FAQ />} />
-              <Route path="/donation" element={<Donation />} />
-              <Route path="/donation/socialbuzz" element={<Donation />} />
-              <Route path="/review" element={<Review />} />
-              <Route path="/doa-keluarga" element={<PopupEntry />} />
-              <Route path="/admin/login" element={<AdminLogin />} />
-              <Route 
-                path="/admin/stats" 
-                element={
-                  localStorage.getItem('isAdminLoggedIn') === 'true' 
-                    ? <AdminStats /> 
-                    : <Navigate to="/admin/login" />
-                } 
-              />
-            </Route>
-            <Route path="*" element={<Navigate to="/" />} />
-          </Routes>
-        </div>
-      )}
-    </AnimatePresence>
+    <div className="h-full">
+      <Routes>
+        <Route element={<MainLayout isLoggedIn={isLoggedIn} handleLogout={handleLogout} />}>
+          <Route path="/" element={<Dashboard />} />
+          <Route path="/login" element={<Login onLogin={handleLogin} />} />
+          <Route path="/mushaf" element={<Mushaf />} />
+          <Route path="/surah/:number" element={<SurahDetail />} />
+          <Route path="/juz/:number" element={<JuzDetail />} />
+          <Route path="/iqro" element={<Iqro />} />
+          <Route path="/iqro/hijaiyah" element={<HijaiyahPage />} />
+          <Route path="/iqro/:levelNumber" element={<IqroDetail />} />
+          <Route path="/iqro/:levelNumber/certificate" element={<CertificatePage />} />
+          <Route path="/iqro/:levelNumber/certificate/:score" element={<CertificatePage />} />
+          <Route path="/murotal" element={<Murotal />} />
+          <Route path="/tafsir" element={<Tafsir />} />
+          <Route path="/doa" element={<DoaPage />} />
+          <Route path="/rekam" element={<Rekam />} />
+          <Route path="/ai-lab" element={<AiLab />} />
+          <Route path="/makhraj-3d" element={<Makhraj3D />} />
+          <Route path="/setoran-berhadiah" element={<SetoranBerhadiah />} /> {/* NEW ROUTE */}
+          <Route path="/progres-belajar" element={<ProgresBelajar />} />
+          <Route path="/guru-ngaji" element={<GuruNgaji />} />
+          <Route path="/bookmarks" element={<Bookmarks />} />
+          <Route path="/privacy" element={<PrivacyPolicy />} />
+          <Route path="/terms" element={<TermsOfService />} />
+          <Route path="/faq" element={<FAQ />} />
+          <Route path="/donation" element={<Donation />} />
+          <Route path="/donation/socialbuzz" element={<Donation />} />
+          <Route path="/review" element={<Review />} />
+          <Route path="/doa-keluarga" element={<PopupEntry />} />
+          <Route path="/admin/login" element={<AdminLogin />} />
+          <Route 
+            path="/admin/stats" 
+            element={
+              localStorage.getItem('isAdminLoggedIn') === 'true' 
+                ? <AdminStats /> 
+                : <Navigate to="/admin/login" />
+            } 
+          />
+        </Route>
+        <Route path="*" element={<Navigate to="/" />} />
+      </Routes>
+    </div>
   );
 };
 
