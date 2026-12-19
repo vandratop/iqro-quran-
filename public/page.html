@@ -1340,14 +1340,7 @@
         speakFreeHighlight({ showModalOnMissing: true });
       });
 
-      // Ensure links back to '/' open the Welcome screen
-      document.querySelectorAll('[data-enter-app="true"]').forEach((link) => {
-        link.addEventListener('click', () => {
-          try {
-            sessionStorage.removeItem('hasSeenWelcome');
-          } catch (e) {}
-        });
-      });
+      // Welcome gate removed: links back to '/' open the Dashboard directly.
 
       // Initial render in English ('en') or explicitly saved preference
       applyLanguage(currentLang, { persist: false, autoSpeak: false });
