@@ -7,6 +7,7 @@ import {
   getAdminAuth,
   getAdminDb,
   getAdminProjectId,
+  getFirebaseAdminDiagnostic,
   getServerTimestampValue,
   isFirebaseAdminReady,
   logAdminAudit,
@@ -515,20 +516,19 @@ async function hydrateStoreFromFirestoreAdmin(): Promise<AccountStoreData> {
 
     store.users = Array.from(byId.values());
 
-    // Hydrate relationships from Firestore
+    // Hydrate relationships from Firestore authoritatively (so deleted links do not linger)
     const relSnap = await withFirestoreTimeout(
       db.collection('admin').doc('relationships').collection('links').limit(500).get(),
       3000
     );
-    if (relSnap && !relSnap.empty) {
-      const relMap = new Map<string, TeacherStudentRelationship>();
-      for (const rel of store.relationships) relMap.set(rel.id, rel);
+    if (relSnap) {
+      const nextRels: TeacherStudentRelationship[] = [];
       for (const docSnap of relSnap.docs) {
         const rel = docSnap.data() as Partial<TeacherStudentRelationship>;
         if (!rel.id || !rel.teacherUid || !rel.studentUid) continue;
-        relMap.set(String(rel.id), rel as TeacherStudentRelationship);
+        nextRels.push(rel as TeacherStudentRelationship);
       }
-      store.relationships = Array.from(relMap.values());
+      store.relationships = nextRels;
     }
 
     saveStore(store);
@@ -1099,8 +1099,10 @@ export async function handleAuthLogin(
   }
 
   const store = await hydrateStoreFromFirestoreAdmin();
-  const usernameLower = username.toLowerCase();
-  const found = store.users.find((u) => u.usernameLower === usernameLower);
+  const normalizedInput = username.replace(/^@+/, '').trim().toLowerCase();
+  const found = store.users.find(
+    (u) => u.usernameLower === normalizedInput || u.emailLower === normalizedInput
+  );
 
   if (!found || !verifyPasswordHash(password, found.passwordHash, found.passwordSalt)) {
     sendAccountJson(res, 401, {
@@ -1157,7 +1159,7 @@ export async function handleAuthResetPassword(
   }
 
   const store = await hydrateStoreFromFirestoreAdmin();
-  const usernameLower = username.toLowerCase();
+  const usernameLower = username.replace(/^@+/, '').trim().toLowerCase();
   const emailLower = email.toLowerCase();
   const found = store.users.find(
     (u) => u.usernameLower === usernameLower && u.emailLower === emailLower
@@ -1368,6 +1370,7 @@ export function handleAdminDevStatus(req: AccountRequest, res: ServerResponse): 
     hasConfiguredAdmin,
     setupRequired: false,
     firestoreAdminReady: isFirebaseAdminReady(),
+    firestoreDiagnostic: getFirebaseAdminDiagnostic(),
   });
 }
 
@@ -1526,6 +1529,7 @@ export async function handleAdminDevUsers(
     summary,
     relationships: store.relationships.filter((r) => r.status === 'active'),
     storageSource: isFirebaseAdminReady() ? 'firestore' : 'local_store',
+    firestoreDiagnostic: getFirebaseAdminDiagnostic(),
   });
 }
 
@@ -1879,6 +1883,8 @@ export async function handleAdminDevRelationships(
   if (req.method === 'GET') {
     sendAccountJson(res, 200, {
       relationships: store.relationships.filter((r) => r.status === 'active'),
+      storageSource: isFirebaseAdminReady() ? 'firestore' : 'local_store',
+      firestoreDiagnostic: getFirebaseAdminDiagnostic(),
     });
     return;
   }
@@ -2011,4 +2017,79 @@ export async function handleAdminDevRelationships(
   }
 
   sendAccountJson(res, 405, { error: 'Method not allowed.' });
+}
+
+export async function handleAdminDevGuruNgajiRecords(
+  req: AccountRequest,
+  res: ServerResponse,
+  sessionSecret = getSharedSessionSecret()
+): Promise<void> {
+  if (req.method !== 'GET') {
+    sendAccountJson(res, 405, { error: 'Method not allowed.' });
+    return;
+  }
+  const verified = requireAdminDevPayload(req, res, sessionSecret);
+  if (!verified) return;
+
+  const db = await getAdminDb();
+  if (!db) {
+    sendAccountJson(res, 200, {
+      records: [],
+      storageSource: 'local_store',
+      firestoreDiagnostic: getFirebaseAdminDiagnostic(),
+    });
+    return;
+  }
+
+  try {
+    const snap = await withFirestoreTimeout(
+      db.collectionGroup('guruNgajiRecords').limit(100).get(),
+      4000
+    );
+    if (!snap) {
+      sendAccountJson(res, 200, {
+        records: [],
+        storageSource: 'firestore',
+        firestoreDiagnostic: 'CONNECTED',
+      });
+      return;
+    }
+
+    const records = snap.docs
+      .map((docSnap) => {
+        const d = docSnap.data() as Record<string, unknown>;
+        const rawCreated = d.createdAt as { toDate?: () => Date } | string | undefined;
+        const createdAtIso =
+          rawCreated && typeof rawCreated === 'object' && typeof rawCreated.toDate === 'function'
+            ? rawCreated.toDate().toISOString()
+            : typeof rawCreated === 'string'
+            ? rawCreated
+            : new Date().toISOString();
+        return {
+          recordId: String(d.recordId || docSnap.id),
+          uid: String(d.uid || ''),
+          kind: String(d.kind || 'classroom'),
+          title: String(d.title || 'Untitled'),
+          subtitle: String(d.subtitle || ''),
+          externalId: String(d.externalId || ''),
+          externalUrl: String(d.externalUrl || ''),
+          status: String(d.status || 'active'),
+          createdAtIso,
+        };
+      })
+      .sort((a, b) => b.createdAtIso.localeCompare(a.createdAtIso));
+
+    sendAccountJson(res, 200, {
+      records,
+      storageSource: 'firestore',
+      firestoreDiagnostic: 'CONNECTED',
+    });
+  } catch (err) {
+    console.warn('[AccountStore] Could not list Guru Ngaji records:', err);
+    sendAccountJson(res, 200, {
+      records: [],
+      storageSource: 'firestore',
+      firestoreDiagnostic: 'CONNECTED',
+    });
+  }
 }

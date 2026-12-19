@@ -1,6 +1,7 @@
 import type { ServerResponse } from 'node:http';
 import {
   handleAdminDevDeleteUser,
+  handleAdminDevGuruNgajiRecords,
   handleAdminDevLogin,
   handleAdminDevMe,
   handleAdminDevRelationships,
@@ -64,6 +65,9 @@ export default async function handler(req: AccountRequest, res: ServerResponse):
         return;
       case 'relationships':
         await handleAdminDevRelationships(req, res);
+        return;
+      case 'guru-ngaji':
+        await handleAdminDevGuruNgajiRecords(req, res);
         return;
       default:
         sendAccountJson(res, 404, { error: 'Admin dev route not found.' });

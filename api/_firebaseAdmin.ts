@@ -185,13 +185,24 @@ export function normalizeServiceAccountPrivateKey(rawValue: string): {
   }
 }
 
+export type FirebaseAdminDiagnostic =
+  | 'CONNECTED'
+  | 'MISSING_ENV'
+  | 'MISSING_CLIENT_EMAIL'
+  | 'INVALID_KEY';
+
 function getServiceAccountCredentials(): {
   projectId: string;
   clientEmail: string;
   privateKey: string;
 } | null {
+  const envJson =
+    process.env.FIREBASE_SERVICE_ACCOUNT_JSON ||
+    process.env.FIREBASE_SERVICE_ACCOUNT_KEY ||
+    process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON ||
+    '';
   const envClientEmail = process.env.FIREBASE_CLIENT_EMAIL?.trim() || '';
-  const rawPrivateKey = process.env.FIREBASE_PRIVATE_KEY || '';
+  const rawPrivateKey = process.env.FIREBASE_PRIVATE_KEY || envJson || '';
   if (!rawPrivateKey.trim()) {
     return null;
   }
@@ -201,7 +212,7 @@ function getServiceAccountCredentials(): {
     if (!invalidKeyWarningLogged) {
       invalidKeyWarningLogged = true;
       console.warn(
-        '[FirebaseAdmin] FIREBASE_PRIVATE_KEY could not be parsed as a valid PEM private key; using RS256 public verification fallback.'
+        '[FirebaseAdmin] Service account private key could not be parsed as a valid PEM private key; using RS256 public verification fallback.'
       );
     }
     return null;
@@ -217,6 +228,32 @@ function getServiceAccountCredentials(): {
     clientEmail,
     privateKey: parsedKey.privateKey,
   };
+}
+
+export function getFirebaseAdminDiagnostic(): FirebaseAdminDiagnostic {
+  const envJson =
+    process.env.FIREBASE_SERVICE_ACCOUNT_JSON ||
+    process.env.FIREBASE_SERVICE_ACCOUNT_KEY ||
+    process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON ||
+    '';
+  const envClientEmail = process.env.FIREBASE_CLIENT_EMAIL?.trim() || '';
+  const rawPrivateKey = process.env.FIREBASE_PRIVATE_KEY || envJson || '';
+
+  if (!rawPrivateKey.trim() && !envClientEmail) {
+    return 'MISSING_ENV';
+  }
+  if (!rawPrivateKey.trim()) {
+    return 'INVALID_KEY';
+  }
+  const parsedKey = normalizeServiceAccountPrivateKey(rawPrivateKey);
+  if (!parsedKey) {
+    return 'INVALID_KEY';
+  }
+  const resolvedEmail = envClientEmail || parsedKey.clientEmail || '';
+  if (!resolvedEmail || !resolvedEmail.includes('@')) {
+    return 'MISSING_CLIENT_EMAIL';
+  }
+  return 'CONNECTED';
 }
 
 export function isFirebaseAdminReady(): boolean {
