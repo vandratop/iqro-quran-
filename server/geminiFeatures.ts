@@ -1471,9 +1471,19 @@ export async function handleAnalyzeRecitationRequest(req: ApiRequest, res: ApiRe
     const ai = getV1BetaAi();
     const cleanMimeType = mediaCheck.cleanMimeType;
 
+    const criteriaBlock = [
+      `Strict Tajwid & Makhraj Evaluation Criteria:`,
+      `1. Makhraj accuracy across the 5 main articulation zones: Al-Jauf (oral/throat cavity for Mad Alif, Waw, Ya), Al-Halq (deep, mid, upper throat), Al-Lisan (deep, mid, edges, and tip of tongue), Asy-Syafatan (two lips), and Al-Khaisyum (nasal cavity for Ghunnah).`,
+      `2. Confused or swapped letter pairs (huruf yang sering tertukar): carefully check whether any letter sounds replaced or blurred with a nearby sound, especially ص/س/ث, ذ/ز/ظ, ض/د, ط/ت, ق/ك, ح/ه/خ, ع/ء, غ/خ, ش/س, ف/ب, and ر/ل.`,
+      `3. Common articulation errors (lahn jali and lahn khafi): detect missing tafkhim/isti'la heaviness, bleeding nasalization onto oral letters, weak or missing ghunnah, dropped or exaggerated qalqalah, and incorrect sibilance (shafir) or spreading (tafasysyi).`,
+      `4. Harakat perfection and Sifat Huruf: verify Fathah, Kasrah, Dhammah, Sukun, Tanwin, Tasydid, and Mad length balance, along with breath/airflow and pressure qualities (hams/jahr, syiddah/tawassuth/rakhawah, ithbaq/infitah, istithalah).`,
+      `5. Fluency and recording clarity: assess pacing, breath control, pauses, and whether background noise or clipping limits precision.`,
+      `6. Realistic, calibrated scoring: do NOT inflate scores. Give <65 if major letter swaps or clear lahn jali occur; 65-79 if noticeable makhraj, harakat, or madd mistakes occur; 80-89 for good recitation with minor corrections; 90-94 for very accurate recitation; 95-100 only for near-flawless articulation. Remind gently in feedback that AI supports practice and does not replace verification by a qualified Tajwid teacher.`,
+    ].join(" ");
+
     const prompt = textToAnalyze
-      ? `Listen carefully to the user's ${languageHint} recitation audio and compare it to the target text: "${textToAnalyze}". Evaluate pronunciation (makhraj), intonation (tartil tone, pitch & harakat/madd balance), tajwid accuracy, and fluency (pacing & smoothness). Provide constructive, encouraging feedback in ${safeLang}, and give fair integer scores (0 to 100) for overall accuracy, makhraj, intonation, and fluency, plus concise per-aspect notes in ${safeLang}.`
-      : `Listen carefully to the user's ${languageHint} Quran recitation audio. Evaluate pronunciation (makhraj), intonation (tartil tone & madd balance), tajwid, and fluency (pacing & smoothness). Provide constructive, encouraging feedback in ${safeLang}, and give fair integer scores (0 to 100) for overall accuracy, makhraj, intonation, and fluency, plus concise per-aspect notes in ${safeLang}.`;
+      ? `Listen carefully to the user's ${languageHint} recitation audio and compare it strictly against the target text: "${textToAnalyze}". ${criteriaBlock} Write all explanations in ${safeLang}. Return calibrated integer scores (0-100) for overall accuracy, makhraj, intonation, and fluency, concise per-aspect notes, any confused/swapped letters detected, any common lahn errors detected, harakat/mad notes, and concrete pronunciation correction tips.`
+      : `Listen carefully to the user's ${languageHint} Quran recitation audio. ${criteriaBlock} Write all explanations in ${safeLang}. Return calibrated integer scores (0-100) for overall accuracy, makhraj, intonation, and fluency, concise per-aspect notes, any confused/swapped letters detected, any common lahn errors detected, harakat/mad notes, and concrete pronunciation correction tips.`;
 
     const buildParams = (model: string, useLowThinking: boolean) => ({
       model,
@@ -1496,35 +1506,53 @@ export async function handleAnalyzeRecitationRequest(req: ApiRequest, res: ApiRe
           properties: {
             feedback: {
               type: Type.STRING,
-              description: `Constructive recitation feedback written in ${safeLang}.`,
+              description: `Constructive, realistic recitation feedback written in ${safeLang}, including a brief reminder that a qualified Tajwid teacher remains essential.`,
             },
             score: {
               type: Type.INTEGER,
-              description: "Overall recitation accuracy score from 0 to 100.",
+              description: "Calibrated overall recitation accuracy score from 0 to 100.",
             },
             makhrajScore: {
               type: Type.INTEGER,
-              description: "Makhraj (letter articulation point) accuracy score from 0 to 100.",
+              description: "Calibrated makhraj (articulation point & sifat) accuracy score from 0 to 100.",
             },
             intonationScore: {
               type: Type.INTEGER,
-              description: "Intonation (tartil tone, pitch stability & madd balance) score from 0 to 100.",
+              description: "Calibrated intonation (harakat perfection, tartil tone & madd balance) score from 0 to 100.",
             },
             fluencyScore: {
               type: Type.INTEGER,
-              description: "Fluency (smoothness, rhythm & pacing) score from 0 to 100.",
+              description: "Calibrated fluency (smoothness, rhythm, pacing & clarity) score from 0 to 100.",
             },
             makhrajFeedback: {
               type: Type.STRING,
-              description: `Brief evaluation of makhraj articulation in ${safeLang}.`,
+              description: `Brief evaluation of makhraj articulation and sifat huruf in ${safeLang}.`,
             },
             intonationFeedback: {
               type: Type.STRING,
-              description: `Brief evaluation of intonation and madd in ${safeLang}.`,
+              description: `Brief evaluation of harakat perfection, intonation, and madd in ${safeLang}.`,
             },
             fluencyFeedback: {
               type: Type.STRING,
-              description: `Brief evaluation of fluency and rhythm in ${safeLang}.`,
+              description: `Brief evaluation of fluency, rhythm, and recording clarity in ${safeLang}.`,
+            },
+            confusedLetters: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+              description: `List of confused or swapped letter pairs detected (e.g. 'س vs ص: ...'), written briefly in ${safeLang}. Return empty array if none detected.`,
+            },
+            commonErrors: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+              description: `List of specific articulation or lahn errors observed in ${safeLang}. Return empty array if none observed.`,
+            },
+            harakatNotes: {
+              type: Type.STRING,
+              description: `Concise note on Fathah, Kasrah, Dhammah, Sukun, Tanwin, Tasydid, and Mad accuracy in ${safeLang}.`,
+            },
+            pronunciationTips: {
+              type: Type.STRING,
+              description: `Actionable, step-by-step articulator correction tip for the learner in ${safeLang}.`,
             },
           },
           required: ["feedback", "score", "makhrajScore", "intonationScore", "fluencyScore"],
@@ -1573,6 +1601,14 @@ export async function handleAnalyzeRecitationRequest(req: ApiRequest, res: ApiRe
     const feedback = typeof parsed.feedback === "string" ? parsed.feedback : "Recitation analysis completed.";
     const clampPct = (val: unknown): number | undefined =>
       typeof val === "number" && Number.isFinite(val) ? Math.max(0, Math.min(100, Math.round(val))) : undefined;
+    const cleanStringList = (val: unknown, maxItems = 6): string[] | undefined => {
+      if (!Array.isArray(val)) return undefined;
+      const items = val
+        .filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
+        .map((entry) => entry.trim().slice(0, 220))
+        .slice(0, maxItems);
+      return items.length > 0 ? items : undefined;
+    };
     const score = clampPct(parsed.score);
     const makhrajScore = clampPct(parsed.makhrajScore) ?? score;
     const intonationScore = clampPct(parsed.intonationScore) ?? score;
@@ -1580,6 +1616,16 @@ export async function handleAnalyzeRecitationRequest(req: ApiRequest, res: ApiRe
     const makhrajFeedback = typeof parsed.makhrajFeedback === "string" ? parsed.makhrajFeedback : undefined;
     const intonationFeedback = typeof parsed.intonationFeedback === "string" ? parsed.intonationFeedback : undefined;
     const fluencyFeedback = typeof parsed.fluencyFeedback === "string" ? parsed.fluencyFeedback : undefined;
+    const confusedLetters = cleanStringList(parsed.confusedLetters);
+    const commonErrors = cleanStringList(parsed.commonErrors);
+    const harakatNotes =
+      typeof parsed.harakatNotes === "string" && parsed.harakatNotes.trim().length > 0
+        ? parsed.harakatNotes.trim().slice(0, 400)
+        : undefined;
+    const pronunciationTips =
+      typeof parsed.pronunciationTips === "string" && parsed.pronunciationTips.trim().length > 0
+        ? parsed.pronunciationTips.trim().slice(0, 450)
+        : undefined;
 
     let modelAudio: string | undefined;
     if (textToAnalyze && typeof textToAnalyze === "string") {
@@ -1616,6 +1662,10 @@ export async function handleAnalyzeRecitationRequest(req: ApiRequest, res: ApiRe
       makhrajFeedback,
       intonationFeedback,
       fluencyFeedback,
+      confusedLetters,
+      commonErrors,
+      harakatNotes,
+      pronunciationTips,
       modelAudio,
     });
   } catch (error: unknown) {
