@@ -24,6 +24,8 @@ import { TranslationKeys, useTranslation } from '../../contexts/LanguageContext'
 import { useFirebase } from '../../contexts/FirebaseContext';
 import { useUserAccount } from '../../contexts/UserAccountContext';
 import {
+  ClassifiedWorkspaceApiError,
+  classifyWorkspaceApiError,
   getCurrentWorkspaceUser,
   getWorkspaceAccessToken,
   googleWorkspaceSignIn,
@@ -110,7 +112,8 @@ const GoogleDriveSyncPanel: React.FC<GoogleDriveSyncPanelProps> = ({
   onConfirmAction,
   compact = false,
 }) => {
-  const { t, isRTL } = useTranslation();
+  const { t, isRTL, currentLanguage } = useTranslation();
+  const isId = currentLanguage === 'id';
 
   const tr = useCallback(
     (key: string, vars?: Record<string, string>) => {
@@ -175,6 +178,7 @@ const GoogleDriveSyncPanel: React.FC<GoogleDriveSyncPanelProps> = ({
   const [inventory, setInventory] = useState<DriveSyncInventory | null>(null);
   const [localSummary, setLocalSummary] = useState(() => getLocalProgressSummary());
   const [panelError, setPanelError] = useState<string | null>(null);
+  const [panelErrorMeta, setPanelErrorMeta] = useState<ClassifiedWorkspaceApiError | null>(null);
   const [panelSuccess, setPanelSuccess] = useState<string | null>(null);
 
   // Local confirmation modal when rendered outside GuruNgaji
@@ -221,36 +225,57 @@ const GoogleDriveSyncPanel: React.FC<GoogleDriveSyncPanelProps> = ({
 
   const handleDriveError = useCallback(
     (err: unknown) => {
-      if (err instanceof GoogleWorkspaceApiError) {
-        const isExpiredOrInvalidSession =
-          err.status === 401 || err.apiStatus === 'UNAUTHENTICATED';
-        if (isExpiredOrInvalidSession) {
-          invalidateWorkspaceAccessToken();
-          setLocalToken(null);
-          if (onApiError) {
-            onApiError(err);
-          } else {
-            setPanelError(tr('wsReconnectPrompt'));
-          }
-          onRequireAuth?.();
-          return;
+      const classified = classifyWorkspaceApiError(err);
+      if (classified.kind === 'auth_expired') {
+        invalidateWorkspaceAccessToken();
+        setLocalToken(null);
+        setPanelErrorMeta(null);
+        if (onApiError) {
+          onApiError(err);
+        } else {
+          setPanelError(tr('wsReconnectPrompt'));
         }
-        if (err.status === 403) {
-          setPanelError(
-            sanitizeWorkspaceAuthMessage(err.message, tr('wsReconnectPrompt')) ||
-              tr('wsReconnectPrompt')
-          );
-          onApiError?.(err);
-          return;
-        }
+        onRequireAuth?.();
+        return;
       }
+      if (classified.kind === 'service_disabled') {
+        const svc = classified.serviceName || 'Google Drive API';
+        setPanelErrorMeta(classified);
+        setPanelError(
+          isId
+            ? `${svc} belum diaktifkan di Google Cloud Console untuk proyek ini. Aktifkan API tersebut lalu klik Coba Lagi. Sinkronisasi Cloud Firestore & penyimpanan lokal tetap aktif.`
+            : `${svc} is not enabled yet in Google Cloud Console for this project. Enable it and click Retry. Cloud Firestore sync and local backup remain active.`
+        );
+        onApiError?.(err);
+        return;
+      }
+      if (classified.kind === 'insufficient_scope') {
+        setPanelErrorMeta(classified);
+        setPanelError(
+          isId
+            ? 'Izin Google Drive belum disetujui pada sesi login ini. Klik Hubungkan Google Drive untuk menyetujui ulang izin.'
+            : 'Google Drive permission has not been granted for this session. Click Connect Google Drive to approve access.'
+        );
+        onApiError?.(err);
+        return;
+      }
+      if (err instanceof GoogleWorkspaceApiError && err.status === 403) {
+        setPanelErrorMeta(classified);
+        setPanelError(
+          sanitizeWorkspaceAuthMessage(err.message, tr('wsReconnectPrompt')) ||
+            tr('wsReconnectPrompt')
+        );
+        onApiError?.(err);
+        return;
+      }
+      setPanelErrorMeta(null);
       const msg = sanitizeWorkspaceAuthMessage(err, tr('wsAuthFailed'));
       if (msg) {
         setPanelError(msg);
       }
       onApiError?.(err);
     },
-    [onApiError, onRequireAuth, tr]
+    [isId, onApiError, onRequireAuth, tr]
   );
 
   const loadInventory = useCallback(
@@ -259,6 +284,7 @@ const GoogleDriveSyncPanel: React.FC<GoogleDriveSyncPanelProps> = ({
       if (!token) return;
       setLoading(true);
       setPanelError(null);
+      setPanelErrorMeta(null);
       try {
         const inv = await fetchDriveSyncInventory(token);
         setInventory(inv);
@@ -808,20 +834,51 @@ const GoogleDriveSyncPanel: React.FC<GoogleDriveSyncPanelProps> = ({
         {panelError && (
           <div
             role="alert"
-            className="flex items-start justify-between gap-2 p-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-xs"
+            className="flex flex-col gap-2.5 p-3.5 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs overflow-hidden"
           >
-            <div className="flex items-start gap-2 min-w-0">
-              <AlertCircle size={15} className="shrink-0 mt-0.5" />
-              <span className="break-words">{panelError}</span>
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-start gap-2 min-w-0">
+                <AlertCircle size={15} className="shrink-0 mt-0.5" />
+                <span className="break-words leading-relaxed">{panelError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setPanelError(null);
+                  setPanelErrorMeta(null);
+                }}
+                aria-label={tr('close')}
+                className="p-1 rounded-lg hover:bg-amber-100 dark:hover:bg-amber-900/40 shrink-0"
+              >
+                <X size={14} />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setPanelError(null)}
-              aria-label={tr('close')}
-              className="p-1 rounded-lg hover:bg-amber-100 dark:hover:bg-amber-900/40 shrink-0"
-            >
-              <X size={14} />
-            </button>
+            {(panelErrorMeta?.enableUrl || effectiveToken) && (
+              <div className="flex flex-wrap items-center gap-2 pl-5">
+                {panelErrorMeta?.enableUrl && (
+                  <a
+                    href={panelErrorMeta.enableUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold transition min-h-[32px]"
+                  >
+                    <ExternalLink size={12} />
+                    <span>{isId ? 'Aktifkan API di Google Cloud' : 'Enable API in Google Cloud'}</span>
+                  </a>
+                )}
+                {effectiveToken && (
+                  <button
+                    type="button"
+                    onClick={() => void loadInventory()}
+                    disabled={loading}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-100 text-[11px] font-bold hover:bg-amber-100/60 dark:hover:bg-slate-700 transition min-h-[32px]"
+                  >
+                    <RefreshCw size={12} className={loading ? 'animate-spin' : ''} />
+                    <span>{isId ? 'Coba Lagi' : 'Retry'}</span>
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
 
