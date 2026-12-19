@@ -28,6 +28,10 @@ export interface RecitationAnalysisResponse {
     makhrajFeedback?: string;
     intonationFeedback?: string;
     fluencyFeedback?: string;
+    confusedLetters?: string[];
+    commonErrors?: string[];
+    harakatNotes?: string;
+    pronunciationTips?: string;
     durationSec?: number;
     transcriptMatchPct?: number | null;
     recognizedTranscript?: string;
