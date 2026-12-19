@@ -887,6 +887,45 @@ const VoiceStudioPanel: React.FC<VoiceStudioPanelProps> = ({ onSaveNote }) => {
                           ? t(analysisResult.feedbackKey as TranslationKeys, analysisResult.feedbackParams)
                           : analysisResult?.feedback || t('noTranscriptionYet' as TranslationKeys)}
                       </p>
+                      {(analysisResult?.confusedLetters?.length ||
+                        analysisResult?.commonErrors?.length ||
+                        analysisResult?.harakatNotes ||
+                        analysisResult?.pronunciationTips) && (
+                        <div className="mt-3 pt-3 border-t border-slate-200 dark:border-slate-700 space-y-2 text-xs text-slate-700 dark:text-slate-300">
+                          {analysisResult.confusedLetters && analysisResult.confusedLetters.length > 0 && (
+                            <p className="leading-snug">
+                              <span className="font-bold text-amber-700 dark:text-amber-300">
+                                {t('aiRecConfusedLettersLabel' as TranslationKeys)}:{' '}
+                              </span>
+                              {analysisResult.confusedLetters.join(' · ')}
+                            </p>
+                          )}
+                          {analysisResult.commonErrors && analysisResult.commonErrors.length > 0 && (
+                            <p className="leading-snug">
+                              <span className="font-bold text-rose-700 dark:text-rose-300">
+                                {t('aiRecCommonErrorsLabel' as TranslationKeys)}:{' '}
+                              </span>
+                              {analysisResult.commonErrors.join(' · ')}
+                            </p>
+                          )}
+                          {analysisResult.harakatNotes && (
+                            <p className="leading-snug">
+                              <span className="font-bold text-slate-900 dark:text-white">
+                                {t('aiRecHarakatNotesLabel' as TranslationKeys)}:{' '}
+                              </span>
+                              {analysisResult.harakatNotes}
+                            </p>
+                          )}
+                          {analysisResult.pronunciationTips && (
+                            <p className="leading-snug">
+                              <span className="font-bold text-emerald-700 dark:text-emerald-300">
+                                {t('aiRecPronunciationTipsLabel' as TranslationKeys)}:{' '}
+                              </span>
+                              {analysisResult.pronunciationTips}
+                            </p>
+                          )}
+                        </div>
+                      )}
                     </>
                   ) : (
                     <p className="text-center py-8 text-slate-400 text-sm">
