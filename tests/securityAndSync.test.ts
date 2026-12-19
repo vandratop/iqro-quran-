@@ -378,6 +378,60 @@ async function runTests() {
     passed++;
   }
 
+  // 13. Guru Ngaji Records Rule & Blueprint Sync Check
+  {
+    const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
+    const blueprint = fs.readFileSync(path.join(root, 'firebase-blueprint.json'), 'utf8');
+    assert.match(rules, /function isValidGuruNgajiRecord\(data, userId, recordId\)/);
+    assert.match(rules, /match \/users\/\{userId\}\/guruNgajiRecords\/\{recordId\}/);
+    assert.match(blueprint, /"GuruNgajiRecord"/);
+    assert.match(blueprint, /"\/users\/\{userId\}\/guruNgajiRecords\/\{recordId\}"/);
+    console.log('✓ 13. guruNgajiRecords rules and firebase-blueprint.json schema stay in sync');
+    passed++;
+  }
+
+  // 14. All 25 Locales Have Dashboard Main Learning Menu Keys
+  {
+    const localesDir = path.join(root, 'locales');
+    for (const file of fs.readdirSync(localesDir)) {
+      if (!file.endsWith('.ts') || file === 'index.ts') continue;
+      const content = fs.readFileSync(path.join(localesDir, file), 'utf8');
+      assert.match(content, /mainLearningMenuHeading:/, `Missing mainLearningMenuHeading in locales/${file}`);
+      assert.match(content, /dashboardMenuTafsirDesc:/, `Missing dashboardMenuTafsirDesc in locales/${file}`);
+    }
+    console.log('✓ 14. All 25 locales include Dashboard Main Learning Menu translations');
+    passed++;
+  }
+
+  // 15. Workspace API Error Classifier Parses Official Console URL & Rejects Spoofed URLs
+  {
+    const { classifyWorkspaceApiError } = await import('../services/googleWorkspaceAuth.js');
+    const disabled = classifyWorkspaceApiError({
+      status: 403,
+      reason: 'accessNotConfigured',
+      message:
+        'Google Drive API has not been used in project 416871901360 before or it is disabled. Enable it by visiting https://console.developers.google.com/apis/api/drive.googleapis.com/overview?project=416871901360 then retry.',
+    });
+    assert.equal(disabled.kind, 'service_disabled');
+    assert.equal(disabled.serviceName, 'Google Drive API');
+    assert.equal(disabled.projectId, '416871901360');
+    assert.equal(
+      disabled.enableUrl,
+      'https://console.developers.google.com/apis/api/drive.googleapis.com/overview?project=416871901360'
+    );
+
+    const spoofed = classifyWorkspaceApiError({
+      status: 403,
+      reason: 'SERVICE_DISABLED',
+      message:
+        'Google Drive API has not been used in project 123. Visit https://evil.example.com/apis/api/drive.googleapis.com/overview?project=123',
+    });
+    assert.equal(spoofed.kind, 'service_disabled');
+    assert.equal(spoofed.enableUrl, undefined, 'Untrusted enable URLs must be stripped');
+    console.log('✓ 15. Workspace API error classifier extracts trusted Console links and blocks spoofed URLs');
+    passed++;
+  }
+
   console.log(`\nALL ${passed} SECURITY & MULTI-DEVICE SYNC VERIFICATIONS PASSED.`);
 }
 
