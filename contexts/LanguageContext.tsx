@@ -409,7 +409,10 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
           typeof val === 'string' &&
           typeof enVal === 'string' &&
           val.trim() === enVal.trim() &&
-          (key.startsWith('hijaiyahMakhraj_') || enVal.trim().length >= 20);
+          (key.startsWith('hijaiyahMakhraj_') ||
+            key.startsWith('dashboardMenu') ||
+            key === 'mainLearningMenuHeading' ||
+            enVal.trim().length >= 20);
         if (typeof val !== 'string' || val.trim().length === 0 || isUntranslatedEnglishCopy) {
           missingEntries[key] = enVal || idStrings[key];
         }
