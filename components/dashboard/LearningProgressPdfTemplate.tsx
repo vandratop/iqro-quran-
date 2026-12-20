@@ -1,5 +1,6 @@
 import React, { forwardRef } from 'react';
 import { useTranslation, TranslationKeys } from '../../contexts/LanguageContext';
+import { EXPORT_SAFE_SANS_FONT } from '../../utils/html2canvasExport';
 
 export interface IqroLevelReportItem {
   level: number;
@@ -69,12 +70,16 @@ const LearningProgressPdfTemplate = forwardRef<HTMLDivElement, Props>(({ data },
   return (
     <div
       ref={ref}
+      data-export-root="learning-progress"
       dir={isRTL ? 'rtl' : 'ltr'}
       style={{
         width: '794px',
         backgroundColor: '#ffffff',
         color: '#0f172a',
-        fontFamily: "'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif",
+        fontFamily: EXPORT_SAFE_SANS_FONT,
+        letterSpacing: '0px',
+        wordSpacing: 'normal',
+        lineHeight: 1.45,
         padding: '36px 40px',
         boxSizing: 'border-box',
         border: '1px solid #e2e8f0',
@@ -107,7 +112,7 @@ const LearningProgressPdfTemplate = forwardRef<HTMLDivElement, Props>(({ data },
             style={{
               fontSize: '12px',
               fontWeight: 800,
-              letterSpacing: '0.08em',
+              letterSpacing: '0px',
               textTransform: 'uppercase',
               color: '#036666',
               marginBottom: '6px',
@@ -158,15 +163,17 @@ const LearningProgressPdfTemplate = forwardRef<HTMLDivElement, Props>(({ data },
             {t('pdfAchievementBadgeLabel' as TranslationKeys)}
           </div>
           <span
+            className="iqro-export-badge"
             style={{
               display: 'inline-block',
               backgroundColor: '#fef3c7',
               color: '#92400e',
               border: '1px solid #fcd34d',
               borderRadius: '999px',
-              padding: '3px 10px',
+              padding: '4px 10px',
               fontSize: '11px',
               fontWeight: 800,
+              lineHeight: 1.25,
             }}
           >
             {data.achievementLabel}
@@ -364,15 +371,17 @@ const LearningProgressPdfTemplate = forwardRef<HTMLDivElement, Props>(({ data },
                 </div>
                 <div>
                   <span
+                    className="iqro-export-badge"
                     style={{
                       display: 'inline-block',
                       backgroundColor: status.bg,
                       color: status.color,
                       border: `1px solid ${status.border}`,
                       borderRadius: '999px',
-                      padding: '2px 10px',
+                      padding: '4px 10px',
                       fontSize: '11px',
                       fontWeight: 700,
+                      lineHeight: 1.25,
                     }}
                   >
                     {status.label}
