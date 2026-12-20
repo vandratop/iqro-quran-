@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { X, Download, Check, Share2, ZoomIn, ZoomOut, Loader2 } from 'lucide-react';
 import html2canvas from 'html2canvas';
 import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
+import { applyExportTypographyFixes, waitForExportFonts } from '../utils/html2canvasExport';
 
 interface ShareModalProps {
   isOpen: boolean;
@@ -26,10 +27,15 @@ const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, verse }) => {
     if (!shareRef.current) return;
     try {
       setIsSaving(true);
+      await waitForExportFonts();
       const canvas = await html2canvas(shareRef.current, {
         scale: 3,
         useCORS: true,
         backgroundColor: null,
+        logging: false,
+        onclone: (clonedDoc) => {
+          applyExportTypographyFixes(clonedDoc, '[data-export-root="share-ayah"]', false);
+        },
       });
 
       const imgData = canvas.toDataURL('image/jpeg', 0.95);
@@ -88,6 +94,7 @@ const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, verse }) => {
         <div className="p-6 overflow-y-auto max-h-[70vh]">
           <div
             ref={shareRef}
+            data-export-root="share-ayah"
             className={`p-10 rounded-2xl mb-8 shadow-xl ${themes[theme]} text-center relative overflow-hidden`}
           >
             <p
