@@ -2,17 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import {
-  RotateCcw,
-  Layers,
-  Tag,
-  Waves,
-  ZoomIn,
-  ZoomOut,
-  Box,
-  Image as ImageIcon,
-  SlidersHorizontal,
-} from 'lucide-react';
+import { RotateCcw, Layers, Waves, SlidersHorizontal, ChevronDown } from 'lucide-react';
 import {
   ANATOMICAL_REFERENCE_ASSETS,
   HIGHLIGHT_COORDINATES,
@@ -32,11 +22,8 @@ interface MakhrajHeadViewerProps {
   onSelectHighlight: (highlightId: MakhrajHighlightId) => void;
   lang: 'en' | 'id';
   labels: {
-    mode3d: string;
-    modeRef: string;
     resetView: string;
     layersBtn: string;
-    labelsBtn: string;
     airflowBtn: string;
     transparencyLabel: string;
     layerShell: string;
@@ -46,25 +33,46 @@ interface MakhrajHeadViewerProps {
     layerNasal: string;
     layerAirflow: string;
     fallbackNotice: string;
-    modelNotice: string;
+    angleLabel: string;
   };
 }
 
-const VIEW_CAMERAS: Record<
+const VIEW_DIRECTIONS: Record<
   ReferenceAngleId,
-  { pos: THREE.Vector3; target: THREE.Vector3 }
+  { dir: THREE.Vector3; target: THREE.Vector3; distMultiplier: number }
 > = {
-  left: { pos: new THREE.Vector3(0.15, 0.05, 4.15), target: new THREE.Vector3(0.12, 0.0, 0) },
-  right: { pos: new THREE.Vector3(0.15, 0.05, -4.15), target: new THREE.Vector3(0.12, 0.0, 0) },
-  front: { pos: new THREE.Vector3(4.15, 0.05, 0.15), target: new THREE.Vector3(0.12, 0.0, 0) },
-  back: { pos: new THREE.Vector3(-4.15, 0.1, 0.05), target: new THREE.Vector3(0.12, 0.0, 0) },
-  top: { pos: new THREE.Vector3(0.15, 4.35, 0.55), target: new THREE.Vector3(0.12, 0.05, 0) },
+  left: { dir: new THREE.Vector3(0.03, 0.02, 1).normalize(), target: new THREE.Vector3(0.1, 0.0, 0), distMultiplier: 1.0 },
+  right: { dir: new THREE.Vector3(0.03, 0.02, -1).normalize(), target: new THREE.Vector3(0.1, 0.0, 0), distMultiplier: 1.0 },
+  front: { dir: new THREE.Vector3(1, 0.03, 0.04).normalize(), target: new THREE.Vector3(0.1, 0.0, 0), distMultiplier: 1.02 },
+  back: { dir: new THREE.Vector3(-1, 0.04, 0.02).normalize(), target: new THREE.Vector3(0.1, 0.0, 0), distMultiplier: 1.02 },
+  top: { dir: new THREE.Vector3(0.04, 1, 0.14).normalize(), target: new THREE.Vector3(0.1, 0.05, 0), distMultiplier: 1.06 },
 };
 
 const _scratchV3 = new THREE.Vector3();
 const _scratchTangent = new THREE.Vector3();
 const _scratchUp = new THREE.Vector3(0, 0, 1);
 const _scratchQuat = new THREE.Quaternion();
+
+function computeFittedDistance(aspect: number, baseMultiplier = 1.0): number {
+  const fovRad = THREE.MathUtils.degToRad(36);
+  const halfHeight = 1.48;
+  const distForHeight = halfHeight / Math.tan(fovRad / 2);
+  const halfWidth = 1.32;
+  const distForWidth = halfWidth / (Math.tan(fovRad / 2) * Math.max(aspect, 0.65));
+  return Math.max(distForHeight, distForWidth) * 0.96 * baseMultiplier;
+}
+
+function getCameraPoseForAngle(
+  angle: ReferenceAngleId,
+  aspect: number
+): { pos: THREE.Vector3; target: THREE.Vector3 } {
+  const spec = VIEW_DIRECTIONS[angle];
+  const dist = computeFittedDistance(aspect, spec.distMultiplier);
+  return {
+    pos: spec.target.clone().addScaledVector(spec.dir, dist),
+    target: spec.target.clone(),
+  };
+}
 
 function probeWebGLSupport(): boolean {
   try {
@@ -84,16 +92,11 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
   lang,
   labels,
 }) => {
-  const [webglAvailable] = useState<boolean>(() => probeWebGLSupport());
-  const [viewerMode, setViewerMode] = useState<'3d' | 'ref'>(() =>
-    probeWebGLSupport() ? '3d' : 'ref'
-  );
+  const [webglAvailable, setWebglAvailable] = useState<boolean>(() => probeWebGLSupport());
   const [angle, setAngle] = useState<ReferenceAngleId>(selectedPoint.defaultAngle || 'left');
-  const [showLabels, setShowLabels] = useState(true);
   const [showAirflow, setShowAirflow] = useState(true);
   const [showControlsPanel, setShowControlsPanel] = useState(false);
   const [shellOpacity, setShellOpacity] = useState(0.34);
-  const [refZoom, setRefZoom] = useState(1);
   const [layerVis, setLayerVis] = useState<AnatomyLayerVisibility>({
     outerShell: true,
     skullTeeth: true,
@@ -109,6 +112,7 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
   const controlsRef = useRef<OrbitControls | null>(null);
   const desiredCamPosRef = useRef<THREE.Vector3 | null>(null);
   const desiredTargetRef = useRef<THREE.Vector3 | null>(null);
+  const currentAngleRef = useRef<ReferenceAngleId>(angle);
 
   const selectedHighlightRef = useRef<MakhrajHighlightId>(selectedPoint.modelHighlightId);
   const movementTypeRef = useRef(selectedPoint.movementType);
@@ -131,6 +135,10 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
   }, [onSelectHighlight]);
 
   useEffect(() => {
+    currentAngleRef.current = angle;
+  }, [angle]);
+
+  useEffect(() => {
     layerVisRef.current = layerVis;
     const built = builtRef.current;
     if (!built) return;
@@ -150,21 +158,26 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
     if (built.shellMaterials[1]) built.shellMaterials[1].opacity = shellOpacity * 0.35;
   }, [shellOpacity]);
 
-  // Smooth camera transition when angle preset changes
   const flyToAngle = (targetAngle: ReferenceAngleId) => {
     setAngle(targetAngle);
-    const preset = VIEW_CAMERAS[targetAngle];
-    desiredCamPosRef.current = preset.pos.clone();
-    desiredTargetRef.current = preset.target.clone();
+    currentAngleRef.current = targetAngle;
+    const container = mountRef.current;
+    const aspect = container
+      ? Math.max(container.clientWidth, 1) / Math.max(container.clientHeight, 1)
+      : 16 / 9;
+    const pose = getCameraPoseForAngle(targetAngle, aspect);
+    desiredCamPosRef.current = pose.pos;
+    desiredTargetRef.current = pose.target;
   };
 
   useEffect(() => {
-    if (viewerMode !== '3d' || !webglAvailable) return;
+    if (!webglAvailable) return;
     const container = mountRef.current;
     if (!container) return;
 
-    const width = Math.max(container.clientWidth, 300);
-    const height = Math.max(container.clientHeight, 340);
+    const width = Math.max(container.clientWidth, 260);
+    const height = Math.max(container.clientHeight, 190);
+    const aspect = width / height;
 
     let renderer: THREE.WebGLRenderer;
     try {
@@ -173,7 +186,7 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
         powerPreference: 'high-performance',
       });
     } catch {
-      setViewerMode('ref');
+      setWebglAvailable(false);
       return;
     }
 
@@ -191,26 +204,27 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x0b1117);
-    scene.fog = new THREE.FogExp2(0x0b1117, 0.045);
+    scene.fog = new THREE.FogExp2(0x0b1117, 0.036);
 
     const pmrem = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
     const envRT = pmrem.fromScene(roomEnv, 0.04);
     scene.environment = envRT.texture;
-    scene.environmentIntensity = 0.72;
+    scene.environmentIntensity = 0.75;
     roomEnv.dispose();
 
-    const camera = new THREE.PerspectiveCamera(38, width / height, 0.1, 40);
-    camera.position.copy(VIEW_CAMERAS[angle].pos);
+    const initPose = getCameraPoseForAngle(currentAngleRef.current, aspect);
+    const camera = new THREE.PerspectiveCamera(36, aspect, 0.1, 45);
+    camera.position.copy(initPose.pos);
     cameraRef.current = camera;
 
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.copy(VIEW_CAMERAS[angle].target);
+    controls.target.copy(initPose.target);
     controls.enableDamping = !isSoftwareGl;
     controls.dampingFactor = 0.06;
     controls.enablePan = true;
     controls.minDistance = 1.8;
-    controls.maxDistance = 8.2;
+    controls.maxDistance = 9.2;
     controls.update();
     controlsRef.current = controls;
 
@@ -220,15 +234,14 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
     };
     controls.addEventListener('start', onControlStart);
 
-    // Three-point warm/cool studio rig
-    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x0f172a, 0.85);
+    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x0f172a, 0.9);
     scene.add(hemi);
 
-    const key = new THREE.DirectionalLight(0xfff7ed, 2.0);
+    const key = new THREE.DirectionalLight(0xfff7ed, 2.05);
     key.position.set(3.2, 4.5, 4.5);
     scene.add(key);
 
-    const rim = new THREE.DirectionalLight(0x7dd3fc, 1.15);
+    const rim = new THREE.DirectionalLight(0x7dd3fc, 1.2);
     rim.position.set(-3.8, 2.4, -3.2);
     scene.add(rim);
 
@@ -240,7 +253,6 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
     builtRef.current = built;
     scene.add(built.rootGroup);
 
-    // Sync initial layer visibility & shell transparency
     built.layers.outerShell.visible = layerVisRef.current.outerShell;
     built.layers.skullTeeth.visible = layerVisRef.current.skullTeeth;
     built.layers.tongueOral.visible = layerVisRef.current.tongueOral;
@@ -295,11 +307,23 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
     renderer.domElement.addEventListener('pointerup', onUp);
 
     const resizeObserver = new ResizeObserver(() => {
-      const nw = Math.max(container.clientWidth, 300);
-      const nh = Math.max(container.clientHeight, 340);
-      camera.aspect = nw / nh;
+      const nw = Math.max(container.clientWidth, 260);
+      const nh = Math.max(container.clientHeight, 190);
+      const nextAspect = nw / nh;
+      camera.aspect = nextAspect;
       camera.updateProjectionMatrix();
       renderer.setSize(nw, nh);
+      if (!desiredCamPosRef.current) {
+        const currentDist = camera.position.distanceTo(controls.target);
+        const targetDist = computeFittedDistance(
+          nextAspect,
+          VIEW_DIRECTIONS[currentAngleRef.current].distMultiplier
+        );
+        if (Math.abs(currentDist - targetDist) > 0.35) {
+          const dir = camera.position.clone().sub(controls.target).normalize();
+          camera.position.copy(controls.target).addScaledVector(dir, targetDist);
+        }
+      }
     });
     resizeObserver.observe(container);
 
@@ -314,7 +338,6 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
       lastTime = now;
       elapsed += dt;
 
-      // Damped camera preset transitions
       if (desiredCamPosRef.current && desiredTargetRef.current) {
         camera.position.x = THREE.MathUtils.damp(camera.position.x, desiredCamPosRef.current.x, 5.5, dt);
         camera.position.y = THREE.MathUtils.damp(camera.position.y, desiredCamPosRef.current.y, 5.5, dt);
@@ -331,15 +354,9 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
         }
       }
 
-      // Animate tongue, lips & velum smoothly toward the selected letter's articulation posture
       const target = getMotionTarget(movementTypeRef.current);
       const motionOsc = Math.sin(elapsed * 2.2) * 0.015;
-      built.tongueGroup.position.x = THREE.MathUtils.damp(
-        built.tongueGroup.position.x,
-        target.tongueX,
-        6,
-        dt
-      );
+      built.tongueGroup.position.x = THREE.MathUtils.damp(built.tongueGroup.position.x, target.tongueX, 6, dt);
       built.tongueGroup.position.y = THREE.MathUtils.damp(
         built.tongueGroup.position.y,
         target.tongueY + motionOsc,
@@ -358,7 +375,6 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
       built.lowerLip.position.x = THREE.MathUtils.damp(built.lowerLip.position.x, target.lowerLipX, 7, dt);
       built.velumMesh.rotation.z = THREE.MathUtils.damp(built.velumMesh.rotation.z, target.velumRotZ, 6, dt);
 
-      // Animate acoustic airflow rings along active path (oral vs nasal Ghunnah)
       const flowActive = showAirflowRef.current && layerVisRef.current.airflowHighlights;
       built.oralAirflowRings.forEach((ring) => {
         if (!flowActive || !target.routeOral) {
@@ -392,7 +408,6 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
         ring.scale.setScalar(0.72 + Math.sin(tVal * Math.PI) * 0.4);
       });
 
-      // Highlight selected articulation node distinctly
       const activeId = selectedHighlightRef.current;
       built.highlightMeshes.forEach((orb, hid) => {
         const isActive = hid === activeId;
@@ -459,154 +474,71 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
       }
       builtRef.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewerMode, webglAvailable]);
+  }, [webglAvailable]);
 
-  const activeAsset =
-    ANATOMICAL_REFERENCE_ASSETS.find((a) => a.id === angle) || ANATOMICAL_REFERENCE_ASSETS[0];
   const activeCoord = HIGHLIGHT_COORDINATES[selectedPoint.modelHighlightId];
-
-  const computePinPosition = (hid: MakhrajHighlightId, view: ReferenceAngleId) => {
-    const c = HIGHLIGHT_COORDINATES[hid];
-    if (view === 'right') {
-      // Mirror horizontally from the left sagittal coordinates
-      return { x: 100 - c.left.x, y: c.left.y };
-    }
-    return c[view];
-  };
 
   const toggleLayer = (key: keyof AnatomyLayerVisibility) => {
     setLayerVis((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
-  const handleReset = () => {
-    if (viewerMode === '3d') {
-      flyToAngle('left');
-    } else {
-      setAngle('left');
-      setRefZoom(1);
-    }
-  };
-
   return (
-    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-[#0b1117] text-slate-100 overflow-hidden shadow-lg flex flex-col">
-      {/* Compact Top Viewer Toolbar */}
+    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-[#0b1117] text-slate-100 overflow-hidden shadow-lg flex flex-col w-full min-w-0">
+      {/* Compact Smooth Toolbar: Angle Dropdown + Action Buttons (zero clipping on all devices) */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 border-b border-slate-800 bg-slate-950/90">
-        {/* Mode Switcher: Interactive 3D vs Multi-Angle Anatomical Reference */}
-        <div className="flex items-center gap-1 p-0.5 rounded-lg bg-slate-900 border border-slate-800">
+        <div className="relative flex-1 min-w-[165px] max-w-[260px]">
+          <select
+            value={angle}
+            onChange={(e) => flyToAngle(e.target.value as ReferenceAngleId)}
+            aria-label={labels.angleLabel}
+            className="w-full appearance-none rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 focus:border-emerald-400 focus:outline-none text-slate-100 text-xs sm:text-sm font-semibold ps-3 pe-9 py-2 min-h-[38px] transition cursor-pointer"
+          >
+            {ANATOMICAL_REFERENCE_ASSETS.map((preset) => (
+              <option key={preset.id} value={preset.id} className="bg-slate-900 text-slate-100">
+                {preset.label[lang]}
+              </option>
+            ))}
+          </select>
+          <ChevronDown
+            size={15}
+            className="pointer-events-none absolute end-2.5 top-1/2 -translate-y-1/2 text-emerald-400"
+            aria-hidden="true"
+          />
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            disabled={!webglAvailable}
-            onClick={() => setViewerMode('3d')}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 transition min-h-[34px] ${
-              viewerMode === '3d'
-                ? 'bg-emerald-600 text-white'
-                : 'text-slate-300 hover:text-white disabled:opacity-40'
+            onClick={() => setShowAirflow((prev) => !prev)}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 transition min-h-[38px] ${
+              showAirflow
+                ? 'bg-amber-600/90 text-white'
+                : 'bg-slate-900 text-slate-300 hover:bg-slate-800 border border-slate-700'
             }`}
+            title={labels.airflowBtn}
+            aria-label={labels.airflowBtn}
           >
-            <Box size={14} />
-            <span>{labels.mode3d}</span>
+            <Waves size={14} />
+            <span className="hidden sm:inline">{labels.airflowBtn}</span>
           </button>
           <button
             type="button"
-            onClick={() => setViewerMode('ref')}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 transition min-h-[34px] ${
-              viewerMode === 'ref'
-                ? 'bg-emerald-600 text-white'
-                : 'text-slate-300 hover:text-white'
+            onClick={() => setShowControlsPanel((prev) => !prev)}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 transition min-h-[38px] ${
+              showControlsPanel
+                ? 'bg-emerald-700 text-white'
+                : 'bg-slate-900 text-slate-300 hover:bg-slate-800 border border-slate-700'
             }`}
+            title={labels.layersBtn}
+            aria-label={labels.layersBtn}
           >
-            <ImageIcon size={14} />
-            <span>{labels.modeRef}</span>
+            <Layers size={14} />
+            <span className="hidden sm:inline">{labels.layersBtn}</span>
           </button>
-        </div>
-
-        {/* Angle Presets */}
-        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar max-w-full">
-          {ANATOMICAL_REFERENCE_ASSETS.map((preset) => (
-            <button
-              key={preset.id}
-              type="button"
-              onClick={() => flyToAngle(preset.id)}
-              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition min-h-[34px] ${
-                angle === preset.id
-                  ? 'bg-slate-700 text-emerald-300 border border-emerald-500/40'
-                  : 'bg-slate-900 text-slate-300 hover:bg-slate-800 border border-transparent'
-              }`}
-            >
-              {preset.label[lang]}
-            </button>
-          ))}
-        </div>
-
-        {/* Action Toggles */}
-        <div className="flex items-center gap-1">
-          {viewerMode === '3d' ? (
-            <>
-              <button
-                type="button"
-                onClick={() => setShowAirflow((prev) => !prev)}
-                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition min-h-[34px] ${
-                  showAirflow
-                    ? 'bg-amber-600/90 text-white'
-                    : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
-                }`}
-                title={labels.airflowBtn}
-              >
-                <Waves size={13} />
-                <span className="hidden sm:inline">{labels.airflowBtn}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowControlsPanel((prev) => !prev)}
-                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition min-h-[34px] ${
-                  showControlsPanel
-                    ? 'bg-emerald-700 text-white'
-                    : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
-                }`}
-                title={labels.layersBtn}
-              >
-                <Layers size={13} />
-                <span className="hidden sm:inline">{labels.layersBtn}</span>
-              </button>
-            </>
-          ) : (
-            <>
-              <button
-                type="button"
-                onClick={() => setShowLabels((prev) => !prev)}
-                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition min-h-[34px] ${
-                  showLabels
-                    ? 'bg-emerald-700 text-white'
-                    : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
-                }`}
-              >
-                <Tag size={13} />
-                <span className="hidden sm:inline">{labels.labelsBtn}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setRefZoom((z) => Math.max(1, Number((z - 0.25).toFixed(2))))}
-                className="p-1.5 rounded-lg bg-slate-900 text-slate-300 hover:bg-slate-800 min-h-[34px] min-w-[34px] flex items-center justify-center"
-                aria-label="Zoom out"
-              >
-                <ZoomOut size={14} />
-              </button>
-              <button
-                type="button"
-                onClick={() => setRefZoom((z) => Math.min(2.25, Number((z + 0.25).toFixed(2))))}
-                className="p-1.5 rounded-lg bg-slate-900 text-slate-300 hover:bg-slate-800 min-h-[34px] min-w-[34px] flex items-center justify-center"
-                aria-label="Zoom in"
-              >
-                <ZoomIn size={14} />
-              </button>
-            </>
-          )}
-
           <button
             type="button"
-            onClick={handleReset}
-            className="p-1.5 rounded-lg bg-slate-900 text-slate-300 hover:bg-slate-800 min-h-[34px] min-w-[34px] flex items-center justify-center"
+            onClick={() => flyToAngle('left')}
+            className="p-2 rounded-xl bg-slate-900 text-slate-300 hover:bg-slate-800 border border-slate-700 min-h-[38px] min-w-[38px] flex items-center justify-center"
             title={labels.resetView}
             aria-label={labels.resetView}
           >
@@ -615,110 +547,64 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
         </div>
       </div>
 
-      {/* Main Unobstructed Stage */}
-      <div className="relative w-full h-[380px] sm:h-[440px] lg:h-[520px] bg-[#0b1117] overflow-hidden select-none">
-        {viewerMode === '3d' && webglAvailable ? (
+      {/* Smooth Responsive 3D Stage — compact on phones so Makhraj text stays visible right underneath */}
+      <div className="relative w-full aspect-[16/10] sm:aspect-[16/9] lg:aspect-[16/10] max-h-[36vh] sm:max-h-[44vh] lg:max-h-[56vh] 2xl:max-h-[600px] min-h-[200px] sm:min-h-[280px] bg-[#0b1117] overflow-hidden select-none">
+        {webglAvailable ? (
           <div ref={mountRef} className="w-full h-full" />
         ) : (
-          <div className="w-full h-full flex items-center justify-center overflow-auto bg-[#05070a]">
-            <div
-              className="relative h-full max-w-full aspect-[4/5] transition-transform duration-200 origin-center"
-              style={{ transform: `scale(${refZoom})` }}
+          <div className="w-full h-full flex flex-col items-center justify-center gap-3 p-4 text-center bg-slate-950">
+            <svg
+              viewBox="0 0 100 100"
+              className="w-32 h-32 sm:w-44 sm:h-44"
+              aria-label={activeCoord.label[lang]}
             >
-              <img
-                src={activeAsset.src}
-                alt={activeAsset.label[lang]}
-                className="w-full h-full object-contain pointer-events-none"
-                referrerPolicy="no-referrer"
+              <path
+                d="M28,92 C28,74 30,66 26,56 C20,42 22,22 42,14 C58,8 74,18 76,34 L82,46 L76,50 L78,56 C78,61 73,63 69,63 L64,63 L64,74 L60,92 Z"
+                fill="#1e293b"
+                stroke="#64748b"
+                strokeWidth="1.5"
               />
-
-              {/* Interactive Anatomical Articulation Overlay Pins */}
-              <svg
-                viewBox="0 0 100 100"
-                className="absolute inset-0 w-full h-full"
-                aria-label={activeAsset.label[lang]}
-              >
-                {(Object.keys(HIGHLIGHT_COORDINATES) as MakhrajHighlightId[]).map((hid) => {
-                  const pos = computePinPosition(hid, angle);
-                  const info = HIGHLIGHT_COORDINATES[hid];
-                  const isActive = hid === selectedPoint.modelHighlightId;
-                  return (
-                    <g
-                      key={hid}
-                      role="button"
-                      tabIndex={0}
-                      className="cursor-pointer outline-none"
-                      onClick={() => onSelectHighlight(hid)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          onSelectHighlight(hid);
-                        }
-                      }}
-                    >
-                      {isActive && (
-                        <circle
-                          cx={pos.x}
-                          cy={pos.y}
-                          r={4.2}
-                          fill={info.hex}
-                          fillOpacity={0.25}
-                          stroke={info.hex}
-                          strokeWidth={0.7}
-                        />
-                      )}
-                      <circle
-                        cx={pos.x}
-                        cy={pos.y}
-                        r={isActive ? 2.1 : 1.3}
-                        fill={info.hex}
-                        fillOpacity={isActive ? 0.98 : 0.65}
-                        stroke="#ffffff"
-                        strokeWidth={isActive ? 0.45 : 0.25}
-                      />
-                    </g>
-                  );
-                })}
-              </svg>
-
-              {/* Single Clean Active Label Callout (never overlaps whole anatomy) */}
-              {showLabels && activeCoord && (
-                <div
-                  className="absolute pointer-events-none px-2.5 py-1 rounded-lg bg-slate-950/90 border border-emerald-400/50 text-[11px] font-semibold text-white shadow-md whitespace-nowrap"
-                  style={{
-                    left: `${Math.min(72, Math.max(28, computePinPosition(selectedPoint.modelHighlightId, angle).x))}%`,
-                    top: `${Math.max(8, computePinPosition(selectedPoint.modelHighlightId, angle).y - 9)}%`,
-                    transform: 'translate(-50%, -100%)',
-                  }}
-                >
-                  <span className="font-arabic text-emerald-300 me-1.5" dir="rtl" lang="ar">
-                    {selectedPoint.arabic}
-                  </span>
-                  <span>{activeCoord.label[lang]}</span>
-                </div>
-              )}
-            </div>
+              {(Object.keys(HIGHLIGHT_COORDINATES) as MakhrajHighlightId[]).map((hid) => {
+                const pos = HIGHLIGHT_COORDINATES[hid].left;
+                const info = HIGHLIGHT_COORDINATES[hid];
+                const isActive = hid === selectedPoint.modelHighlightId;
+                return (
+                  <circle
+                    key={hid}
+                    cx={pos.x}
+                    cy={pos.y}
+                    r={isActive ? 3.2 : 1.7}
+                    fill={info.hex}
+                    stroke="#ffffff"
+                    strokeWidth={isActive ? 0.8 : 0.3}
+                    className="cursor-pointer"
+                    onClick={() => onSelectHighlight(hid)}
+                  />
+                );
+              })}
+            </svg>
+            <p className="text-[11px] sm:text-xs text-amber-200 max-w-sm leading-relaxed">
+              {labels.fallbackNotice}
+            </p>
           </div>
         )}
-
-        {/* Quiet Corner Caption (no blocking cards over center anatomy) */}
-        <div className="pointer-events-none absolute bottom-2.5 start-3 end-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300">
-          <div className="px-2.5 py-1 rounded-md bg-slate-950/85 border border-slate-800/80 max-w-md">
-            <span className="font-semibold text-emerald-300 me-1.5">
-              {activeCoord.label[lang]}
-            </span>
-            <span className="text-slate-400">· {selectedPoint.subPoint[lang]}</span>
-          </div>
-          {!webglAvailable && (
-            <div className="px-2.5 py-1 rounded-md bg-amber-950/90 border border-amber-700/60 text-amber-200">
-              {labels.fallbackNotice}
-            </div>
-          )}
-        </div>
       </div>
 
-      {/* Collapsible Layer & Transparency Controls Bar (3D mode) */}
-      {viewerMode === '3d' && showControlsPanel && (
+      {/* Quiet Caption Strip Below Canvas */}
+      <div className="px-3 py-2 border-t border-slate-800/90 bg-slate-950/90 flex items-center justify-between gap-2 text-[11px] sm:text-xs">
+        <div className="min-w-0 truncate">
+          <span className="font-semibold text-emerald-300 me-1.5">
+            {activeCoord.label[lang]}
+          </span>
+          <span className="text-slate-400">· {selectedPoint.subPoint[lang]}</span>
+        </div>
+        <span className="font-arabic text-base text-emerald-300 shrink-0" dir="rtl" lang="ar">
+          {selectedPoint.arabic}
+        </span>
+      </div>
+
+      {/* Collapsible Layer & Transparency Controls Bar */}
+      {webglAvailable && showControlsPanel && (
         <div className="px-3.5 py-3 border-t border-slate-800 bg-slate-950/95 space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             {(
@@ -764,11 +650,6 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
           </label>
         </div>
       )}
-
-      {/* Honest Model Status Caption */}
-      <div className="px-3.5 py-2 border-t border-slate-800 bg-slate-950 text-[11px] text-slate-400 leading-relaxed">
-        {labels.modelNotice}
-      </div>
     </div>
   );
 };
