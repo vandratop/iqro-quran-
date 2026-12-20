@@ -5,7 +5,7 @@ import { useIqroProgress } from '../hooks/useIqroProgress';
 import Introduction from '../components/iqro/Introduction';
 import HowToGuide from '../components/iqro/HowToGuide';
 import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
-import { Trash2, AlertTriangle, X, ArrowRight, BookOpen } from 'lucide-react';
+import { Trash2, AlertTriangle, X, ArrowRight, BookOpen, Box } from 'lucide-react';
 
 const Iqro: React.FC = () => {
     const { calculateLevelCompletion, resetProgress } = useIqroProgress();
@@ -57,6 +57,28 @@ const Iqro: React.FC = () => {
                         </div>
                         <p className="text-xs sm:text-sm text-emerald-50/90 leading-snug line-clamp-2">
                             {t('hijaiyahCardDesc' as TranslationKeys)}
+                        </p>
+                    </div>
+                </div>
+                <div className="w-9 h-9 rounded-full bg-white/15 group-hover:bg-white/25 flex items-center justify-center shrink-0 transition">
+                    <ArrowRight size={18} className="text-white" />
+                </div>
+            </Link>
+
+            <Link
+                to="/iqro/makhraj-3d"
+                className="group flex items-center justify-between gap-4 p-4 sm:p-5 bg-gradient-to-r from-slate-900 to-emerald-950 text-white rounded-2xl shadow-md border border-emerald-500/40 hover:shadow-lg transition-all sm:hover:scale-[1.01] min-w-0"
+            >
+                <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+                    <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-emerald-500/20 border border-emerald-400/35 flex items-center justify-center shrink-0">
+                        <Box size={26} className="text-emerald-300" />
+                    </div>
+                    <div className="min-w-0 space-y-1">
+                        <h2 className="font-extrabold text-base sm:text-lg text-white truncate">
+                            {t('makhrajModTitle' as TranslationKeys)}
+                        </h2>
+                        <p className="text-xs sm:text-sm text-emerald-50/85 leading-snug line-clamp-2">
+                            {t('dashboardMenuMakhraj3dDesc' as TranslationKeys)}
                         </p>
                     </div>
                 </div>

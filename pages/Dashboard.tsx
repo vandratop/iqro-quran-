@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
 import {
@@ -22,6 +22,8 @@ import { triggerHaptic } from '../utils/haptics';
 import ReflectionOfTheDay from '../components/dashboard/ReflectionOfTheDay';
 import DailyDuaToast from '../components/dashboard/DailyDuaToast';
 import SyncStatusWidget from '../components/dashboard/SyncStatusWidget';
+
+const Makhraj3DPreviewCard = lazy(() => import('../components/dashboard/Makhraj3DPreviewCard'));
 
 const BISMILLAH_ARABIC = 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ';
 
@@ -86,7 +88,7 @@ const Dashboard: React.FC = () => {
       desc: t('dashboardMenuMurotalDesc' as TranslationKeys),
     },
     {
-      to: '/makhraj-3d',
+      to: '/iqro/makhraj-3d',
       icon: Box,
       label: t('dashboardMenuMakhraj3dLabel' as TranslationKeys),
       desc: t('dashboardMenuMakhraj3dDesc' as TranslationKeys),
@@ -186,6 +188,19 @@ const Dashboard: React.FC = () => {
           </Link>
         </div>
       </section>
+
+      {/* 1b. Animated 16:9 Visual 3D Makhraj Preview Box */}
+      <Suspense
+        fallback={
+          <div className="w-full rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-[#0b1117] overflow-hidden">
+            <div className="aspect-video w-full flex items-center justify-center text-xs text-slate-400">
+              {t('loading' as TranslationKeys)}
+            </div>
+          </div>
+        }
+      >
+        <Makhraj3DPreviewCard />
+      </Suspense>
 
       {/* 2. Main Learning Menu (8 feature boxes positioned directly above Refleksi Hari Ini) */}
       <section aria-labelledby="dashboard-main-menu-heading" className="space-y-3 sm:space-y-4 min-w-0">

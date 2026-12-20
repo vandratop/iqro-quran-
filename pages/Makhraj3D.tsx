@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Volume2,
   VolumeX,
@@ -272,11 +273,8 @@ const Makhraj3D: React.FC = () => {
   );
 
   const viewerLabels = {
-    mode3d: t('makhrajModViewer3d' as TranslationKeys),
-    modeRef: t('makhrajModViewerRef' as TranslationKeys),
     resetView: t('makhraj3dBtnResetCam' as TranslationKeys),
     layersBtn: t('makhrajModLayers' as TranslationKeys),
-    labelsBtn: t('makhrajModLabels' as TranslationKeys),
     airflowBtn: t('makhraj3dBtnAirflow' as TranslationKeys),
     transparencyLabel: t('makhrajModTransparency' as TranslationKeys),
     layerShell: t('makhrajModLayerShell' as TranslationKeys),
@@ -286,24 +284,28 @@ const Makhraj3D: React.FC = () => {
     layerNasal: t('makhrajModLayerNasal' as TranslationKeys),
     layerAirflow: t('makhrajModLayerAirflow' as TranslationKeys),
     fallbackNotice: t('makhrajModWebglFallback' as TranslationKeys),
-    modelNotice: t('makhrajModProceduralNotice' as TranslationKeys),
+    angleLabel: t('makhrajModAngleLabel' as TranslationKeys),
   };
 
   return (
-    <div dir={isRTL ? 'rtl' : 'ltr'} className="max-w-7xl mx-auto space-y-4 pb-8">
+    <div dir={isRTL ? 'rtl' : 'ltr'} className="w-full max-w-[1440px] mx-auto space-y-4 pb-8 min-w-0">
       {/* Header & 3-Level Switcher */}
-      <header className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-sm space-y-4">
+      <header className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 sm:p-5 shadow-sm space-y-3.5">
         <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">
-          <div className="space-y-1 max-w-2xl">
+          <div className="space-y-1 max-w-2xl min-w-0">
+            <Link
+              to="/iqro"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline mb-0.5"
+            >
+              <ChevronLeft size={14} className={isRTL ? 'rotate-180' : ''} />
+              <span>{t('learnIqro' as TranslationKeys)}</span>
+            </Link>
             <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
               {t('makhrajModKicker' as TranslationKeys)}
             </p>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+            <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
               {t('makhrajModTitle' as TranslationKeys)}
             </h1>
-            <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-              {t('makhrajModSubtitle' as TranslationKeys)}
-            </p>
           </div>
 
           <button
@@ -356,13 +358,13 @@ const Makhraj3D: React.FC = () => {
         </div>
       </header>
 
-      {/* Main Responsive Two-Zone Stage */}
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.25fr)_minmax(340px,0.9fr)] gap-4 items-start">
-        {/* Left/Top Zone: Interactive 3D / Reference Anatomical Head Viewer */}
-        <div className="space-y-4">
+      {/* Main Responsive Two-Zone Stage (Smartphone -> Smart TV) */}
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.25fr)_minmax(340px,0.9fr)] xl:grid-cols-[minmax(0,1.35fr)_minmax(380px,0.95fr)] gap-4 items-start min-w-0">
+        {/* Left/Top Zone: Interactive 3D Anatomical Head Viewer */}
+        <div className="space-y-3 min-w-0">
           <Suspense
             fallback={
-              <div className="h-[440px] rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-900 flex items-center justify-center text-sm text-slate-300">
+              <div className="w-full aspect-[16/10] sm:aspect-[16/9] max-h-[36vh] sm:max-h-[44vh] lg:max-h-[56vh] min-h-[200px] rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-900 flex items-center justify-center text-sm text-slate-300">
                 {t('loading' as TranslationKeys)}
               </div>
             }
@@ -375,8 +377,8 @@ const Makhraj3D: React.FC = () => {
             />
           </Suspense>
 
-          {/* Compact 5-Group Quick Selector Strip */}
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+          {/* 5-Group Quick Selector Strip — Fully Wrapped */}
+          <div className="flex flex-wrap items-center gap-2">
             {MAKHRAJ_CATEGORIES.map((cat) => {
               const active = cat.id === selectedCategoryId;
               return (
@@ -384,7 +386,7 @@ const Makhraj3D: React.FC = () => {
                   key={cat.id}
                   type="button"
                   onClick={() => handleSelectCategory(cat.id)}
-                  className={`inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border text-start shrink-0 transition min-h-[44px] ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-start transition min-h-[40px] ${
                     active
                       ? 'bg-slate-900 dark:bg-emerald-700 text-white border-slate-900 dark:border-emerald-600 shadow-sm'
                       : 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
@@ -406,7 +408,7 @@ const Makhraj3D: React.FC = () => {
         </div>
 
         {/* Right/Bottom Zone: Level-Specific Curriculum & Practice Deck */}
-        <section className="space-y-4">
+        <section className="space-y-4 min-w-0">
           {/* LEVEL 1: Understand Makhraj (8.1 + 5 Major Groups) */}
           {learningLevel === 'level1' && (
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-4 shadow-sm">
@@ -718,8 +720,8 @@ const Makhraj3D: React.FC = () => {
           {/* LEVEL 3: Practice Quiz, Confused Letters (Ch. 10), Sifat (Ch. 9), Harakat (Ch. 11) */}
           {learningLevel === 'level3' && (
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-4 shadow-sm">
-              {/* Sub-tab switcher */}
-              <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 overflow-x-auto no-scrollbar">
+              {/* Sub-tab switcher — Fully visible grid on mobile, inline on larger screens */}
+              <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800">
                 {(
                   [
                     { id: 'quiz', label: t('makhrajModTabQuiz' as TranslationKeys) },
@@ -732,7 +734,7 @@ const Makhraj3D: React.FC = () => {
                     key={tab.id}
                     type="button"
                     onClick={() => setLevel3Tab(tab.id)}
-                    className={`flex-1 px-2.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition min-h-[38px] ${
+                    className={`sm:flex-1 px-2.5 py-2 rounded-lg text-xs font-semibold transition min-h-[38px] leading-tight ${
                       level3Tab === tab.id
                         ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 shadow-sm'
                         : 'text-slate-600 dark:text-slate-300'

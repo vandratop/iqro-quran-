@@ -7,6 +7,7 @@ import CertificateGenerator from '../components/certificate/CertificateGenerator
 import { CertificateData } from '../types';
 import { useIqroScores } from '../hooks/useIqroScores';
 import { iqroData } from '../data/iqroData';
+import { applyExportTypographyFixes, waitForExportFonts } from '../utils/html2canvasExport';
 
 const CertificatePage: React.FC = () => {
   const { levelNumber, score: scoreParam, userName: userNameParam } = useParams<{
@@ -64,11 +65,16 @@ const CertificatePage: React.FC = () => {
 
     setIsGenerating(true);
     try {
+      await waitForExportFonts();
       certificateRef.current.style.display = 'block';
       const canvas = await html2canvas(certificateRef.current, {
         scale: 2,
         useCORS: true,
         backgroundColor: '#fdfbf7',
+        logging: false,
+        onclone: (clonedDoc) => {
+          applyExportTypographyFixes(clonedDoc, '[data-export-root="certificate"]', true);
+        },
       });
       certificateRef.current.style.display = 'none';
 
