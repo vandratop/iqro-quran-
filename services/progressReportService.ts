@@ -1,5 +1,6 @@
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
+import { applyExportTypographyFixes, waitForExportFonts } from '../utils/html2canvasExport';
 
 export interface PdfExportOptions {
   element: HTMLElement;
@@ -10,13 +11,13 @@ export async function renderElementToPdf({
   element,
   filename,
 }: PdfExportOptions): Promise<{ pdf: jsPDF; blob: Blob; filename: string }> {
-  if (typeof document !== 'undefined' && 'fonts' in document) {
-    try {
-      await (document as Document & { fonts: FontFaceSet }).fonts.ready;
-    } catch {
-      // Proceed even if fonts check throws
-    }
+  await waitForExportFonts();
+
+  const exportTag = element.getAttribute('data-export-root');
+  if (!exportTag) {
+    element.setAttribute('data-export-root', 'pdf-capture');
   }
+  const selector = `[data-export-root="${exportTag || 'pdf-capture'}"]`;
 
   const canvas = await html2canvas(element, {
     scale: 2,
@@ -24,9 +25,16 @@ export async function renderElementToPdf({
     allowTaint: false,
     backgroundColor: '#ffffff',
     logging: false,
-    windowWidth: element.scrollWidth,
-    windowHeight: element.scrollHeight,
+    windowWidth: Math.max(element.scrollWidth, 720),
+    windowHeight: Math.max(element.scrollHeight, 400),
+    onclone: (clonedDoc) => {
+      applyExportTypographyFixes(clonedDoc, selector, false);
+    },
   });
+
+  if (!exportTag) {
+    element.removeAttribute('data-export-root');
+  }
 
   const pdf = new jsPDF({
     orientation: 'portrait',
