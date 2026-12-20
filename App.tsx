@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { HashRouter, Routes, Route, useLocation, useNavigate, Link, Navigate, Outlet } from 'react-router-dom';
-import { HomeIcon, BookOpen, Mic, Headphones, BookHeart, Menu, X, Cog, Bookmark, Mail, Heart, HeartHandshake, ShieldCheck, FileText, HelpCircle, Users, Accessibility, Award, Download, BarChart3, GraduationCap, ChevronDown, Music, Tv, Globe, Sparkles, Box, LogIn } from 'lucide-react'; // Import icons
+import { HomeIcon, BookOpen, Mic, Headphones, BookHeart, Menu, X, Cog, Bookmark, Mail, Heart, HeartHandshake, ShieldCheck, FileText, HelpCircle, Users, Accessibility, Award, Download, BarChart3, GraduationCap, ChevronDown, Music, Tv, Globe, Sparkles, LogIn } from 'lucide-react'; // Import icons
 
 import { ThemeProvider, useTheme } from './contexts/ThemeContext';
 import { BookmarkProvider } from './contexts/BookmarkContext';
@@ -260,6 +260,7 @@ const AppRoutes: React.FC = () => {
           <Route path="/juz/:number" element={<JuzDetail />} />
           <Route path="/iqro" element={<Iqro />} />
           <Route path="/iqro/hijaiyah" element={<HijaiyahPage />} />
+          <Route path="/iqro/makhraj-3d" element={<Makhraj3D />} />
           <Route path="/iqro/:levelNumber" element={<IqroDetail />} />
           <Route path="/iqro/:levelNumber/certificate" element={<CertificatePage />} />
           <Route path="/iqro/:levelNumber/certificate/:score" element={<CertificatePage />} />
@@ -582,7 +583,6 @@ const Sidebar: React.FC<{ isSidebarOpen: boolean; setSidebarOpen: (isOpen: boole
         { path: '/tafsir', icon: BookOpen, label: t('tafsir' as TranslationKeys) },
         { path: '/doa', icon: BookHeart, label: t('prayers' as TranslationKeys) },
         { path: '/ai-lab', icon: AskIqdSvgIcon, label: t('aiLabNav' as TranslationKeys) },
-        { path: '/makhraj-3d', icon: Box, label: t('makhraj3dNav' as TranslationKeys) },
         { path: '/setoran-berhadiah', icon: Award, label: t('setoranBerhadiah' as TranslationKeys) }, // NEW: Setoran Berhadiah
         { path: '/doa-keluarga', icon: Users, label: t('familyPrayer' as TranslationKeys) },
     ];
