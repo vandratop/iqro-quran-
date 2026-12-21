@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { normalizeServiceAccountPrivateKey } from '../server/firebaseAdmin.js';
+import {
+  getFirebaseAdminConfigSummary,
+  getFirebaseAdminDiagnostic,
+  normalizeServiceAccountPrivateKey,
+} from '../server/firebaseAdmin.js';
 import {
   getAllowedFirebaseProjectIds,
   getSharedSessionSecret,
@@ -429,6 +433,59 @@ async function runTests() {
     assert.equal(spoofed.kind, 'service_disabled');
     assert.equal(spoofed.enableUrl, undefined, 'Untrusted enable URLs must be stripped');
     console.log('✓ 15. Workspace API error classifier extracts trusted Console links and blocks spoofed URLs');
+    passed++;
+  }
+
+  // 16. Firebase Admin Candidate Fallback & Secret-Safe Config Summary
+  {
+    const prevJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+    const prevPk = process.env.FIREBASE_PRIVATE_KEY;
+    const prevEmail = process.env.FIREBASE_CLIENT_EMAIL;
+    try {
+      const { privateKey } = crypto.generateKeyPairSync('rsa', {
+        modulusLength: 2048,
+        privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+        publicKeyEncoding: { type: 'spki', format: 'pem' },
+      });
+
+      // `"private_key": "..."` line copy and backtick-wrapped PEM must parse cleanly
+      const lineCopy = `"private_key": "${privateKey.replace(/\n/g, '\\n')}",`;
+      assert.ok(normalizeServiceAccountPrivateKey(lineCopy)?.privateKey, 'JSON line-prefix private key must parse');
+      const backtickWrapped = `\`${privateKey}\``;
+      assert.ok(normalizeServiceAccountPrivateKey(backtickWrapped)?.privateKey, 'Backtick-wrapped PEM must parse');
+
+      // Malformed FIREBASE_PRIVATE_KEY must NOT shadow valid FIREBASE_SERVICE_ACCOUNT_JSON
+      const serviceAccountJson = JSON.stringify({
+        type: 'service_account',
+        project_id: 'gen-lang-client-0034257006',
+        client_email: 'firebase-adminsdk-test@gen-lang-client-0034257006.iam.gserviceaccount.com',
+        private_key: privateKey,
+      });
+      process.env.FIREBASE_PRIVATE_KEY = 'corrupted-truncated-key';
+      process.env.FIREBASE_SERVICE_ACCOUNT_JSON = serviceAccountJson;
+      delete process.env.FIREBASE_CLIENT_EMAIL;
+
+      assert.equal(
+        getFirebaseAdminDiagnostic(),
+        'CONNECTED',
+        'Valid FIREBASE_SERVICE_ACCOUNT_JSON must succeed even if FIREBASE_PRIVATE_KEY is invalid'
+      );
+
+      const summary = getFirebaseAdminConfigSummary();
+      assert.equal(summary.serviceAccountJsonValid, true);
+      assert.equal(summary.privateKeyValid, false);
+      const serialized = JSON.stringify(summary);
+      assert.equal(serialized.includes('BEGIN PRIVATE KEY'), false, 'Config summary must never expose private key');
+      assert.equal(serialized.includes('corrupted-truncated-key'), false, 'Config summary must never expose env values');
+    } finally {
+      if (prevJson === undefined) delete process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+      else process.env.FIREBASE_SERVICE_ACCOUNT_JSON = prevJson;
+      if (prevPk === undefined) delete process.env.FIREBASE_PRIVATE_KEY;
+      else process.env.FIREBASE_PRIVATE_KEY = prevPk;
+      if (prevEmail === undefined) delete process.env.FIREBASE_CLIENT_EMAIL;
+      else process.env.FIREBASE_CLIENT_EMAIL = prevEmail;
+    }
+    console.log('✓ 16. Firebase Admin fallback skips broken FIREBASE_PRIVATE_KEY and hides secrets in config summary');
     passed++;
   }
 
