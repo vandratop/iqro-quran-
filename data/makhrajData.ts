@@ -74,6 +74,67 @@ export interface MakhrajCategory {
   exampleLatin: string;
 }
 
+export type AnatomyOrganId =
+  | 'deep_throat'
+  | 'mid_throat'
+  | 'upper_throat'
+  | 'vocal_folds'
+  | 'epiglottis'
+  | 'tongue_root'
+  | 'tongue_mid'
+  | 'tongue_edge'
+  | 'tongue_tip'
+  | 'hard_palate'
+  | 'soft_palate'
+  | 'upper_gums'
+  | 'upper_incisors'
+  | 'lower_incisors'
+  | 'upper_molars'
+  | 'upper_lip'
+  | 'lower_lip'
+  | 'nasal_cavity';
+
+export const ANATOMY_ORGAN_LABELS: Record<AnatomyOrganId, LocalizedText> = {
+  deep_throat: { en: 'Deep Throat', id: 'Pangkal Tenggorokan' },
+  mid_throat: { en: 'Middle Throat', id: 'Tengah Tenggorokan' },
+  upper_throat: { en: 'Upper Throat', id: 'Ujung Tenggorokan' },
+  vocal_folds: { en: 'Vocal Folds', id: 'Pita Suara' },
+  epiglottis: { en: 'Epiglottis', id: 'Katup Epiglotis' },
+  tongue_root: { en: 'Tongue Root', id: 'Pangkal Lidah' },
+  tongue_mid: { en: 'Middle Tongue', id: 'Tengah Lidah' },
+  tongue_edge: { en: 'Tongue Side Edge', id: 'Tepi Lidah' },
+  tongue_tip: { en: 'Tongue Tip', id: 'Ujung Lidah' },
+  hard_palate: { en: 'Hard Palate', id: 'Langit-Langit Keras' },
+  soft_palate: { en: 'Soft Palate (Velum)', id: 'Langit-Langit Lunak' },
+  upper_gums: { en: 'Upper Gum Ridge', id: 'Gusi Atas' },
+  upper_incisors: { en: 'Upper Front Teeth', id: 'Gigi Seri Atas' },
+  lower_incisors: { en: 'Lower Front Teeth', id: 'Gigi Seri Bawah' },
+  upper_molars: { en: 'Upper Molars', id: 'Gigi Geraham Atas' },
+  upper_lip: { en: 'Upper Lip', id: 'Bibir Atas' },
+  lower_lip: { en: 'Lower Lip', id: 'Bibir Bawah' },
+  nasal_cavity: { en: 'Nasal Cavity', id: 'Rongga Hidung' },
+};
+
+export const HIGHLIGHT_ORGANS_MAP: Record<MakhrajHighlightId, AnatomyOrganId[]> = {
+  jauf_cavity: ['deep_throat', 'mid_throat', 'hard_palate', 'tongue_mid'],
+  halq_deep: ['deep_throat', 'vocal_folds'],
+  halq_mid: ['mid_throat', 'epiglottis'],
+  halq_upper: ['upper_throat', 'soft_palate', 'tongue_root'],
+  lisan_root_qaf: ['tongue_root', 'soft_palate'],
+  lisan_root_kaf: ['tongue_root', 'hard_palate', 'soft_palate'],
+  lisan_mid: ['tongue_mid', 'hard_palate'],
+  lisan_edge_dad: ['tongue_edge', 'upper_molars'],
+  lisan_lam: ['tongue_tip', 'upper_gums'],
+  lisan_nun: ['tongue_tip', 'upper_gums', 'nasal_cavity'],
+  lisan_ra: ['tongue_tip', 'upper_gums'],
+  lisan_tip_alveolar: ['tongue_tip', 'upper_incisors', 'upper_gums'],
+  lisan_tip_sibilant: ['tongue_tip', 'lower_incisors'],
+  lisan_tip_dental: ['tongue_tip', 'upper_incisors'],
+  syafatan_fa: ['upper_incisors', 'lower_lip'],
+  syafatan_bm_w: ['upper_lip', 'lower_lip'],
+  khaisyum_nasal: ['nasal_cavity', 'soft_palate'],
+};
+
 export interface ArticulationPoint {
   id: string;
   arabic: string;
@@ -88,6 +149,7 @@ export interface ArticulationPoint {
   articulationMechanism: LocalizedText;
   movementType: ArticulatorMotionType;
   modelHighlightId: MakhrajHighlightId;
+  organIds?: AnatomyOrganId[];
   sifatTags: string[];
   commonMistakes: LocalizedText;
   correctionTips: LocalizedText;
@@ -588,7 +650,7 @@ export const ARTICULATION_POINTS: ArticulationPoint[] = [
       en: 'Pinch the nose briefly while sustaining "aa/uu/ii" to verify sound exits cleanly through the mouth, not the nose.',
       id: 'Tutup hidung sejenak saat memanjangkan bunyi "aa/uu/ii" untuk memastikan suara keluar bersih lewat mulut, bukan sengau.',
     },
-    confusedWith: ['khaisyum_ghunnah', 'hamzah'],
+    confusedWith: ['ghunnah', 'hamzah'],
     exampleArabic: 'نُوحِيهَا',
     exampleLatin: 'Nuu-hii-haa',
     exampleMeaning: {
@@ -2092,7 +2154,12 @@ export const HARAKAT_GUIDE_ITEMS: HarakatGuideItem[] = [
 
 export interface MakhrajQuizQuestion {
   id: string;
-  promptType: 'identify_group' | 'confused_pair' | 'test_makhraj';
+  promptType:
+    | 'identify_group'
+    | 'confused_pair'
+    | 'test_makhraj'
+    | 'identify_organ'
+    | 'guess_from_point';
   arabicDisplay: string;
   targetLetterId: string;
   question: LocalizedText;
@@ -2225,10 +2292,97 @@ export const MAKHRAJ_QUIZ_QUESTIONS: MakhrajQuizQuestion[] = [
       id: 'Getaran Ghunnah berasal dari Al-Khaisyum (rongga pangkal hidung) pada Nun/Mim bertasydid, Idgham Bi Ghunnah, Iqlab, dan Ikhfa.',
     },
   },
+  {
+    id: 'q7',
+    promptType: 'guess_from_point',
+    arabicDisplay: '؟',
+    targetLetterId: 'qaf',
+    question: {
+      en: 'Look at the highlighted point on the 3D model (deepest tongue root + soft palate). Which letter matches?',
+      id: 'Lihat titik yang disorot pada model 3D (pangkal lidah terdalam + langit-langit lunak). Huruf manakah itu?',
+    },
+    options: [
+      { id: 'a', label: { en: 'Qaf (ق) — heavy soft-palate stop', id: 'Qaf (ق) — tebal di langit-langit lunak' }, isCorrect: true },
+      { id: 'b', label: { en: 'Ba (ب) — bilabial closure', id: 'Ba (ب) — kedua bibir rapat' }, isCorrect: false },
+      { id: 'c', label: { en: 'Sin (س) — lower-incisor whistle', id: 'Sin (س) — gigi seri bawah' }, isCorrect: false },
+      { id: 'd', label: { en: 'Ha (ه) — deep vocal cords', id: 'Ha besar (ه) — pita suara' }, isCorrect: false },
+    ],
+    explanation: {
+      en: 'Qaf (ق) articulates at the deepest part of the tongue root pressing the soft palate (velum), slightly further back than Kaf (ك).',
+      id: 'Qaf (ق) keluar dari pangkal lidah paling belakang yang menekan langit-langit lunak, lebih ke dalam dibanding Kaf (ك).',
+    },
+  },
+  {
+    id: 'q8',
+    promptType: 'identify_organ',
+    arabicDisplay: 'ج  ·  ش  ·  ي',
+    targetLetterId: 'jim',
+    question: {
+      en: 'Which pair of speech organs work together for Jim (ج), Syin (ش), and Ya (ي)?',
+      id: 'Sepasang organ bicara manakah yang bekerja bersama untuk huruf Jim (ج), Syin (ش), dan Ya (ي)?',
+    },
+    options: [
+      { id: 'a', label: { en: 'Middle tongue & middle hard palate', id: 'Tengah lidah & tengah langit-langit keras' }, isCorrect: true },
+      { id: 'b', label: { en: 'Tongue tip & upper incisors edge', id: 'Ujung lidah & tepi gigi seri atas' }, isCorrect: false },
+      { id: 'c', label: { en: 'Upper front teeth & inner lower lip', id: 'Gigi seri atas & bagian dalam bibir bawah' }, isCorrect: false },
+      { id: 'd', label: { en: 'Deep throat & epiglottis', id: 'Pangkal tenggorokan & epiglotis' }, isCorrect: false },
+    ],
+    explanation: {
+      en: 'Wasathul Lisan lifts the middle body of the tongue toward the hard palate for Jim (closed), Syin (diffused air), and Ya (smooth glide).',
+      id: 'Wasathul Lisan mengangkat tengah lidah ke arah langit-langit keras untuk Jim (tertutup), Syin (udara menyebar), dan Ya (mengalir lembut).',
+    },
+  },
+  {
+    id: 'q9',
+    promptType: 'guess_from_point',
+    arabicDisplay: '؟',
+    targetLetterId: 'hamzah',
+    question: {
+      en: 'The marker highlights the deepest throat at the vocal folds. Which pair exits here?',
+      id: 'Penanda menyorot dasar tenggorokan di area pita suara. Pasangan huruf mana yang keluar di sini?',
+    },
+    options: [
+      { id: 'a', label: { en: 'Hamzah (ء) and Ha (ه)', id: 'Hamzah (ء) dan Ha besar (ه)' }, isCorrect: true },
+      { id: 'b', label: { en: 'Ghain (غ) and Kha (خ)', id: 'Ghain (غ) dan Kha (خ)' }, isCorrect: false },
+      { id: 'c', label: { en: 'Lam (ل) and Ra (ر)', id: 'Lam (ل) dan Ra (ر)' }, isCorrect: false },
+      { id: 'd', label: { en: 'Mim (م) and Waw (و)', id: 'Mim (م) dan Waw (و)' }, isCorrect: false },
+    ],
+    explanation: {
+      en: 'Aqshal Halq is the deepest point of the throat near the vocal folds, producing Hamzah (ء) and deep Ha (ه).',
+      id: 'Aqshal Halq adalah bagian terdalam tenggorokan di sekitar pita suara, tempat keluarnya Hamzah (ء) dan Ha besar (ه).',
+    },
+  },
+  {
+    id: 'q10',
+    promptType: 'identify_organ',
+    arabicDisplay: 'ن  ·  م',
+    targetLetterId: 'nun',
+    question: {
+      en: 'Besides the tongue tip (for Nun) or lips (for Mim), which additional chamber completes their sound?',
+      id: 'Selain ujung lidah (Nun) atau dua bibir (Mim), rongga tambahan mana yang menyempurnakan bunyinya?',
+    },
+    options: [
+      { id: 'a', label: { en: 'Nasal Cavity (Al-Khaisyum) via lowered soft palate', id: 'Rongga Hidung (Al-Khaisyum) lewat langit-langit lunak yang turun' }, isCorrect: true },
+      { id: 'b', label: { en: 'Upper molar ridge (Dhad zone)', id: 'Gigi geraham atas (zona Dhad)' }, isCorrect: false },
+      { id: 'c', label: { en: 'Outer edge of upper incisors', id: 'Tepi luar gigi seri atas' }, isCorrect: false },
+      { id: 'd', label: { en: 'Frontal sinus bone', id: 'Tulang sinus dahi' }, isCorrect: false },
+    ],
+    explanation: {
+      en: 'Both Nun and Mim carry inherent Ghunnah resonance passing behind the lowered soft palate into the nasal cavity (Al-Khaisyum).',
+      id: 'Huruf Nun dan Mim memiliki resonansi Ghunnah alami yang mengalir melalui langit-langit lunak yang turun menuju rongga hidung (Al-Khaisyum).',
+    },
+  },
 ];
 
+export function getOrgansForPoint(pt: ArticulationPoint): AnatomyOrganId[] {
+  return pt.organIds && pt.organIds.length > 0
+    ? pt.organIds
+    : HIGHLIGHT_ORGANS_MAP[pt.modelHighlightId] || [];
+}
+
 export function getArticulationPointById(id: string): ArticulationPoint {
-  return ARTICULATION_POINTS.find((p) => p.id === id) || ARTICULATION_POINTS[0];
+  const found = ARTICULATION_POINTS.find((p) => p.id === id) || ARTICULATION_POINTS[0];
+  return found.organIds ? found : { ...found, organIds: HIGHLIGHT_ORGANS_MAP[found.modelHighlightId] };
 }
 
 export function getCategoryById(id: MakhrajCategoryId): MakhrajCategory {
@@ -2236,5 +2390,13 @@ export function getCategoryById(id: MakhrajCategoryId): MakhrajCategory {
 }
 
 export function getPointsByCategory(categoryId: MakhrajCategoryId): ArticulationPoint[] {
-  return ARTICULATION_POINTS.filter((p) => p.category === categoryId);
+  return ARTICULATION_POINTS.filter((p) => p.category === categoryId).map((p) =>
+    p.organIds ? p : { ...p, organIds: HIGHLIGHT_ORGANS_MAP[p.modelHighlightId] }
+  );
+}
+
+export function getAllArticulationPoints(): ArticulationPoint[] {
+  return ARTICULATION_POINTS.map((p) =>
+    p.organIds ? p : { ...p, organIds: HIGHLIGHT_ORGANS_MAP[p.modelHighlightId] }
+  );
 }

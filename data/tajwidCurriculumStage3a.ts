@@ -1,0 +1,475 @@
+import type { TajwidChapter } from './tajwidCurriculumTypes';
+
+export const TAJWID_CHAPTERS_STAGE_3A: TajwidChapter[] = [
+  {
+    number: 12,
+    id: 'ch-12-intro-tajwid',
+    stageId: 'stage3',
+    menuLabel: { en: '12. Intro to Tajwid', id: '12. Pengenalan Ilmu Tajwid' },
+    title: { en: 'Introduction to Tajwid Science', id: 'Pengenalan Ilmu Tajwid' },
+    arabicTitle: 'التَّجْوِيدُ',
+    summary: {
+      en: 'Understand what Tajwid means, the difference between major and minor errors, reading speeds, and the role of direct teacher transmission.',
+      id: 'Pahami pengertian tajwid, perbedaan lahn jali dan khafi, tingkatan kecepatan membaca, serta pentingnya talaqqi dan musyafahah.',
+    },
+    sections: [
+      {
+        id: '12.1',
+        code: '12.1',
+        title: { en: 'Definition of Tajwid', id: 'Pengertian Tajwid' },
+        summary: {
+          en: 'Giving every Arabic letter its rightful articulation point (makhraj), inherent traits (ṣifāt), and contextual rules (aḥkām).',
+          id: 'Memberikan setiap huruf haknya dari sisi makhraj, sifat tetap, serta hukum bacaan yang menyertainya.',
+        },
+        keyPoints: [
+          { en: 'Goal: protect the tongue from errors when reciting the Qur’an.', id: 'Tujuan utama: menjaga lisan dari kesalahan saat membaca Al-Qur’an.' },
+        ],
+        examples: [{ arabic: 'وَرَتِّلِ الْقُرْآنَ تَرْتِيلًا', latin: 'Wa rattilil-Qur’āna tartīlā', meaning: { en: 'Recite the Qur’an with measured recitation (73:4)', id: 'Bacalah Al-Qur’an dengan perlahan/tartil (73:4)' }, focusLetterId: 'ra' }],
+      },
+      {
+        id: '12.2',
+        code: '12.2',
+        title: { en: 'Evidence & Ruling on Learning It', id: 'Dalil dan Hukum Mempelajarinya' },
+        summary: {
+          en: 'Practical application is a personal obligation (farḍu ‘ain) to avoid changing words; theoretical terminology is communal (farḍu kifāyah).',
+          id: 'Praktik membaca benar wajib bagi setiap pembaca (fardhu ‘ain); pendalaman teori istilah merupakan fardhu kifayah.',
+        },
+        keyPoints: [
+          { en: 'Start with clear letter sounds, correct vowels, and basic length before memorizing technical terms.', id: 'Dahulukan kejelasan huruf, harakat, dan panjang-pendek sebelum menghafal istilah teknis.' },
+        ],
+        examples: [{ arabic: 'فَاقْرَءُوا مَا تَيَسَّرَ', latin: 'Faqra’ū mā tayassara', meaning: { en: 'Recite what is easy of it (73:20)', id: 'Bacalah apa yang mudah darinya (73:20)' }, focusLetterId: 'qaf' }],
+      },
+      {
+        id: '12.3',
+        code: '12.3',
+        title: { en: 'Key Verses from Jazariyyah & Tuḥfah', id: 'Bait-Bait Penting dari Muqaddimah Jazariyyah dan Tuhfatul Athfal' },
+        summary: {
+          en: 'Two classic didactic poems summarize Tajwid concisely: Tuḥfatul Aṭfāl (nūn/mīm/mad rules) and Al-Muqaddimah Al-Jazariyyah (makhārij & ṣifāt).',
+          id: 'Dua matan klasik merangkum tajwid secara ringkas: Tuhfatul Athfal (nun/mim/mad) dan Muqaddimah Jazariyyah (makhraj dan sifat).',
+        },
+        keyPoints: [
+          { en: 'Al-Jazari emphasizes that practicing Tajwid is essential to avoid hidden or obvious corruption of words.', id: 'Imam Al-Jazari menegaskan bahwa penerapan tajwid menjaga bacaan dari kesalahan jelas maupun samar.' },
+        ],
+        examples: [{ arabic: 'وَالْأَخْذُ بِالتَّجْوِيدِ حَتْمٌ لَازِمُ', latin: 'Wal-akhdzu bit-tajwīdi ḥatmun lāzim', meaning: { en: 'Classic Jazariyyah principle on diligent recitation', id: 'Prinsip klasik Jazariyyah tentang ketelitian tajwid' }, focusLetterId: 'jim' }],
+      },
+      {
+        id: '12.4',
+        code: '12.4',
+        title: { en: 'Laḥn Jalī and Laḥn Khafī', id: 'Lahn Jali dan Lahn Khafi' },
+        summary: {
+          en: 'Laḥn jalī is a glaring error (wrong letter or vowel) that can alter meaning; Laḥn khafī is a subtle flaw in ghunnah, tafkhīm, or mad timing.',
+          id: 'Lahn jali adalah kesalahan nyata (huruf/harakat salah) yang bisa mengubah makna; Lahn khafi adalah kesalahan halus pada dengung, tebal-tipis, atau panjang mad.',
+        },
+        keyPoints: [
+          { en: 'Fix laḥn jalī first (letters & harakat), then refine laḥn khafī (timing & resonance).', id: 'Perbaiki lahn jali terlebih dulu, lalu sempurnakan kehalusan tajwid (lahn khafi).' },
+        ],
+        examples: [{ arabic: 'أَنْعَمْتَ vs أَنْعَمْتُ', latin: 'An‘amta vs An‘amtu', meaning: { en: 'Changing fatḥah to ḍammah shifts "You blessed" to "I blessed"', id: 'Mengubah fathah menjadi dhammah mengubah subjek makna ayat' }, focusLetterId: 'ain' }],
+      },
+      {
+        id: '12.5',
+        code: '12.5',
+        title: { en: 'Recitation Speeds (Marātibul Qirā’ah)', id: 'Tingkatan Kecepatan Membaca' },
+        summary: {
+          en: 'Three accepted tempos exist: Taḥqīq (slow learning), Tadwīr (balanced medium), and Ḥadr (fluent brisk)—all preserving exact Tajwid rules.',
+          id: 'Tiga tempo sahih: Tahqiq (lambat belajar), Tadwir (sedang seimbang), dan Hadr (cepat lancar)—semuanya tetap menjaga kaidah tajwid.',
+        },
+        keyPoints: [
+          { en: 'Beginners should practice in Taḥqīq so every makhraj and mad matures evenly.', id: 'Pemula dianjurkan berlatih dengan Tahqiq agar tiap makhraj dan mad matang merata.' },
+        ],
+        examples: [{ arabic: 'تَحْقِيق · تَدْوِير · حَدْر', latin: 'Taḥqīq · Tadwīr · Ḥadr', meaning: { en: 'Slow · Medium · Brisk (all with full Tajwid)', id: 'Pelan · Sedang · Cepat (tetap bertajwid)' }, focusLetterId: 'ha_small' }],
+      },
+      {
+        id: '12.6',
+        code: '12.6',
+        title: { en: 'Talaqqī & Mushāfahah', id: 'Talaqqi dan Musyafahah: Mengambil Bacaan Langsung dari Guru' },
+        summary: {
+          en: 'True Qur’anic recitation is transmitted orally from teacher to student (talaqqī) observing lip and mouth movements directly (mushāfahah).',
+          id: 'Bacaan Al-Qur’an diwariskan secara lisan dari guru ke murid (talaqqi) dengan menyaksikan langsung gerak mulut dan bibir (musyafahah).',
+        },
+        keyPoints: [
+          { en: 'Apps and audio help daily revision, but cannot replace correction by a qualified teacher.', id: 'Aplikasi dan audio membantu muraja‘ah harian, namun tidak menggantikan koreksi guru.' },
+        ],
+        examples: [{ arabic: 'تَلَقِّي · مُشَافَهَة', latin: 'Talaqqī · Mushāfahah', meaning: { en: 'Direct oral learning & face-to-face mouth observation', id: 'Belajar lisan langsung & tatap muka' }, focusLetterId: 'fa' }],
+      },
+      {
+        id: '12.7',
+        code: '12.7',
+        title: { en: 'Transmission Followed (Ḥafṣ ‘an ‘Āṣim)', id: 'Riwayat yang Diikuti' },
+        summary: {
+          en: 'This learning guide follows the widely taught narration of Ḥafṣ ‘an ‘Āṣim via Shāṭibiyyah (Medina mushaf conventions).',
+          id: 'Panduan ini mengikuti riwayat Hafsh ‘an ‘Ashim jalur Syathibiyyah yang umum dipakai pada Mushaf Madinah.',
+        },
+        keyPoints: [
+          { en: 'Remember: other authentic qirā’āt exist; special exceptions noted here apply to Ḥafṣ ‘an ‘Āṣim.', id: 'Perlu diingat ada qira’at sahih lainnya; pengecualian di sini berlaku pada riwayat Hafsh ‘an ‘Ashim.' },
+        ],
+        examples: [{ arabic: 'حَفْصٌ عَنْ عَاصِمٍ', latin: 'Ḥafṣ ‘an ‘Āṣim', meaning: { en: 'Most widespread global Qur’anic narration', id: 'Riwayat bacaan paling luas digunakan di dunia' }, focusLetterId: 'shad' }],
+      },
+    ],
+  },
+  {
+    number: 13,
+    id: 'ch-13-istiadzah-basmalah',
+    stageId: 'stage3',
+    menuLabel: { en: '13. Isti‘ādzah & Basmalah', id: '13. Isti‘adzah dan Basmalah' },
+    title: { en: 'Isti‘ādzah and Basmalah', id: 'Isti‘adzah dan Basmalah' },
+    arabicTitle: 'الِاسْتِعَاذَةُ · الْبَسْمَلَةُ',
+    summary: {
+      en: 'Learn the proper ways to open recitation, begin any surah (including At-Tawbah), and transition smoothly between surahs.',
+      id: 'Pelajari tata cara membuka bacaan, memulai awal surah (termasuk at-Taubah), serta menyambung peralihan antarsurah.',
+    },
+    sections: [
+      {
+        id: '13.1',
+        code: '13.1',
+        title: { en: 'Isti‘ādzah', id: 'Isti‘adzah' },
+        summary: {
+          en: 'Seeking refuge in Allah before reciting the Qur’an; recited softly in silent settings or aloud when leading recitation.',
+          id: 'Memohon perlindungan kepada Allah sebelum membaca Al-Qur’an; dibaca pelan saat sendiri/shalat atau jelas saat membaca bersama.',
+        },
+        keyPoints: [{ en: 'Keep every word crisp: avoid rushing the middle throat ‘Ain in أَعُوذُ.', id: 'Jaga artikulasi jelas: jangan tergesa pada ‘Ain di kata أَعُوذُ.' }],
+        examples: [{ arabic: 'أَعُوذُ بِاللَّهِ مِنَ الشَّيْطَانِ الرَّجِيمِ', latin: 'A‘ūdzu billāhi minash-shaiṭānir-rajīm', meaning: { en: 'Standard wording of Isti‘ādzah', id: 'Lafal standar Isti‘adzah' }, focusLetterId: 'dzal' }],
+      },
+      {
+        id: '13.2',
+        code: '13.2',
+        title: { en: 'Basmalah', id: 'Basmalah' },
+        summary: {
+          en: 'Recited at the opening of every surah except Surah At-Tawbah (9); optional in the middle of a surah.',
+          id: 'Dibaca di awal setiap surah kecuali Surah at-Taubah (9); di tengah surah hukumnya pilihan.',
+        },
+        keyPoints: [{ en: 'Keep the Lam in بِسْمِ اللَّهِ thin because it is preceded by kasrah (mī).', id: 'Baca tipis Lam pada بِسْمِ اللَّهِ karena didahului kasrah.' }],
+        examples: [{ arabic: 'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ', latin: 'Bismillāhir-raḥmānir-raḥīm', meaning: { en: 'Basmalah with thin Lam Jalalah and crisp Ḥā’', id: 'Basmalah dengan Lam Jalalah tipis dan Ha jelas' }, focusLetterId: 'ha_small' }],
+      },
+      {
+        id: '13.3',
+        code: '13.3',
+        title: { en: 'Starting at a Surah Opening', id: 'Cara Memulai Bacaan di Awal Surah' },
+        summary: {
+          en: 'Four valid combinations exist for connecting Isti‘ādzah, Basmalah, and the first verse of a surah.',
+          id: 'Ada empat cara yang sahih dalam menggabungkan Isti‘adzah, Basmalah, dan awal surah.',
+        },
+        keyPoints: [
+          { en: 'Separate all (qaṭ‘ul jamī‘), join all (waṣlul jamī‘), stop after Isti‘ādzah then join Basmalah + ayah, or join Isti‘ādzah + Basmalah then stop.', id: 'Pisah semua, sambung semua, berhenti setelah isti‘adzah lalu sambung basmalah+ayat, atau sambung isti‘adzah+basmalah lalu berhenti.' },
+        ],
+        examples: [{ arabic: 'الْحَمْدُ لِلَّهِ رَبِّ الْعَالَمِينَ', latin: 'Al-ḥamdu lillāhi rabbil-‘ālamīn', meaning: { en: 'Opening verse of Al-Fātiḥah after Basmalah', id: 'Ayat awal Al-Fatihah setelah Basmalah' }, focusLetterId: 'ha_small' }],
+      },
+      {
+        id: '13.4',
+        code: '13.4',
+        title: { en: 'Transitioning Between Surahs', id: 'Peralihan Antarsurah' },
+        summary: {
+          en: 'Between two surahs, three ways are allowed—never join the end of the previous surah with Basmalah and then stop before the new surah.',
+          id: 'Antara dua surah ada tiga cara yang boleh—jangan menyambung akhir surah dengan basmalah lalu berhenti sebelum surah baru.',
+        },
+        keyPoints: [
+          { en: 'Forbidden pattern: joining previous surah + Basmalah then pausing (makes Basmalah sound like the end of the old surah).', id: 'Cara yang dilarang: menyambung akhir surah + basmalah lalu berhenti.' },
+        ],
+        examples: [{ arabic: 'بَرَاءَةٌ (التوبة)', latin: 'At-Tawbah (no Basmalah)', meaning: { en: 'Use waqaf, saktah, or waṣl without Basmalah from Al-Anfāl', id: 'Gunakan waqaf, saktah, atau washal tanpa basmalah dari al-Anfal' }, focusLetterId: 'ba' }],
+      },
+    ],
+  },
+  {
+    number: 14,
+    id: 'ch-14-lam-sukun',
+    stageId: 'stage3',
+    menuLabel: { en: '14. Lām Sukūn Rules', id: '14. Hukum Lam Sukun' },
+    title: { en: 'Rules of Lām Sukūn', id: 'Hukum Lam Sukun' },
+    arabicTitle: 'ل · السُّكُونُ',
+    summary: {
+      en: 'Distinguish clear (iẓhār) and merged (idghām) Lām sākinah in definite articles, verbs, particles, commands, and nouns.',
+      id: 'Bedakan Lam sukun yang dibaca jelas (izhar) dan melebur (idgham) pada alif-lam, fi‘il, harf, amr, dan isim.',
+    },
+    sections: [
+      {
+        id: '14.1',
+        code: '14.1',
+        title: { en: 'Lām Ta‘rīf & Qamariyyah (Moon)', id: 'Lam Ta‘rif dan Lam Qamariyyah' },
+        summary: {
+          en: 'When ال precedes one of the 14 moon letters (ا ب غ ح ج ك و خ ف ع ق ي م ه), pronounce the Lām clearly.',
+          id: 'Ketika ال bertemu salah satu 14 huruf qamariyyah (ا ب غ ح ج ك و خ ف ع ق ي م ه), Lam dibaca jelas.',
+        },
+        keyPoints: [{ en: 'Mnemonic: ابْغِ حَجَّكَ وَخَفْ عَقِيمَهُ. Notice the sukūn written on Lām in Medina mushafs.', id: 'Rumus: ابْغِ حَجَّكَ وَخَفْ عَقِيمَهُ. Ditandai sukun pada Lam di Mushaf Madinah.' }],
+        examples: [{ arabic: 'الْقَمَرُ · الْحَمْدُ', latin: 'Al-qamaru · Al-ḥamdu', meaning: { en: 'Clear Lām sound before Qāf and Ḥā’', id: 'Lam jelas sebelum Qaf dan Ha' }, focusLetterId: 'lam' }],
+      },
+      {
+        id: '14.2',
+        code: '14.2',
+        title: { en: 'Lām Shamsiyyah (Sun)', id: 'Lam Syamsiyyah' },
+        summary: {
+          en: 'Before the remaining 14 sun letters, Lām merges completely into the next letter, which carries a tashdīd.',
+          id: 'Sebelum 14 huruf syamsiyyah lainnya, Lam dilebur penuh ke huruf berikutnya yang bertasydid.',
+        },
+        keyPoints: [{ en: 'Do not pronounce Lām at all; jump straight onto the doubled sun letter (hold ghunnah if Nūn).', id: 'Jangan ucapkan Lam; langsung masuk ke huruf tasydid (dengung 2 harakat bila Nun).' }],
+        examples: [{ arabic: 'الشَّمْسُ · النَّاسُ', latin: 'Ash-shamsu · An-nāsu', meaning: { en: 'Lām is silent; Shīn and Nūn carry tashdīd', id: 'Lam tidak dibaca; Syin dan Nun bertasydid' }, focusLetterId: 'syin' }],
+      },
+      {
+        id: '14.3',
+        code: '14.3',
+        title: { en: 'Lām Fi‘il (Verb Lām)', id: 'Lam Fi‘il' },
+        summary: {
+          en: 'A sukūn Lām inside a verb merges ONLY before Lām (ل) or Rā’ (ر); before all other letters it stays clear.',
+          id: 'Lam sukun pada kata kerja (fi‘il) hanya melebur bila bertemu Lam (ل) atau Ra (ر); selainnya jelas.',
+        },
+        keyPoints: [{ en: 'Take care not to merge Lām into Nūn (say قُلْ نَعَمْ clearly).', id: 'Berhati-hati jangan meleburkan Lam ke Nun (baca قُلْ نَعَمْ dengan jelas).' }],
+        examples: [{ arabic: 'قُل رَّبِّ · قُلْ هُوَ', latin: 'Qur-rabbi · Qul huwa', meaning: { en: 'Merged before Rā’, clear before Hā’', id: 'Melebur sebelum Ra, jelas sebelum Ha' }, focusLetterId: 'ra' }],
+      },
+      {
+        id: '14.4',
+        code: '14.4',
+        title: { en: 'Lām Ḥarf, Lām Amr & Lām Isim', id: 'Lam Harf, Lam Amr, dan Lam Isim' },
+        summary: {
+          en: 'Particle Lām (هَلْ / بَلْ) merges into ل and ر (exception: saktah on بَلْ ۜ رَانَ). Command Lām and noun Lām stay clear.',
+          id: 'Lam harf (هَلْ / بَلْ) melebur ke ل dan ر (kecuali saktah بَلْ ۜ رَانَ). Lam amr dan Lam isim selalu jelas.',
+        },
+        keyPoints: [{ en: 'In سُلْطَانٌ and أَلْوَانُكُمْ, Lām is part of the noun root and always clear.', id: 'Pada سُلْطَانٌ dan أَلْوَانُكُمْ, Lam adalah bagian kata benda dan selalu jelas.' }],
+        examples: [{ arabic: 'بَل رَّفَعَهُ · وَلْيَكْتُب', latin: 'Bar-rafa‘ahu · Walyaktub', meaning: { en: 'Merged Lām ḥarf vs clear command Lām', id: 'Lam harf melebur vs Lam amr jelas' }, focusLetterId: 'lam' }],
+      },
+    ],
+  },
+  {
+    number: 15,
+    id: 'ch-15-ghunnah',
+    stageId: 'stage3',
+    menuLabel: { en: '15. Ghunnah', id: '15. Ghunnah' },
+    title: { en: 'Doubled Nūn/Mīm & Levels of Ghunnah', id: 'Nun dan Mim Bertasydid serta Tingkatan Ghunnah' },
+    arabicTitle: 'ن · م · التَّشْدِيدُ · الْغُنَّةُ',
+    summary: {
+      en: 'Master the 2-count nasal resonance exiting Al-Khaisyum and understand its four classical intensity levels.',
+      id: 'Kuasai dengung hidung 2 harakat dari Al-Khaisyum beserta empat tingkatan kekuatannya.',
+    },
+    sections: [
+      {
+        id: '15.1',
+        code: '15.1',
+        title: { en: 'Ghunnah on Nūn & Mīm Mushaddadah', id: 'Ghunnah pada Nun dan Mim Bertasydid' },
+        summary: {
+          en: 'Every doubled Nūn (نّ) or Mīm (مّ) requires a calm, steady 2-count nasal hum.',
+          id: 'Setiap Nun bertasydid (نّ) atau Mim bertasydid (مّ) wajib didengungkan stabil 2 harakat.',
+        },
+        keyPoints: [{ en: 'Hold pressure at the tongue tip (نّ) or lips (مّ) while air vibrates steadily in the nose.', id: 'Tahan kontak di ujung lidah (نّ) atau bibir (مّ) selagi udara bergetar tenang di hidung.' }],
+        examples: [{ arabic: 'إِنَّ · ثُمَّ · عَمَّ', latin: 'Inna · Tsumma · ‘Amma', meaning: { en: 'Purest 2-count nasal hold', id: 'Dengung hidung paling jelas 2 harakat' }, focusLetterId: 'ghunnah' }],
+      },
+      {
+        id: '15.2',
+        code: '15.2',
+        title: { en: 'The Four Levels of Ghunnah', id: 'Tingkatan Ghunnah' },
+        summary: {
+          en: 'From strongest to lightest: (1) mushaddad/complete idghām, (2) ikhfā’ & iqlāb, (3) plain sākinah, (4) voweled Nūn/Mīm.',
+          id: 'Dari terkuat ke paling ringan: (1) bertasydid/idgham sempurna, (2) ikhfa & iqlab, (3) sukun jelas, (4) berharakat.',
+        },
+        keyPoints: [{ en: 'Only levels 1 and 2 are held intentionally for 2 counts; levels 3 and 4 carry brief natural resonance.', id: 'Hanya tingkat 1 dan 2 yang ditahan sengaja 2 harakat; tingkat 3 dan 4 sekadar bunyi alaminya.' }],
+        examples: [{ arabic: 'مِنْ نِعْمَةٍ · مِنْ بَعْدِ', latin: 'Min-ni‘matin · Mim-ba‘di', meaning: { en: 'Level 1 (complete merge) vs Level 2 (iqlāb)', id: 'Tingkat 1 (tasydid) vs Tingkat 2 (iqlab)' }, focusLetterId: 'ghunnah' }],
+      },
+    ],
+  },
+  {
+    number: 16,
+    id: 'ch-16-nun-sukun-tanwin',
+    stageId: 'stage3',
+    menuLabel: { en: '16. Nūn Sukūn & Tanwīn', id: '16. Nun Sukun dan Tanwin' },
+    title: { en: 'Rules of Nūn Sukūn and Tanwīn', id: 'Hukum Nun Sukun dan Tanwin' },
+    arabicTitle: 'النُّونُ السَّاكِنَةُ · التَّنْوِينُ',
+    summary: {
+      en: 'Five rules govern every Nūn sākinah (نْ) or tanwīn depending on the following letter.',
+      id: 'Lima hukum mengatur setiap Nun sukun (نْ) atau tanwin berdasarkan huruf yang mengikutinya.',
+    },
+    sections: [
+      {
+        id: '16.1',
+        code: '16.1',
+        title: { en: 'Iẓhār Ḥalqī (Clear Throat)', id: 'Izhar Halqi: Huruf dan Contohnya' },
+        summary: {
+          en: 'Before the 6 throat letters (ء ه ع ح غ خ), read Nūn/tanwīn clearly with no extended ghunnah.',
+          id: 'Bertemu 6 huruf tenggorokan (ء ه ع ح غ خ), baca Nun/tanwin jelas tanpa dengung tambahan.',
+        },
+        keyPoints: [{ en: 'Keep Nūn crisp and brief; avoid bouncing or trailing nasalization.', id: 'Baca Nun singkat dan tegas tanpa pantulan atau dengung panjang.' }],
+        examples: [{ arabic: 'مِنْ خَوْفٍ · سَمِيعٌ عَلِيمٌ', latin: 'Min khawfin · Samī‘un ‘alīm', meaning: { en: 'Clear Nūn before Khā’ and ‘Ain', id: 'Nun jelas sebelum Kha dan ‘Ain' }, focusLetterId: 'kha' }],
+      },
+      {
+        id: '16.2',
+        code: '16.2',
+        title: { en: 'Idghām Bighunnah (Merge w/ Nasal)', id: 'Idgham Bighunnah: Huruf dan Contohnya' },
+        summary: {
+          en: 'Between two words, merge Nūn/tanwīn into ي ن م و with a 2-count ghunnah.',
+          id: 'Di antara dua kata, leburkan Nun/tanwin ke huruf ي ن م و disertai dengung 2 harakat.',
+        },
+        keyPoints: [{ en: 'Within ONE word (دُنْيَا، بُنْيَانٌ، صِنْوَانٌ، قِنْوَانٌ), read clearly (iẓhār muṭlaq).', id: 'Dalam SATU kata (دُنْيَا، بُنْيَانٌ، صِنْوَانٌ، قِنْوَانٌ), wajib dibaca jelas (izhar muthlaq).' }],
+        examples: [{ arabic: 'مَن يَقُولُ · مِن وَالٍ', latin: 'May-yaqūlu · Miw-wālin', meaning: { en: 'Merge cleanly with 2-count nasal sound', id: 'Lebur lembut disertai dengung 2 harakat' }, focusLetterId: 'ghunnah' }],
+      },
+      {
+        id: '16.3',
+        code: '16.3',
+        title: { en: 'Idghām Bilāghunnah (Merge No Nasal)', id: 'Idgham Bilaghunnah: Huruf dan Contohnya' },
+        summary: {
+          en: 'Before Lām (ل) or Rā’ (ر), merge completely without any ghunnah.',
+          id: 'Sebelum Lam (ل) atau Ra (ر), leburkan penuh tanpa suara dengung hidung.',
+        },
+        keyPoints: [{ en: 'Jump smoothly onto the doubled لّ or رّ.', id: 'Masuk langsung ke Lam atau Ra bertasydid tanpa dengung.' }],
+        examples: [{ arabic: 'مِن رَّبِّهِمْ · هُدًى لِّلْمُتَّقِينَ', latin: 'Mir-rabbihim · Hudal-lil-muttaqīn', meaning: { en: 'Complete merge with zero nasal hum', id: 'Lebur sempurna tanpa dengung' }, focusLetterId: 'lam' }],
+      },
+      {
+        id: '16.4',
+        code: '16.4',
+        title: { en: 'Iqlāb (Convert to Mīm)', id: 'Iqlab: Huruf dan Contohnya' },
+        summary: {
+          en: 'Before Bā’ (ب), convert Nūn/tanwīn into a light Mīm held with 2-count ghunnah.',
+          id: 'Sebelum Ba (ب), ubah Nun/tanwin menjadi bunyi Mim ringan dengan dengung 2 harakat.',
+        },
+        keyPoints: [{ en: 'Marked by a tiny vertical Mīm (مۢ) in Medina mushafs; close lips gently without tight squeezing.', id: 'Ditandai huruf mim kecil (مۢ) pada Mushaf Madinah; rapatkan bibir lembut tanpa menekan keras.' }],
+        examples: [{ arabic: 'مِنۢ بَعْدِ · سَمِيعٌۢ بَصِيرٌ', latin: 'Mim-ba‘di · Samī‘um-baṣīr', meaning: { en: 'Nūn turns into soft nasalized Mīm before Bā’', id: 'Nun berubah menjadi Mim berdengung sebelum Ba' }, focusLetterId: 'mim' }],
+      },
+      {
+        id: '16.5',
+        code: '16.5',
+        title: { en: 'Ikhfā’ Ḥaqīqī (Concealment)', id: 'Ikhfa‘ Haqiqi: Huruf dan Contohnya' },
+        summary: {
+          en: 'Before the remaining 15 letters, conceal Nūn between clear and merged with a 2-count ghunnah shaped toward the next letter.',
+          id: 'Sebelum 15 huruf sisanya, samarkan Nun disertai dengung 2 harakat yang bersiap ke makhraj huruf berikutnya.',
+        },
+        keyPoints: [{ en: 'Ghunnah becomes thick (tafkhīm) before heavy letters (ص ض ط ظ ق) and thin before light letters.', id: 'Dengung ikut tebal sebelum huruf isti‘la (ص ض ط ظ ق) dan tipis sebelum huruf ringan.' }],
+        examples: [{ arabic: 'مِن قَبْلُ · الْإِنسَانَ', latin: 'Min qablu · Al-insān', meaning: { en: 'Thick ikhfā’ before Qāf; thin ikhfā’ before Sīn', id: 'Ikhfa tebal sebelum Qaf; ikhfa tipis sebelum Sin' }, focusLetterId: 'qaf' }],
+      },
+      {
+        id: '16.6',
+        code: '16.6',
+        title: { en: 'Nūn Sukūn in Muqaṭṭa‘ah Letters', id: 'Nun Sukun pada Huruf Muqaththa‘ah' },
+        summary: {
+          en: 'Hidden Nūn at the end of spoken letter names (Sīn, ‘Ain) follows normal Nūn sākinah rules when joining the next letter.',
+          id: 'Nun sukun di akhir pelafalan nama huruf (Sin, ‘Ain) mengikuti hukum nun sukun biasa saat disambung huruf berikutnya.',
+        },
+        keyPoints: [{ en: 'In طسم, Sīn ends in "n" before Mīm → Idghām Bighunnah (2 counts).', id: 'Pada طسم, Sin berakhir "n" bertemu Mim → Idgham Bighunnah (2 harakat).' }],
+        examples: [{ arabic: 'طسم · عسق', latin: 'Ṭā-Sīm-Mīm · ‘Aīn-Sīn-Qāf', meaning: { en: 'Idghām in طسم; ikhfā’ between ‘Ain-Sīn and Sīn-Qāf', id: 'Idgham pada طسم; ikhfa pada عسق' }, focusLetterId: 'ghunnah' }],
+      },
+    ],
+  },
+  {
+    number: 17,
+    id: 'ch-17-mim-sukun',
+    stageId: 'stage3',
+    menuLabel: { en: '17. Mīm Sukūn Rules', id: '17. Hukum Mim Sukun' },
+    title: { en: 'Rules of Mīm Sukūn', id: 'Hukum Mim Sukun' },
+    arabicTitle: 'الْمِيمُ السَّاكِنَةُ',
+    summary: {
+      en: 'Three labial rules govern every silent Mīm (مْ): Ikhfā’ Shafawī (before ب), Idghām Mīmī (before م), and Iẓhār Shafawī (all other letters).',
+      id: 'Tiga hukum bibir mengatur Mim sukun (مْ): Ikhfa Syafawi (ب), Idgham Mimi (م), dan Izhar Syafawi (huruf lain).',
+    },
+    sections: [
+      {
+        id: '17.1',
+        code: '17.1',
+        title: { en: 'Ikhfā’ Shafawī', id: 'Ikhfa‘ Syafawi' },
+        summary: { en: 'Before Bā’ (ب), hold Mīm lightly on the lips with 2-count ghunnah.', id: 'Sebelum Ba (ب), samarkan Mim lembut di bibir disertai dengung 2 harakat.' },
+        keyPoints: [{ en: 'Avoid pressing lips hard or leaving a wide gap; gentle touch preserves clean resonance.', id: 'Hindari menekan bibir terlalu keras atau membuka terlalu lebar.' }],
+        examples: [{ arabic: 'تَرْمِيهِم بِحِجَارَةٍ', latin: 'Tarmīhim bi-ḥijāratin', meaning: { en: '2-count concealed Mīm before Bā’', id: 'Mim samar 2 harakat sebelum Ba' }, focusLetterId: 'mim' }],
+      },
+      {
+        id: '17.2',
+        code: '17.2',
+        title: { en: 'Idghām Mīmī (Mutamāthilain)', id: 'Idgham Mimi' },
+        summary: { en: 'Before another Mīm (م), merge both into one doubled Mīm with 2-count ghunnah.', id: 'Sebelum huruf Mim (م), leburkan menjadi satu Mim bertasydid dengan dengung 2 harakat.' },
+        keyPoints: [{ en: 'Identical letters sharing the labial nasal point merge completely.', id: 'Dua huruf sama menyatu utuh dengan dengung mantap.' }],
+        examples: [{ arabic: 'لَهُم مَّغْفِرَةٌ', latin: 'Lahum-maghfiratun', meaning: { en: 'Smooth doubled Mīm with 2-count ghunnah', id: 'Mim bertasydid dengung 2 harakat' }, focusLetterId: 'mim' }],
+      },
+      {
+        id: '17.3',
+        code: '17.3',
+        title: { en: 'Iẓhār Shafawī', id: 'Izhar Syafawi' },
+        summary: { en: 'Before the remaining 26 letters, pronounce Mīm clearly without lengthening ghunnah.', id: 'Sebelum 26 huruf sisanya, baca Mim jelas tanpa memanjangkan dengung.' },
+        keyPoints: [{ en: 'Be extra careful before Wāw (و) and Fā’ (ف)—do not conceal Mīm into them.', id: 'Hati-hati ekstra sebelum Wau (و) dan Fa (ف) agar Mim tidak ikut samar.' }],
+        examples: [{ arabic: 'عَلَيْهِمْ وَلَا', latin: '‘Alaihim wa lā', meaning: { en: 'Keep Mīm distinct before Wāw', id: 'Jaga Mim tetap jelas sebelum Wau' }, focusLetterId: 'fa' }],
+      },
+      {
+        id: '17.4',
+        code: '17.4',
+        title: { en: 'Common Mīm Sukūn Mistakes', id: 'Kesalahan Umum saat Membaca Mim Sukun' },
+        summary: { en: 'Prevent lingering nasalization on Iẓhār Shafawī and keep lip contact balanced.', id: 'Hindari menahan dengung pada Izhar Syafawi dan jaga keseimbangan kontak bibir.' },
+        keyPoints: [{ en: 'Check وَهُمْ فِيهَا—lift the lower lip cleanly into the upper teeth for Fā’ right after Mīm.', id: 'Latih وَهُمْ فِيهَا—pindahkan bibir bawah ke gigi seri atas untuk Fa segera sesudah Mim.' }],
+        examples: [{ arabic: 'وَهُمْ فِيهَا', latin: 'Wa hum fīhā', meaning: { en: 'Sharp separation between Mīm and Fā’', id: 'Pemisahan jelas antara Mim dan Fa' }, focusLetterId: 'fa' }],
+      },
+    ],
+  },
+  {
+    number: 18,
+    id: 'ch-18-tafkhim-tarqiq',
+    stageId: 'stage3',
+    menuLabel: { en: '18. Tafkhīm & Tarqīq', id: '18. Tafkhim dan Tarqiq' },
+    title: { en: 'Heavy & Light Letters (Tafkhīm & Tarqīq)', id: 'Tafkhim dan Tarqiq (Tebal-Tipis)' },
+    arabicTitle: 'التَّفْخِيمُ · التَّرْقِيقُ',
+    summary: {
+      en: 'Control oral fullness by understanding permanently heavy letters, permanently light letters, adaptive Alif, and Lām Jalālah.',
+      id: 'Atur tebal-tipis suara melalui kelompok huruf selalu tebal, selalu tipis, Alif mad, serta Lam Jalalah.',
+    },
+    sections: [
+      {
+        id: '18.1',
+        code: '18.1',
+        title: { en: 'Always-Heavy Letters & Levels', id: 'Huruf yang Selalu Tebal dan Tingkatan Tafkhim-nya' },
+        summary: { en: 'The seven isti‘lā’ letters (خ ص ض غ ط ق ظ) are always heavy, strongest on fatḥah+Alif and lightest on kasrah.', id: 'Tujuh huruf isti‘la (خ ص ض غ ط ق ظ) selalu tebal, paling kuat saat fathah+Alif dan teringan saat kasrah.' },
+        keyPoints: [{ en: 'Five ranks: fatḥah+Alif > fatḥah > ḍammah > sukūn > kasrah.', id: 'Lima tingkat: fathah+Alif > fathah > dhammah > sukun > kasrah.' }],
+        examples: [{ arabic: 'قَالَ · قُلْ · قِيلَ', latin: 'Qāla · Qul · Qīla', meaning: { en: 'Strongest, medium, and lightest Tafkhīm on Qāf', id: 'Tebal terkuat, sedang, dan teringan pada Qaf' }, focusLetterId: 'qaf' }],
+      },
+      {
+        id: '18.2',
+        code: '18.2',
+        title: { en: 'Always-Light Letters', id: 'Huruf yang Selalu Tipis' },
+        summary: { en: 'All istifāl letters remain thin except Alif mad, Lām Jalālah, and Rā’ when conditions require thickness.', id: 'Semua huruf istifal selalu tipis kecuali Alif mad, Lam Jalalah, dan Ra pada kondisi tertentu.' },
+        keyPoints: [{ en: 'Protect thin letters standing right beside heavy letters (e.g., أَ in أَصْحَابِ, مَ in مَخْمَصَة).', id: 'Jaga huruf tipis yang berdampingan dengan huruf tebal (mis. Hamzah pada أَصْحَابِ).' }],
+        examples: [{ arabic: 'وَلَا الضَّالِّينَ', latin: 'Wa laḍ-ḍāllīn', meaning: { en: 'Keep Lām thin before thick Ḍād', id: 'Jaga Lam tetap tipis sebelum Dhad tebal' }, focusLetterId: 'lam' }],
+      },
+      {
+        id: '18.3',
+        code: '18.3',
+        title: { en: 'Alif Mad Follows Previous Letter', id: 'Alif Mad: Mengikuti Huruf Sebelumnya' },
+        summary: { en: 'Alif mad copies the thickness or thinness of the letter immediately before it.', id: 'Alif mad selalu mengikuti tebal atau tipis huruf sebelumnya.' },
+        keyPoints: [{ en: 'Heavy before Alif → heavy Alif (طَا، صَا). Thin before Alif → thin Alif (تَا، سَا).', id: 'Tebal sebelumnya → Alif tebal (طَا، صَا). Tipis sebelumnya → Alif tipis (تَا، سَا).' }],
+        examples: [{ arabic: 'قَالَ vs كَانَ', latin: 'Qāla vs Kāna', meaning: { en: 'Thick Alif after Qāf vs thin Alif after Kāf', id: 'Alif tebal setelah Qaf vs tipis setelah Kaf' }, focusLetterId: 'mad_alif' }],
+      },
+      {
+        id: '18.4',
+        code: '18.4',
+        title: { en: 'Lām Jalālah (In Name of Allah)', id: 'Lam Jalalah: Kapan Dibaca Tebal dan Kapan Tipis' },
+        summary: { en: 'Heavy after fatḥah or ḍammah; thin after kasrah.', id: 'Tebal bila didahului fathah atau dhammah; tipis bila didahului kasrah.' },
+        keyPoints: [{ en: 'Check the vowel right before the word اللَّه every time you start or join.', id: 'Selalu lihat harakat tepat sebelum lafal اللَّه.' }],
+        examples: [{ arabic: 'هُوَ اللَّهُ · بِسْمِ اللَّهِ', latin: 'Huwallāh (thick) · Bismillāh (thin)', meaning: { en: 'Heavy after fatḥah, light after kasrah', id: 'Tebal setelah fathah, tipis setelah kasrah' }, focusLetterId: 'lam' }],
+      },
+    ],
+  },
+  {
+    number: 19,
+    id: 'ch-19-hukum-ra',
+    stageId: 'stage3',
+    menuLabel: { en: '19. Rules of Rā’', id: '19. Hukum Ra' },
+    title: { en: 'Rules of the Letter Rā’', id: 'Hukum Ra' },
+    arabicTitle: 'ر',
+    summary: {
+      en: 'Learn when Rā’ is pronounced heavy (tafkhīm), light (tarqīq), or allowed both ways (jawāzul wajhain).',
+      id: 'Pelajari kapan Ra dibaca tebal (tafkhim), tipis (tarqiq), atau boleh keduanya (jawazul wajhain).',
+    },
+    sections: [
+      {
+        id: '19.1',
+        code: '19.1',
+        title: { en: 'Thick Rā’ (Tafkhīm)', id: 'Ra Dibaca Tebal' },
+        summary: { en: 'Rā’ is heavy with fatḥah/ḍammah, or when sākinah following fatḥah, ḍammah, or Hamzatul Waṣl.', id: 'Ra dibaca tebal saat berharakat fathah/dhammah, atau sukun setelah fathah, dhammah, maupun hamzah washal.' },
+        keyPoints: [{ en: 'Also heavy when sākinah after original kasrah followed by an un-kasrahed isti‘lā’ letter in the same word (قِرْطَاسٍ، مِرْصَادًا).', id: 'Juga tebal saat sukun setelah kasrah asli bertemu huruf isti‘la tak berkasrah dalam satu kata (قِرْطَاسٍ).' }],
+        examples: [{ arabic: 'رَبَّنَا · قُرْآنٌ · مِرْصَادًا', latin: 'Rabbanā · Qur’ānun · Mirṣādan', meaning: { en: 'Classic cases of thick Rā’', id: 'Contoh utama Ra tebal' }, focusLetterId: 'ra' }],
+      },
+      {
+        id: '19.2',
+        code: '19.2',
+        title: { en: 'Light Rā’ (Tarqīq)', id: 'Ra Dibaca Tipis' },
+        summary: { en: 'Rā’ is light with kasrah, or when sākinah after an original kasrah (without an isti‘lā’ letter after it) or after a Yā’ sākinah.', id: 'Ra dibaca tipis saat kasrah, sukun setelah kasrah asli tanpa huruf isti‘la, atau setelah Ya sukun saat waqaf.' },
+        keyPoints: [{ en: 'Avoid over-trilling Rā’ (limit to a single gentle tap).', id: 'Hindari getaran berlebih pada Ra (cukup satu getaran terkendali).' }],
+        examples: [{ arabic: 'رِزْقًا · فِرْعَوْنَ · خَبِيرٌ', latin: 'Rizqan · Fir‘awna · Khabīr (stop)', meaning: { en: 'Light Rā’ in three common patterns', id: 'Ra tipis dalam tiga pola umum' }, focusLetterId: 'ra' }],
+      },
+      {
+        id: '19.3',
+        code: '19.3',
+        title: { en: 'Both Ways Allowed (Jawāzul Wajhain)', id: 'Jawazul Wajhain (Boleh Tebal dan Tipis)' },
+        summary: { en: 'A few rare Qur’anic words allow either thick or thin Rā’ under specific stopping/joining conditions.', id: 'Beberapa lafal langka membolehkan Ra dibaca tebal atau tipis sesuai kondisi washal/waqaf.' },
+        keyPoints: [{ en: 'Famous examples: فِرْقٍ (continuing), مِصْرَ (stopping), and الْقِطْرِ (stopping).', id: 'Contoh terkenal: فِرْقٍ (washal), مِصْرَ (waqaf), dan الْقِطْرِ (waqaf).' }],
+        examples: [{ arabic: 'فِرْقٍ · مِصْرَ · الْقِطْرِ', latin: 'Firqin · Miṣra · Al-qiṭri', meaning: { en: 'Authentic words permitting both options', id: 'Lafal yang membolehkan tebal maupun tipis' }, focusLetterId: 'ra' }],
+      },
+    ],
+  },
+];
