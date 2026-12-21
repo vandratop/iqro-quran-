@@ -217,6 +217,19 @@ export type FirebaseAdminDiagnostic =
   | 'MISSING_CLIENT_EMAIL'
   | 'INVALID_KEY';
 
+export interface FirebaseAdminConfigSummary {
+  hasServiceAccountJson: boolean;
+  hasClientEmail: boolean;
+  hasPrivateKey: boolean;
+  hasProjectIdOverride: boolean;
+  hasDatabaseIdOverride: boolean;
+  serviceAccountJsonValid: boolean;
+  privateKeyValid: boolean;
+  projectId: string;
+  databaseId: string;
+  runtimeError?: string | null;
+}
+
 export interface GuruNgajiAdminRecord {
   recordId: string;
   uid: string;
@@ -281,6 +294,8 @@ export async function fetchAdminDevUsers(): Promise<{
   relationships: TeacherStudentRelationship[];
   storageSource?: 'firestore' | 'local_store';
   firestoreDiagnostic?: FirebaseAdminDiagnostic;
+  firestoreRuntimeError?: string | null;
+  firestoreConfigSummary?: FirebaseAdminConfigSummary;
 }> {
   if (!inMemoryAdminDevToken) {
     throw new AccountApiError('ADMIN_UNAUTHORIZED', 'Admin session required.', 401);
@@ -300,6 +315,8 @@ export async function fetchAdminDevUsers(): Promise<{
     relationships: TeacherStudentRelationship[];
     storageSource?: 'firestore' | 'local_store';
     firestoreDiagnostic?: FirebaseAdminDiagnostic;
+    firestoreRuntimeError?: string | null;
+    firestoreConfigSummary?: FirebaseAdminConfigSummary;
   }>(res);
 }
 
@@ -307,6 +324,7 @@ export async function fetchAdminDevGuruNgajiRecords(): Promise<{
   records: GuruNgajiAdminRecord[];
   storageSource?: 'firestore' | 'local_store';
   firestoreDiagnostic?: FirebaseAdminDiagnostic;
+  firestoreRuntimeError?: string | null;
 }> {
   if (!inMemoryAdminDevToken) {
     throw new AccountApiError('ADMIN_UNAUTHORIZED', 'Admin session required.', 401);
@@ -324,6 +342,7 @@ export async function fetchAdminDevGuruNgajiRecords(): Promise<{
     records: GuruNgajiAdminRecord[];
     storageSource?: 'firestore' | 'local_store';
     firestoreDiagnostic?: FirebaseAdminDiagnostic;
+    firestoreRuntimeError?: string | null;
   }>(res);
 }
 
