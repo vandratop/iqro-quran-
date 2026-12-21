@@ -408,7 +408,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({ isLoggedIn, handleLogout }) => 
                 setInstallPrompt={setInstallPrompt} // NEW: Pass setInstallPrompt
              />}
             <main className="flex-1 min-w-0 w-full max-w-full p-3 sm:p-4 md:p-6 pb-24 md:pb-8">
-              <div className="h-full min-w-0 w-full" style={zoom !== 1 ? { zoom } : undefined}>
+              <div className="h-full min-w-0 w-full" style={zoom !== 1 ? { fontSize: `${Math.round(zoom * 100)}%` } : undefined}>
                 <Outlet />
               </div>
             </main>
@@ -464,7 +464,7 @@ const Header: React.FC<HeaderProps> = ({ onMenuClick, onSettingsClick, onOpenGui
     };
 
     return (
-        <header dir={isRTL ? 'rtl' : 'ltr'} className="sticky top-0 w-full bg-soft-white dark:bg-dark-blue z-40 flex items-center justify-between gap-1.5 sm:gap-2 px-2.5 py-2.5 sm:p-4 border-b border-gray-200 dark:border-gray-700">
+        <header dir={isRTL ? 'rtl' : 'ltr'} className={`sticky top-0 w-full bg-soft-white dark:bg-dark-blue ${isSettingsOpen ? 'z-[70]' : 'z-40'} flex items-center justify-between gap-1.5 sm:gap-2 px-2.5 py-2.5 sm:p-4 border-b border-gray-200 dark:border-gray-700`}>
             <div className="flex items-center gap-1.5 sm:gap-3 min-w-0 flex-1 overflow-hidden">
                 <button
                   type="button"
@@ -554,16 +554,48 @@ const Header: React.FC<HeaderProps> = ({ onMenuClick, onSettingsClick, onOpenGui
 const Sidebar: React.FC<{ isSidebarOpen: boolean; setSidebarOpen: (isOpen: boolean) => void; onOpenGuide: () => void }> = ({ isSidebarOpen, setSidebarOpen, onOpenGuide }) => {
     const location = useLocation();
     const { t, isRTL } = useTranslation();
+    const [isIqroMenuOpen, setIsIqroMenuOpen] = useState<boolean>(() =>
+      location.pathname.startsWith('/iqro') ||
+      location.pathname.startsWith('/progres-belajar') ||
+      location.pathname.startsWith('/setoran-berhadiah')
+    );
+    const [isMushafMenuOpen, setIsMushafMenuOpen] = useState<boolean>(() =>
+      location.pathname.startsWith('/mushaf') ||
+      location.pathname.startsWith('/surah') ||
+      location.pathname.startsWith('/juz') ||
+      location.pathname.startsWith('/tafsir')
+    );
     const [isMurotalMenuOpen, setIsMurotalMenuOpen] = useState<boolean>(() =>
       location.pathname.startsWith('/murotal')
+    );
+    const [isDoaMenuOpen, setIsDoaMenuOpen] = useState<boolean>(() =>
+      location.pathname.startsWith('/doa')
     );
     const [isDonationMenuOpen, setIsDonationMenuOpen] = useState<boolean>(() =>
       location.pathname.startsWith('/donation')
     );
 
     useEffect(() => {
+      if (
+        location.pathname.startsWith('/iqro') ||
+        location.pathname.startsWith('/progres-belajar') ||
+        location.pathname.startsWith('/setoran-berhadiah')
+      ) {
+        setIsIqroMenuOpen(true);
+      }
+      if (
+        location.pathname.startsWith('/mushaf') ||
+        location.pathname.startsWith('/surah') ||
+        location.pathname.startsWith('/juz') ||
+        location.pathname.startsWith('/tafsir')
+      ) {
+        setIsMushafMenuOpen(true);
+      }
       if (location.pathname.startsWith('/murotal')) {
         setIsMurotalMenuOpen(true);
+      }
+      if (location.pathname.startsWith('/doa')) {
+        setIsDoaMenuOpen(true);
       }
       if (location.pathname.startsWith('/donation')) {
         setIsDonationMenuOpen(true);
@@ -575,16 +607,12 @@ const Sidebar: React.FC<{ isSidebarOpen: boolean; setSidebarOpen: (isOpen: boole
 
     const navItems = [
         { path: '/', icon: HomeIcon, label: t('dashboard' as TranslationKeys) },
-        { path: '/mushaf', icon: BookOpen, label: t('mushaf' as TranslationKeys) },
-        { path: '/iqro', icon: SpeakingHeadIcon, label: t('learnIqro' as TranslationKeys) },
-        { path: '/progres-belajar', icon: BarChart3, label: t('learningProgress' as TranslationKeys) },
+        { path: '/iqro', icon: SpeakingHeadIcon, label: t('learnIqro' as TranslationKeys), isIqroDropdown: true },
         { path: '/guru-ngaji', icon: GraduationCap, label: t('guruNgajiNav' as TranslationKeys) },
+        { path: '/mushaf', icon: BookOpen, label: t('mushaf' as TranslationKeys), isMushafDropdown: true },
         { path: '/murotal', icon: Headphones, label: t('murotal' as TranslationKeys), isMurotalDropdown: true },
-        { path: '/tafsir', icon: BookOpen, label: t('tafsir' as TranslationKeys) },
-        { path: '/doa', icon: BookHeart, label: t('prayers' as TranslationKeys) },
+        { path: '/doa', icon: BookHeart, label: t('prayers' as TranslationKeys), isDoaDropdown: true },
         { path: '/ai-lab', icon: AskIqdSvgIcon, label: t('aiLabNav' as TranslationKeys) },
-        { path: '/setoran-berhadiah', icon: Award, label: t('setoranBerhadiah' as TranslationKeys) }, // NEW: Setoran Berhadiah
-        { path: '/doa-keluarga', icon: Users, label: t('familyPrayer' as TranslationKeys) },
     ];
 
     const staticItems = [
@@ -635,7 +663,183 @@ const Sidebar: React.FC<{ isSidebarOpen: boolean; setSidebarOpen: (isOpen: boole
               <nav className="p-3 sm:p-4 flex-grow overflow-y-auto">
                 <ul className="space-y-1">
                     {navItems.map(item => {
-                        if (item.isMurotalDropdown) {
+                        if ('isIqroDropdown' in item && item.isIqroDropdown) {
+                          const isIqroActive =
+                            location.pathname.startsWith('/iqro') ||
+                            location.pathname.startsWith('/progres-belajar') ||
+                            location.pathname.startsWith('/setoran-berhadiah');
+                          return (
+                            <li key={item.path}>
+                              <button
+                                type="button"
+                                onClick={() => setIsIqroMenuOpen(prev => !prev)}
+                                aria-expanded={isIqroMenuOpen}
+                                className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg transition-colors min-h-[44px] text-start ${isIqroActive ? 'bg-emerald-light/30 text-emerald-dark dark:bg-emerald-dark/50 dark:text-white' : 'hover:bg-gray-100 dark:hover:bg-gray-700'}`}
+                              >
+                                <span className="flex items-center gap-3 min-w-0">
+                                  <item.icon className="w-5 text-center text-xl shrink-0" />
+                                  <span className="font-medium leading-snug break-words min-w-0">{item.label}</span>
+                                </span>
+                                <ChevronDown className={`h-4 w-4 shrink-0 transition-transform duration-200 ${isIqroMenuOpen ? 'rotate-180' : ''}`} />
+                              </button>
+                              {isIqroMenuOpen && (
+                                <ul className={`mt-1 space-y-1 ${isRTL ? 'pr-7' : 'pl-7'}`}>
+                                  <li>
+                                    <Link
+                                      to="/iqro"
+                                      onClick={() => setSidebarOpen(false)}
+                                      className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors min-h-[40px] ${
+                                        location.pathname.startsWith('/iqro')
+                                          ? 'bg-emerald-dark text-white font-bold shadow-sm'
+                                          : 'text-slate-700 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-gray-700 font-medium'
+                                      }`}
+                                    >
+                                      <BookOpen className="h-4 w-4 shrink-0" />
+                                      <span className="truncate">{t('learnIqro' as TranslationKeys)}</span>
+                                    </Link>
+                                  </li>
+                                  <li>
+                                    <Link
+                                      to="/progres-belajar"
+                                      onClick={() => setSidebarOpen(false)}
+                                      className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors min-h-[40px] ${
+                                        location.pathname.startsWith('/progres-belajar')
+                                          ? 'bg-emerald-dark text-white font-bold shadow-sm'
+                                          : 'text-slate-700 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-gray-700 font-medium'
+                                      }`}
+                                    >
+                                      <BarChart3 className="h-4 w-4 shrink-0" />
+                                      <span className="truncate">{t('learningProgress' as TranslationKeys)}</span>
+                                    </Link>
+                                  </li>
+                                  <li>
+                                    <Link
+                                      to="/setoran-berhadiah"
+                                      onClick={() => setSidebarOpen(false)}
+                                      className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors min-h-[40px] ${
+                                        location.pathname.startsWith('/setoran-berhadiah')
+                                          ? 'bg-emerald-dark text-white font-bold shadow-sm'
+                                          : 'text-slate-700 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-gray-700 font-medium'
+                                      }`}
+                                    >
+                                      <Award className="h-4 w-4 shrink-0" />
+                                      <span className="truncate">{t('setoranBerhadiah' as TranslationKeys)}</span>
+                                    </Link>
+                                  </li>
+                                </ul>
+                              )}
+                            </li>
+                          );
+                        }
+                        if ('isMushafDropdown' in item && item.isMushafDropdown) {
+                          const isMushafActive =
+                            location.pathname.startsWith('/mushaf') ||
+                            location.pathname.startsWith('/surah') ||
+                            location.pathname.startsWith('/juz') ||
+                            location.pathname.startsWith('/tafsir');
+                          return (
+                            <li key={item.path}>
+                              <button
+                                type="button"
+                                onClick={() => setIsMushafMenuOpen(prev => !prev)}
+                                aria-expanded={isMushafMenuOpen}
+                                className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg transition-colors min-h-[44px] text-start ${isMushafActive ? 'bg-emerald-light/30 text-emerald-dark dark:bg-emerald-dark/50 dark:text-white' : 'hover:bg-gray-100 dark:hover:bg-gray-700'}`}
+                              >
+                                <span className="flex items-center gap-3 min-w-0">
+                                  <item.icon className="h-5 w-5 shrink-0" />
+                                  <span className="font-medium leading-snug break-words min-w-0">{item.label}</span>
+                                </span>
+                                <ChevronDown className={`h-4 w-4 shrink-0 transition-transform duration-200 ${isMushafMenuOpen ? 'rotate-180' : ''}`} />
+                              </button>
+                              {isMushafMenuOpen && (
+                                <ul className={`mt-1 space-y-1 ${isRTL ? 'pr-7' : 'pl-7'}`}>
+                                  <li>
+                                    <Link
+                                      to="/mushaf"
+                                      onClick={() => setSidebarOpen(false)}
+                                      className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors min-h-[40px] ${
+                                        location.pathname.startsWith('/mushaf') ||
+                                        location.pathname.startsWith('/surah') ||
+                                        location.pathname.startsWith('/juz')
+                                          ? 'bg-emerald-dark text-white font-bold shadow-sm'
+                                          : 'text-slate-700 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-gray-700 font-medium'
+                                      }`}
+                                    >
+                                      <BookOpen className="h-4 w-4 shrink-0" />
+                                      <span className="truncate">{t('mushaf' as TranslationKeys)}</span>
+                                    </Link>
+                                  </li>
+                                  <li>
+                                    <Link
+                                      to="/tafsir"
+                                      onClick={() => setSidebarOpen(false)}
+                                      className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors min-h-[40px] ${
+                                        location.pathname.startsWith('/tafsir')
+                                          ? 'bg-emerald-dark text-white font-bold shadow-sm'
+                                          : 'text-slate-700 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-gray-700 font-medium'
+                                      }`}
+                                    >
+                                      <FileText className="h-4 w-4 shrink-0" />
+                                      <span className="truncate">{t('tafsir' as TranslationKeys)}</span>
+                                    </Link>
+                                  </li>
+                                </ul>
+                              )}
+                            </li>
+                          );
+                        }
+                        if ('isDoaDropdown' in item && item.isDoaDropdown) {
+                          const isDoaActive = location.pathname.startsWith('/doa');
+                          return (
+                            <li key={item.path}>
+                              <button
+                                type="button"
+                                onClick={() => setIsDoaMenuOpen(prev => !prev)}
+                                aria-expanded={isDoaMenuOpen}
+                                className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg transition-colors min-h-[44px] text-start ${isDoaActive ? 'bg-emerald-light/30 text-emerald-dark dark:bg-emerald-dark/50 dark:text-white' : 'hover:bg-gray-100 dark:hover:bg-gray-700'}`}
+                              >
+                                <span className="flex items-center gap-3 min-w-0">
+                                  <item.icon className="h-5 w-5 shrink-0" />
+                                  <span className="font-medium leading-snug break-words min-w-0">{item.label}</span>
+                                </span>
+                                <ChevronDown className={`h-4 w-4 shrink-0 transition-transform duration-200 ${isDoaMenuOpen ? 'rotate-180' : ''}`} />
+                              </button>
+                              {isDoaMenuOpen && (
+                                <ul className={`mt-1 space-y-1 ${isRTL ? 'pr-7' : 'pl-7'}`}>
+                                  <li>
+                                    <Link
+                                      to="/doa"
+                                      onClick={() => setSidebarOpen(false)}
+                                      className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors min-h-[40px] ${
+                                        location.pathname === '/doa'
+                                          ? 'bg-emerald-dark text-white font-bold shadow-sm'
+                                          : 'text-slate-700 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-gray-700 font-medium'
+                                      }`}
+                                    >
+                                      <BookHeart className="h-4 w-4 shrink-0" />
+                                      <span className="truncate">{t('prayers' as TranslationKeys)}</span>
+                                    </Link>
+                                  </li>
+                                  <li>
+                                    <Link
+                                      to="/doa-keluarga"
+                                      onClick={() => setSidebarOpen(false)}
+                                      className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors min-h-[40px] ${
+                                        location.pathname.startsWith('/doa-keluarga')
+                                          ? 'bg-emerald-dark text-white font-bold shadow-sm'
+                                          : 'text-slate-700 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-gray-700 font-medium'
+                                      }`}
+                                    >
+                                      <Users className="h-4 w-4 shrink-0" />
+                                      <span className="truncate">{t('familyPrayer' as TranslationKeys)}</span>
+                                    </Link>
+                                  </li>
+                                </ul>
+                              )}
+                            </li>
+                          );
+                        }
+                        if ('isMurotalDropdown' in item && item.isMurotalDropdown) {
                           const isMurotalActive = location.pathname.startsWith('/murotal');
                           return (
                             <li key={item.path}>
