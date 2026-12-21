@@ -43,7 +43,7 @@ if ('serviceWorker' in navigator) {
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (refreshing) return;
       refreshing = true;
-      const reloadKey = 'iqro_sw_reloaded_v16';
+      const reloadKey = 'iqro_sw_reloaded_v18';
       try {
         if (!sessionStorage.getItem(reloadKey)) {
           sessionStorage.setItem(reloadKey, '1');
