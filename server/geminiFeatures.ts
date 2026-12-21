@@ -1355,18 +1355,24 @@ export async function handleTranslateRequest(req: ApiRequest, res: ApiResponse) 
     ].join("\n");
 
     const runTranslate = async (model: string, useLowThinking: boolean) =>
-      withGeminiRetry(
-        () =>
-          ai.models.generateContent({
-            model,
-            contents: prompt,
-            config: {
-              responseMimeType: "application/json",
-              ...(useLowThinking ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } } : {}),
-            },
-          }),
-        2
+      ai.models.generateContent({
+        model,
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+          ...(useLowThinking ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } } : {}),
+        },
+      });
+
+    if (isPaidModelInCooldown()) {
+      res.status(429).json(
+        buildQuotaPayload(authMode, {
+          unavailable: true,
+          translations: null,
+        })
       );
+      return;
+    }
 
     let response;
     try {
@@ -1374,8 +1380,19 @@ export async function handleTranslateRequest(req: ApiRequest, res: ApiResponse) 
     } catch (primaryErr: unknown) {
       const parsedErr = parseServerGeminiError(primaryErr, "Translation error", authMode);
       if ((parsedErr.status === 429 || parsedErr.status === 503) && !isPaidModelInCooldown()) {
-        response = await runTranslate("gemini-4-hydrogen", true);
+        try {
+          response = await runTranslate("gemini-4-hydrogen", true);
+        } catch (fallbackErr: unknown) {
+          const parsedFallback = parseServerGeminiError(fallbackErr, "Translation error", authMode);
+          if (parsedFallback.quotaExceeded) {
+            markPaidQuotaCooldown();
+          }
+          throw fallbackErr;
+        }
       } else {
+        if (parsedErr.quotaExceeded) {
+          markPaidQuotaCooldown();
+        }
         throw primaryErr;
       }
     }
@@ -1419,11 +1436,20 @@ export async function handleTranslateRequest(req: ApiRequest, res: ApiResponse) 
       });
       return;
     }
-    console.error("Server Gemini translation error:", parsed.message);
     if (parsed.quotaExceeded) {
-      res.status(429).json(buildQuotaPayload(authMode, { translations: null }));
+      markPaidQuotaCooldown();
+      console.warn(
+        `[Gemini] Translation quota limited (${authMode}); returning graceful fallback signal.`
+      );
+      res.status(429).json(
+        buildQuotaPayload(authMode, {
+          unavailable: true,
+          translations: null,
+        })
+      );
       return;
     }
+    console.error("Server Gemini translation error:", parsed.message);
     res.status(parsed.status).json({ error: parsed.message, code: parsed.code });
   }
 }
