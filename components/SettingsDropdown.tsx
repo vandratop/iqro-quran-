@@ -128,7 +128,7 @@ const SettingsDropdown: React.FC<SettingsDropdownProps> = ({
     <>
       {/* Translucent backdrop prevents settings panel from visually bleeding into underlying dashboard cards */}
       <div
-        className="fixed inset-0 bg-slate-900/30 backdrop-blur-sm z-[55]"
+        className="fixed inset-0 bg-slate-900/35 backdrop-blur-sm z-[65]"
         style={{ zoom: 1 }}
         onClick={onClose}
         aria-hidden="true"
@@ -142,7 +142,7 @@ const SettingsDropdown: React.FC<SettingsDropdownProps> = ({
         aria-label={t('openSettings')}
         className={`fixed sm:absolute top-[64px] sm:top-full inset-x-3 sm:inset-x-auto ${
           isRTL ? 'sm:left-0' : 'sm:right-0'
-        } sm:mt-2 mx-auto sm:mx-0 w-auto sm:w-80 max-w-[350px] max-h-[min(82dvh,36rem)] overflow-y-auto overscroll-contain scroll-smooth bg-soft-white dark:bg-dark-blue-card rounded-2xl shadow-2xl p-4 z-[60] border border-gray-200 dark:border-gray-700 animate-fade-in`}
+        } sm:mt-2 mx-auto sm:mx-0 w-auto sm:w-80 max-w-[350px] max-h-[min(82dvh,36rem)] overflow-y-auto overscroll-contain scroll-smooth bg-soft-white dark:bg-dark-blue-card rounded-2xl shadow-2xl p-4 z-[70] border border-gray-200 dark:border-gray-700 animate-fade-in`}
       >
         <div className="flex items-center justify-between gap-2 pb-2 border-b border-gray-200/80 dark:border-gray-700/80">
           <div className="flex items-center gap-2 min-w-0">
