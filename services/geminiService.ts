@@ -264,22 +264,74 @@ const buildTranslationChunks = (
 };
 
 let translationApiUnavailable = false;
+let translationCooldownUntil = 0;
+let lastTranslationCooldownWarnAt = 0;
 
-export const isTranslationApiAvailable = (): boolean => !translationApiUnavailable;
+const TRANSLATION_COOLDOWN_MS = 60 * 1000;
+
+export const isTranslationApiAvailable = (): boolean =>
+  !translationApiUnavailable && Date.now() >= translationCooldownUntil;
+
+const isQuotaOrLoginError = (err: unknown): boolean => {
+  const errObj = err as {
+    status?: number;
+    code?: string;
+    quotaExceeded?: boolean;
+    requiresGoogleLogin?: boolean;
+    message?: string;
+  } | null;
+  if (!errObj) return false;
+  return Boolean(
+    errObj.status === 429 ||
+      errObj.quotaExceeded ||
+      errObj.requiresGoogleLogin ||
+      errObj.code === 'QUOTA_LIMITED' ||
+      errObj.code === 'RESOURCE_EXHAUSTED' ||
+      (typeof errObj.message === 'string' &&
+        /rate limit|quota|resource_exhausted|google \/ gmail login/i.test(errObj.message))
+  );
+};
 
 const isNonRetryableHttpStatus = (err: unknown): boolean => {
   const status = (err as { status?: number } | null)?.status;
-  return status === 400 || status === 401 || status === 403 || status === 404;
+  return (
+    status === 400 ||
+    status === 401 ||
+    status === 403 ||
+    status === 404 ||
+    status === 429 ||
+    isQuotaOrLoginError(err)
+  );
+};
+
+const markTranslationCooldown = (err?: unknown) => {
+  const errObj = err as { requiresGoogleLogin?: boolean } | null;
+  translationCooldownUntil = Date.now() + TRANSLATION_COOLDOWN_MS;
+  if (errObj?.requiresGoogleLogin) {
+    // Still use cooldown so a guest who signs in with Google during the session can retry later
+    return;
+  }
+};
+
+const createUnavailableTranslationError = () => {
+  const inCooldown = !translationApiUnavailable && Date.now() < translationCooldownUntil;
+  const err = new Error(
+    inCooldown
+      ? 'Translation quota cooldown active; using local fallback strings.'
+      : 'Translation API unavailable'
+  ) as Error & { status?: number; quotaExceeded?: boolean; code?: string };
+  err.status = inCooldown ? 429 : 403;
+  err.quotaExceeded = inCooldown;
+  err.code = inCooldown ? 'QUOTA_LIMITED' : undefined;
+  return err;
 };
 
 const translateChunk = async (
   chunk: Record<string, string>,
   targetLanguage: string
 ): Promise<Record<string, string>> => {
-  if (translationApiUnavailable) {
-    const err = new Error('Translation API unavailable') as Error & { status?: number };
-    err.status = 403;
-    throw err;
+  if (!isTranslationApiAvailable()) {
+    throw createUnavailableTranslationError();
   }
 
   const { headers } = await buildGeminiRequestHeaders();
@@ -291,18 +343,34 @@ const translateChunk = async (
 
   if (response.status === 401 || response.status === 403) {
     translationApiUnavailable = true;
+  } else if (response.status === 429) {
+    markTranslationCooldown();
   }
 
   const data = await parseJsonResponse<{
     translations?: Record<string, string>;
     unavailable?: boolean;
+    quotaExceeded?: boolean;
+    requiresGoogleLogin?: boolean;
     message?: string;
   }>(response, 'Translation API');
 
   if (data?.unavailable) {
-    translationApiUnavailable = true;
-    const err = new Error(data.message || 'Translation API unavailable') as Error & { status?: number };
-    err.status = 403;
+    if (data.quotaExceeded || data.requiresGoogleLogin) {
+      markTranslationCooldown(data);
+    } else {
+      translationApiUnavailable = true;
+    }
+    const err = new Error(data.message || 'Translation API unavailable') as Error & {
+      status?: number;
+      quotaExceeded?: boolean;
+      requiresGoogleLogin?: boolean;
+      code?: string;
+    };
+    err.status = data.quotaExceeded || data.requiresGoogleLogin ? 429 : 403;
+    err.quotaExceeded = Boolean(data.quotaExceeded);
+    err.requiresGoogleLogin = Boolean(data.requiresGoogleLogin);
+    err.code = data.quotaExceeded ? 'QUOTA_LIMITED' : undefined;
     throw err;
   }
 
@@ -319,14 +387,20 @@ const translateChunkWithRecovery = async (
   try {
     return await translateChunk(chunk, targetLanguage);
   } catch (firstErr) {
-    if (isNonRetryableHttpStatus(firstErr)) {
+    if (isNonRetryableHttpStatus(firstErr) || !isTranslationApiAvailable()) {
+      if (isQuotaOrLoginError(firstErr)) {
+        markTranslationCooldown(firstErr);
+      }
       throw firstErr;
     }
     await new Promise((r) => setTimeout(r, 250));
     try {
       return await translateChunk(chunk, targetLanguage);
     } catch (retryErr) {
-      if (isNonRetryableHttpStatus(retryErr)) {
+      if (isNonRetryableHttpStatus(retryErr) || !isTranslationApiAvailable()) {
+        if (isQuotaOrLoginError(retryErr)) {
+          markTranslationCooldown(retryErr);
+        }
         throw retryErr;
       }
       const entries = Object.entries(chunk);
@@ -336,10 +410,11 @@ const translateChunkWithRecovery = async (
       const mid = Math.ceil(entries.length / 2);
       const leftChunk = Object.fromEntries(entries.slice(0, mid));
       const rightChunk = Object.fromEntries(entries.slice(mid));
-      const [leftResult, rightResult] = await Promise.all([
-        translateChunkWithRecovery(leftChunk, targetLanguage),
-        translateChunkWithRecovery(rightChunk, targetLanguage),
-      ]);
+      const leftResult = await translateChunkWithRecovery(leftChunk, targetLanguage);
+      if (!isTranslationApiAvailable()) {
+        return leftResult;
+      }
+      const rightResult = await translateChunkWithRecovery(rightChunk, targetLanguage);
       return { ...leftResult, ...rightResult };
     }
   }
@@ -351,47 +426,55 @@ export const translateTexts = async (
 ): Promise<Record<string, string>> => {
   try {
     if (Object.keys(texts).length === 0) return {};
-    if (translationApiUnavailable) {
-      const err = new Error('Translation API unavailable') as Error & { status?: number };
-      err.status = 403;
-      throw err;
+    if (!isTranslationApiAvailable()) {
+      throw createUnavailableTranslationError();
     }
 
-    const chunks = buildTranslationChunks(texts, 40, 7500);
+    const chunks = buildTranslationChunks(texts, 60, 9000);
     const merged: Record<string, string> = {};
-    const concurrency = 2;
     let successCount = 0;
     let lastError: unknown = null;
 
-    for (let i = 0; i < chunks.length; i += concurrency) {
-      const batch = chunks.slice(i, i + concurrency);
-      const results = await Promise.allSettled(
-        batch.map((chunk) => translateChunkWithRecovery(chunk, targetLanguage))
-      );
-
-      for (const result of results) {
-        if (result.status === 'fulfilled') {
-          Object.assign(merged, result.value);
-          successCount += 1;
-        } else {
-          lastError = result.reason;
-        }
-      }
-      if (translationApiUnavailable) {
+    for (let i = 0; i < chunks.length; i++) {
+      if (!isTranslationApiAvailable()) {
         break;
+      }
+      try {
+        const result = await translateChunkWithRecovery(chunks[i], targetLanguage);
+        Object.assign(merged, result);
+        successCount += 1;
+      } catch (err) {
+        lastError = err;
+        if (isNonRetryableHttpStatus(err) || !isTranslationApiAvailable()) {
+          if (isQuotaOrLoginError(err)) {
+            markTranslationCooldown(err);
+          }
+          break;
+        }
       }
     }
 
     if (successCount === 0) {
-      throw lastError instanceof Error ? lastError : new Error('Translation failed for all batches.');
+      throw lastError instanceof Error
+        ? lastError
+        : createUnavailableTranslationError();
     }
 
     return merged;
   } catch (error) {
-    if (isNonRetryableHttpStatus(error)) {
-      console.warn(`Translation API unavailable for ${targetLanguage}; using local fallback strings.`);
-    } else {
-      console.warn(`Translation request to ${targetLanguage} failed; using fallback strings:`, error);
+    const now = Date.now();
+    if (now - lastTranslationCooldownWarnAt > 15_000) {
+      lastTranslationCooldownWarnAt = now;
+      if (isNonRetryableHttpStatus(error)) {
+        console.warn(
+          `Translation API unavailable or rate-limited for ${targetLanguage}; using local fallback strings.`
+        );
+      } else {
+        console.warn(
+          `Translation request to ${targetLanguage} failed; using fallback strings:`,
+          error
+        );
+      }
     }
     throw error;
   }
