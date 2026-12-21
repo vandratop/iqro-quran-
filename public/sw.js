@@ -1,4 +1,4 @@
-const CACHE_NAME = 'iqro-quran-v18';
+const CACHE_NAME = 'iqro-quran-v20';
 const MUROTAL_AUDIO_CACHE = 'iqro-murotal-audio-v1';
 const ASSETS_TO_CACHE = [
   '/manifest.json',
