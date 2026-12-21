@@ -32,6 +32,7 @@ import {
   deleteAdminDevUser,
   fetchAdminDevGuruNgajiRecords,
   fetchAdminDevUsers,
+  FirebaseAdminConfigSummary,
   FirebaseAdminDiagnostic,
   GuruNgajiAdminRecord,
   IqroUserRole,
@@ -58,6 +59,8 @@ const IqroAdminUsers: React.FC = () => {
   const [guruNgajiRecords, setGuruNgajiRecords] = useState<GuruNgajiAdminRecord[]>([]);
   const [storageSource, setStorageSource] = useState<'firestore' | 'local_store'>('local_store');
   const [firestoreDiagnostic, setFirestoreDiagnostic] = useState<FirebaseAdminDiagnostic>('MISSING_ENV');
+  const [firestoreRuntimeError, setFirestoreRuntimeError] = useState<string | null>(null);
+  const [firestoreConfigSummary, setFirestoreConfigSummary] = useState<FirebaseAdminConfigSummary | null>(null);
   const [summary, setSummary] = useState<AdminUserSummary>({
     total: 0,
     kepala_sekolah: 0,
@@ -104,6 +107,7 @@ const IqroAdminUsers: React.FC = () => {
         fetchAdminDevUsers(),
         fetchAdminDevGuruNgajiRecords().catch(() => ({
           records: [] as GuruNgajiAdminRecord[],
+          firestoreRuntimeError: null as string | null,
         })),
       ]);
       setUsers(data.users);
@@ -112,6 +116,8 @@ const IqroAdminUsers: React.FC = () => {
       setGuruNgajiRecords(Array.isArray(gnData.records) ? gnData.records : []);
       if (data.storageSource) setStorageSource(data.storageSource);
       if (data.firestoreDiagnostic) setFirestoreDiagnostic(data.firestoreDiagnostic);
+      setFirestoreRuntimeError(data.firestoreRuntimeError ?? gnData.firestoreRuntimeError ?? null);
+      if (data.firestoreConfigSummary) setFirestoreConfigSummary(data.firestoreConfigSummary);
     } catch (err) {
       if (err instanceof AccountApiError && err.status === 401) {
         logoutAdminDev();
@@ -463,23 +469,100 @@ const IqroAdminUsers: React.FC = () => {
           </div>
         </header>
 
-        {/* Actionable warning when backend falls back to ephemeral Local Store */}
+        {/* Actionable warning when backend falls back to ephemeral Local Store or Firestore returns a runtime error */}
         {storageSource === 'local_store' && (
           <div
             role="alert"
             className="bg-amber-500/10 border border-amber-500/40 rounded-2xl p-4 sm:p-5 flex items-start gap-3 text-amber-100"
           >
             <AlertCircle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
-            <div className="min-w-0 space-y-1.5 text-xs sm:text-sm leading-relaxed">
+            <div className="min-w-0 space-y-2 text-xs sm:text-sm leading-relaxed">
               <p className="font-bold text-amber-300">
                 Database Back-End masih menggunakan Local Store sementara ({firestoreDiagnostic})
               </p>
               <p className="text-amber-100/90 break-words">
-                Pada Vercel, file lokal (<code className="text-amber-200">/tmp</code>) bersifat sementara sehingga akun baru, pengguna Google, dan relasi guru-murid dapat hilang atau gagal login saat instance berganti.
+                Pada Vercel, file lokal (<code className="text-amber-200">/tmp</code>) selalu direset setiap redeploy atau instance baru. Akun yang sebelumnya dibuat saat berstatus Local Store hanya tersimpan di <code className="text-amber-200">/tmp</code> sehingga kembali 0 setelah redeploy; sedangkan akun login Google yang tercatat di Cloud Firestore (<code className="text-amber-200">userRoles</code>) akan tampil otomatis kembali setelah status berubah menjadi <strong>Cloud Firestore</strong>.
               </p>
+              {firestoreConfigSummary && (
+                <div className="flex flex-wrap gap-1.5 pt-0.5 text-[11px] font-semibold">
+                  <span
+                    className={`px-2 py-0.5 rounded-md border ${
+                      firestoreConfigSummary.serviceAccountJsonValid
+                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                        : firestoreConfigSummary.hasServiceAccountJson
+                        ? 'bg-red-500/15 border-red-500/40 text-red-300'
+                        : 'bg-slate-800 border-slate-700 text-slate-300'
+                    }`}
+                  >
+                    FIREBASE_SERVICE_ACCOUNT_JSON:{' '}
+                    {firestoreConfigSummary.serviceAccountJsonValid
+                      ? 'valid'
+                      : firestoreConfigSummary.hasServiceAccountJson
+                      ? 'invalid format'
+                      : 'not set'}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-md border ${
+                      firestoreConfigSummary.hasClientEmail
+                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                        : 'bg-slate-800 border-slate-700 text-slate-300'
+                    }`}
+                  >
+                    FIREBASE_CLIENT_EMAIL: {firestoreConfigSummary.hasClientEmail ? 'set' : 'not set'}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-md border ${
+                      firestoreConfigSummary.privateKeyValid
+                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                        : firestoreConfigSummary.hasPrivateKey
+                        ? 'bg-red-500/15 border-red-500/40 text-red-300'
+                        : 'bg-slate-800 border-slate-700 text-slate-300'
+                    }`}
+                  >
+                    FIREBASE_PRIVATE_KEY:{' '}
+                    {firestoreConfigSummary.privateKeyValid
+                      ? 'valid'
+                      : firestoreConfigSummary.hasPrivateKey
+                      ? 'invalid format'
+                      : 'not set'}
+                  </span>
+                </div>
+              )}
               <p className="text-amber-100/80 break-words">
-                Solusi: tambahkan <code className="text-amber-200 font-semibold">FIREBASE_CLIENT_EMAIL</code> &amp; <code className="text-amber-200 font-semibold">FIREBASE_PRIVATE_KEY</code> (atau <code className="text-amber-200 font-semibold">FIREBASE_SERVICE_ACCOUNT_JSON</code>) di Vercel Environment Variables, lalu redeploy.
+                {firestoreDiagnostic === 'INVALID_KEY'
+                  ? 'Solusi (INVALID_KEY): tempel seluruh isi file JSON Service Account Firebase ke satu variabel FIREBASE_SERVICE_ACCOUNT_JSON di Vercel Environment Variables (tanpa tanda kutip pembungkus tambahan, pilih Production & Preview), hapus nilai FIREBASE_PRIVATE_KEY lama yang rusak/terpotong bila ada, lalu redeploy.'
+                  : firestoreDiagnostic === 'MISSING_CLIENT_EMAIL'
+                  ? 'Solusi (MISSING_CLIENT_EMAIL): private key sudah valid, tetapi FIREBASE_CLIENT_EMAIL belum diisi dengan alamat email service account (...iam.gserviceaccount.com).'
+                  : 'Solusi: tambahkan FIREBASE_SERVICE_ACCOUNT_JSON (atau pasangan FIREBASE_CLIENT_EMAIL & FIREBASE_PRIVATE_KEY) di Vercel Environment Variables, lalu redeploy.'}
               </p>
+            </div>
+          </div>
+        )}
+
+        {storageSource === 'firestore' && firestoreRuntimeError && (
+          <div
+            role="alert"
+            className="bg-red-500/10 border border-red-500/40 rounded-2xl p-4 sm:p-5 flex items-start gap-3 text-red-100"
+          >
+            <AlertCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
+            <div className="min-w-0 space-y-1.5 text-xs sm:text-sm leading-relaxed">
+              <p className="font-bold text-red-300">
+                Kredensial Firebase Admin terbaca, tetapi akses Cloud Firestore gagal ({firestoreRuntimeError})
+              </p>
+              <p className="text-red-100/90 break-words">
+                {firestoreRuntimeError === 'PERMISSION_DENIED'
+                  ? 'Pastikan akun Service Account di IAM Google Cloud memiliki role Cloud Datastore User (roles/datastore.user) untuk membaca/menulis database.'
+                  : firestoreRuntimeError === 'NOT_FOUND'
+                  ? 'Database ID tidak ditemukan di project ini. Periksa FIREBASE_DATABASE_ID di Vercel Environment Variables.'
+                  : firestoreRuntimeError === 'UNAUTHENTICATED'
+                  ? 'Token Service Account ditolak oleh Google Auth. Buat ulang Service Account JSON di Firebase Console dan perbarui variabel di Vercel.'
+                  : 'Koneksi ke Cloud Firestore mengalami timeout atau gangguan sementara. Silakan klik Muat Ulang beberapa saat lagi.'}
+              </p>
+              {firestoreConfigSummary && (
+                <p className="text-[11px] font-mono text-red-200/80 break-all">
+                  Project: {firestoreConfigSummary.projectId} · Database: {firestoreConfigSummary.databaseId}
+                </p>
+              )}
             </div>
           </div>
         )}
