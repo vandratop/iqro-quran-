@@ -4,13 +4,17 @@ import os from 'node:os';
 import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
+  clearFirestoreRuntimeError,
   getAdminAuth,
   getAdminDb,
   getAdminProjectId,
+  getFirebaseAdminConfigSummary,
   getFirebaseAdminDiagnostic,
+  getFirestoreRuntimeError,
   getServerTimestampValue,
   isFirebaseAdminReady,
   logAdminAudit,
+  recordFirestoreRuntimeError,
   withFirestoreTimeout,
 } from './_firebaseAdmin.js';
 
@@ -428,9 +432,14 @@ async function hydrateStoreFromFirestoreAdmin(): Promise<AccountStoreData> {
         db.collection('userDirectory').limit(500).get(),
         db.collection('userRoles').limit(500).get(),
       ]),
-      3500
+      8000,
+      undefined,
+      (err) => {
+        recordFirestoreRuntimeError(err);
+      }
     );
     if (!snaps) return store;
+    clearFirestoreRuntimeError();
     const [dirSnap, rolesSnap] = snaps;
 
     const byId = new Map<string, StoredUserAccount>();
@@ -519,7 +528,11 @@ async function hydrateStoreFromFirestoreAdmin(): Promise<AccountStoreData> {
     // Hydrate relationships from Firestore authoritatively (so deleted links do not linger)
     const relSnap = await withFirestoreTimeout(
       db.collection('admin').doc('relationships').collection('links').limit(500).get(),
-      3000
+      6000,
+      undefined,
+      (err) => {
+        recordFirestoreRuntimeError(err);
+      }
     );
     if (relSnap) {
       const nextRels: TeacherStudentRelationship[] = [];
@@ -533,7 +546,7 @@ async function hydrateStoreFromFirestoreAdmin(): Promise<AccountStoreData> {
 
     saveStore(store);
   } catch (err) {
-    console.warn('[AccountStore] Could not hydrate from Firestore Admin:', err);
+    recordFirestoreRuntimeError(err);
   }
 
   return store;
@@ -1530,6 +1543,8 @@ export async function handleAdminDevUsers(
     relationships: store.relationships.filter((r) => r.status === 'active'),
     storageSource: isFirebaseAdminReady() ? 'firestore' : 'local_store',
     firestoreDiagnostic: getFirebaseAdminDiagnostic(),
+    firestoreRuntimeError: getFirestoreRuntimeError(),
+    firestoreConfigSummary: getFirebaseAdminConfigSummary(),
   });
 }
 
@@ -2044,13 +2059,18 @@ export async function handleAdminDevGuruNgajiRecords(
   try {
     const snap = await withFirestoreTimeout(
       db.collectionGroup('guruNgajiRecords').limit(100).get(),
-      4000
+      6000,
+      undefined,
+      (err) => {
+        recordFirestoreRuntimeError(err);
+      }
     );
     if (!snap) {
       sendAccountJson(res, 200, {
         records: [],
         storageSource: 'firestore',
         firestoreDiagnostic: 'CONNECTED',
+        firestoreRuntimeError: getFirestoreRuntimeError(),
       });
       return;
     }
@@ -2083,13 +2103,15 @@ export async function handleAdminDevGuruNgajiRecords(
       records,
       storageSource: 'firestore',
       firestoreDiagnostic: 'CONNECTED',
+      firestoreRuntimeError: null,
     });
   } catch (err) {
-    console.warn('[AccountStore] Could not list Guru Ngaji records:', err);
+    const runtimeCode = recordFirestoreRuntimeError(err);
     sendAccountJson(res, 200, {
       records: [],
       storageSource: 'firestore',
       firestoreDiagnostic: 'CONNECTED',
+      firestoreRuntimeError: runtimeCode,
     });
   }
 }
