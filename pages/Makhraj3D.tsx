@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Volume2,
   VolumeX,
@@ -13,24 +13,39 @@ import {
   GraduationCap,
   AlertCircle,
   Sparkles,
+  Grid,
+  Check,
+  ShieldCheck,
 } from 'lucide-react';
 import {
-  ARTICULATION_POINTS,
+  ANATOMICAL_REFERENCE_ASSETS,
+  ANATOMY_ORGAN_LABELS,
   CONFUSED_LETTER_GROUPS,
   HARAKAT_GUIDE_ITEMS,
+  HIGHLIGHT_COORDINATES,
   MAKHRAJ_CATEGORIES,
-  MAKHRAJ_INTRO_CONTENT,
   MAKHRAJ_QUIZ_QUESTIONS,
   SIFAT_HURUF_OVERVIEW,
+  getAllArticulationPoints,
   getArticulationPointById,
   getCategoryById,
+  getOrgansForPoint,
   getPointsByCategory,
   type ArticulationPoint,
   type MakhrajCategoryId,
   type MakhrajHighlightId,
 } from '../data/makhrajData';
+import { HIJAIYAH_LETTERS } from '../data/hijaiyahData';
+import {
+  TAJWID_STAGES,
+  getChapterByNumber,
+  getChaptersByStage,
+  getPrevNextChapter,
+  getStageById,
+  type TajwidStageId,
+} from '../data/tajwidCurriculum';
 import { languages, useTranslation, type TranslationKeys } from '../contexts/LanguageContext';
-import { translateTexts } from '../services/geminiService';
+import { isTranslationApiAvailable, translateTexts } from '../services/geminiService';
 import {
   isAutoSpeechEnabled,
   mapLanguageToBcp47,
@@ -38,31 +53,149 @@ import {
   speakWithWebSpeech,
   stopWebSpeech,
 } from '../utils/webSpeech';
+import MakhrajPracticeLab from '../components/makhraj/MakhrajPracticeLab';
+import MakhrajCurriculumDropdown from '../components/makhraj/MakhrajCurriculumDropdown';
+import HijaiyahTabPanel from '../components/makhraj/HijaiyahTabPanel';
+import TajwidLessonPanel from '../components/makhraj/TajwidLessonPanel';
 
 const MakhrajHeadViewer = lazy(() => import('../components/makhraj/MakhrajHeadViewer'));
 
-type LearningLevel = 'level1' | 'level2' | 'level3';
-type Level3Tab = 'quiz' | 'confused' | 'sifat' | 'harakat';
+type Stage1Tab = 'hijaiyah' | 'tajwid';
+type Stage2Ch8Mode = 'lab' | 'theory' | 'quiz';
+type ActiveSpeechTarget = 'arabic_slow' | 'arabic_normal' | 'guide' | null;
 
 const ARABIC_SLOW_RATE = 0.68;
+const ARABIC_NORMAL_RATE = 0.95;
+const MASTERY_STORAGE_KEY = 'iqro_makhraj_progress_v1';
+
+interface MakhrajProgressState {
+  masteredIds: string[];
+  missedQuizIds: string[];
+}
+
+function readLocalMastery(): MakhrajProgressState {
+  if (typeof window === 'undefined') {
+    return { masteredIds: [], missedQuizIds: [] };
+  }
+  try {
+    const raw = window.localStorage.getItem(MASTERY_STORAGE_KEY);
+    if (!raw) return { masteredIds: [], missedQuizIds: [] };
+    const parsed = JSON.parse(raw) as Partial<MakhrajProgressState>;
+    return {
+      masteredIds: Array.isArray(parsed.masteredIds)
+        ? parsed.masteredIds.filter((id): id is string => typeof id === 'string')
+        : [],
+      missedQuizIds: Array.isArray(parsed.missedQuizIds)
+        ? parsed.missedQuizIds.filter((id): id is string => typeof id === 'string')
+        : [],
+    };
+  } catch {
+    return { masteredIds: [], missedQuizIds: [] };
+  }
+}
+
+function writeLocalMastery(next: MakhrajProgressState): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(MASTERY_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota or private-mode failures
+  }
+}
+
+function parseInitialStage(param: string | null): TajwidStageId {
+  if (param === 'stage1' || param === 'stage2' || param === 'stage3' || param === 'stage4') {
+    return param;
+  }
+  return 'stage1';
+}
+
+const SINGLE_LETTER_TTS_MAP: Record<string, string> = {
+  ...Object.fromEntries(HIJAIYAH_LETTERS.map((l) => [l.arabic, l.spokenArabic])),
+  'ء': 'هَمْزَةْ',
+  'أ': 'أَلِفْ',
+  'إ': 'أَلِفْ',
+  'آ': 'أَلِفْ',
+  'هـ': 'هَاءْ',
+  'ة': 'تَاءْ مَرْبُوطَةْ',
+  'ى': 'يَاءْ',
+};
+
+function resolveArabicForTts(displayedArabic: string): string {
+  const cleaned = displayedArabic
+    .replace(/[·/—–,|()[\]{}]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return '';
+
+  // Map a single bare Hijaiyah letter to its exact Arabic letter name so TTS speaks accurately.
+  if (SINGLE_LETTER_TTS_MAP[cleaned]) {
+    return SINGLE_LETTER_TTS_MAP[cleaned];
+  }
+
+  // If the text is a list of isolated bare letters (e.g. "ص س ث"), expand each letter cleanly.
+  const tokens = cleaned.split(' ');
+  if (tokens.length > 1 && tokens.every((tok) => Boolean(SINGLE_LETTER_TTS_MAP[tok]))) {
+    return tokens.map((tok) => SINGLE_LETTER_TTS_MAP[tok]).join(' ، ');
+  }
+
+  return cleaned;
+}
 
 const Makhraj3D: React.FC = () => {
   const { t, currentLanguage, isRTL } = useTranslation();
+  const [searchParams] = useSearchParams();
+
   const contentLang: 'en' | 'id' = currentLanguage === 'id' ? 'id' : 'en';
   const targetLanguageName = useMemo(() => {
     const match = languages.find((l) => l.code === currentLanguage);
     return match?.name || 'English';
   }, [currentLanguage]);
 
-  const [learningLevel, setLearningLevel] = useState<LearningLevel>('level2');
+  const allPoints = useMemo(() => getAllArticulationPoints(), []);
+
+  // Navigation state driven by compact Stage + Chapter dropdowns (4 Stages, 29 Chapters)
+  const initialStage = parseInitialStage(searchParams.get('stage'));
+  const initialChapterParam = Number(searchParams.get('chapter'));
+  const hasExplicitChapter =
+    !Number.isNaN(initialChapterParam) && initialChapterParam >= 1 && initialChapterParam <= 29;
+  const initialChapterNum = hasExplicitChapter
+    ? initialChapterParam
+    : getChaptersByStage(initialStage)[0].number;
+  const initialTabParam = searchParams.get('tab');
+
+  const [selectedStageId, setSelectedStageId] = useState<TajwidStageId>(
+    getChapterByNumber(initialChapterNum).stageId
+  );
+  const [selectedChapterNum, setSelectedChapterNum] = useState<number>(initialChapterNum);
+  const [selectedSectionCode, setSelectedSectionCode] = useState<string>(
+    getChapterByNumber(initialChapterNum).sections[0].code
+  );
+  const [stage1Tab, setStage1Tab] = useState<Stage1Tab>(
+    initialTabParam === 'tajwid' || (hasExplicitChapter && initialChapterNum <= 7)
+      ? 'tajwid'
+      : 'hijaiyah'
+  );
+  const [stage2Ch8Mode, setStage2Ch8Mode] = useState<Stage2Ch8Mode>('lab');
+
+  // Floating/sticky compact viewer state for smartphones & tablets
+  const [isScrolledFloating, setIsScrolledFloating] = useState(false);
+  const [userCompactOverride, setUserCompactOverride] = useState<boolean | null>(null);
+  const isCompactFloating = userCompactOverride ?? isScrolledFloating;
+
+  // 3D Lab selection state
   const [selectedCategoryId, setSelectedCategoryId] = useState<MakhrajCategoryId>('al-lisan');
   const [selectedPointId, setSelectedPointId] = useState<string>('qaf');
-  const [showIntro81, setShowIntro81] = useState<boolean>(true);
-  const [level3Tab, setLevel3Tab] = useState<Level3Tab>('quiz');
+  const [showAllLettersGrid, setShowAllLettersGrid] = useState<boolean>(false);
   const [autoSpeak, setAutoSpeak] = useState<boolean>(() => isAutoSpeechEnabled());
-  const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
+  const [activeSpeechTarget, setActiveSpeechTarget] = useState<ActiveSpeechTarget>(null);
+  const [animReplayKey, setAnimReplayKey] = useState<number>(0);
+
+  // Local mastery progress (kept in localStorage without extra Firestore writes)
+  const [progress, setProgress] = useState<MakhrajProgressState>(() => readLocalMastery());
 
   // Quiz state
+  const [quizMode, setQuizMode] = useState<'all' | 'weak'>('all');
   const [quizIndex, setQuizIndex] = useState(0);
   const [selectedOptionId, setSelectedOptionId] = useState<string | null>(null);
   const [quizScore, setQuizScore] = useState({ correct: 0, answered: 0 });
@@ -71,19 +204,95 @@ const Makhraj3D: React.FC = () => {
   const [translatedMap, setTranslatedMap] = useState<Record<string, string>>({});
   const inFlightKeysRef = useRef<Set<string>>(new Set());
 
-  const selectedPoint = useMemo(
-    () => getArticulationPointById(selectedPointId),
-    [selectedPointId]
+  const activeChapter = useMemo(() => getChapterByNumber(selectedChapterNum), [selectedChapterNum]);
+  const activeSection = useMemo(
+    () =>
+      activeChapter.sections.find((s) => s.code === selectedSectionCode) ||
+      activeChapter.sections[0],
+    [activeChapter, selectedSectionCode]
   );
-  const selectedCategory = useMemo(
-    () => getCategoryById(selectedCategoryId),
-    [selectedCategoryId]
+  const { prev: prevChapter, next: nextChapter } = useMemo(
+    () => getPrevNextChapter(activeChapter.number),
+    [activeChapter.number]
   );
-  const categoryPoints = useMemo(
-    () => getPointsByCategory(selectedCategoryId),
-    [selectedCategoryId]
-  );
-  const currentQuiz = MAKHRAJ_QUIZ_QUESTIONS[quizIndex] || MAKHRAJ_QUIZ_QUESTIONS[0];
+
+  const selectedPoint = useMemo(() => getArticulationPointById(selectedPointId), [selectedPointId]);
+  const selectedCategory = useMemo(() => getCategoryById(selectedCategoryId), [selectedCategoryId]);
+  const categoryPoints = useMemo(() => getPointsByCategory(selectedCategoryId), [selectedCategoryId]);
+  const displayedPickerPoints = showAllLettersGrid ? allPoints : categoryPoints;
+  const selectedOrgans = useMemo(() => getOrgansForPoint(selectedPoint), [selectedPoint]);
+
+  const activeQuizPool = useMemo(() => {
+    if (quizMode === 'weak') {
+      const missedSet = new Set(progress.missedQuizIds);
+      const masteredSet = new Set(progress.masteredIds);
+      const filtered = MAKHRAJ_QUIZ_QUESTIONS.filter(
+        (q) => missedSet.has(q.id) || !masteredSet.has(q.targetLetterId)
+      );
+      if (filtered.length > 0) return filtered;
+    }
+    return MAKHRAJ_QUIZ_QUESTIONS;
+  }, [quizMode, progress.missedQuizIds, progress.masteredIds]);
+
+  const currentQuiz = activeQuizPool[quizIndex % activeQuizPool.length] || MAKHRAJ_QUIZ_QUESTIONS[0];
+  const masteredSet = useMemo(() => new Set(progress.masteredIds), [progress.masteredIds]);
+
+  // Track scroll position so the 3D/2D viewer shrinks cleanly into a floating top dock on mobile/tablet
+  useEffect(() => {
+    const handleScroll = () => {
+      const y = window.scrollY;
+      setIsScrolledFloating((prev) => {
+        if (y > 180) return true;
+        if (y < 60) return false;
+        return prev;
+      });
+      if (y < 40) {
+        setUserCompactOverride(null);
+      }
+    };
+    handleScroll();
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
+
+  // Sync URL query params if user navigates directly to /iqro/makhraj-3d?stage=stage1&tab=hijaiyah
+  useEffect(() => {
+    const st = searchParams.get('stage');
+    const tab = searchParams.get('tab');
+    const ch = Number(searchParams.get('chapter'));
+    if (!Number.isNaN(ch) && ch >= 1 && ch <= 29) {
+      const target = getChapterByNumber(ch);
+      setSelectedStageId(target.stageId);
+      setSelectedChapterNum(target.number);
+      setSelectedSectionCode(target.sections[0].code);
+      if (target.stageId === 'stage1' && tab !== 'hijaiyah') {
+        setStage1Tab('tajwid');
+      }
+    } else if (st === 'stage1' || st === 'stage2' || st === 'stage3' || st === 'stage4') {
+      setSelectedStageId(st);
+      const first = getChaptersByStage(st)[0];
+      setSelectedChapterNum(first.number);
+      setSelectedSectionCode(first.sections[0].code);
+    }
+    if (tab === 'hijaiyah' || tab === 'tajwid') {
+      setStage1Tab(tab);
+    }
+  }, [searchParams]);
+
+  const persistProgress = (updater: (prev: MakhrajProgressState) => MakhrajProgressState) => {
+    setProgress((prev) => {
+      const next = updater(prev);
+      writeLocalMastery(next);
+      return next;
+    });
+  };
+
+  const markLetterMastered = (letterId: string) => {
+    persistProgress((prev) => {
+      if (prev.masteredIds.includes(letterId)) return prev;
+      return { ...prev, masteredIds: [...prev.masteredIds, letterId] };
+    });
+  };
 
   const localizedText = (textObj: { en: string; id: string }, cacheKey: string): string => {
     if (currentLanguage === 'id') return textObj.id;
@@ -92,9 +301,9 @@ const Makhraj3D: React.FC = () => {
     return translatedMap[fullKey] || textObj.en;
   };
 
-  // Auto-translate active point & section prose when user picks another language (non-EN/ID)
+  // Auto-translate active letter, chapter, section, and quiz prose for non-EN/ID languages
   useEffect(() => {
-    if (currentLanguage === 'en' || currentLanguage === 'id') return;
+    if (currentLanguage === 'en' || currentLanguage === 'id' || !isTranslationApiAvailable()) return;
 
     const batch: Record<string, string> = {};
     const register = (key: string, enSource: string) => {
@@ -104,36 +313,63 @@ const Makhraj3D: React.FC = () => {
       }
     };
 
+    // Active stage & chapter labels + dropdown stage options
+    const activeStage = getStageById(selectedStageId);
+    register(`stg_${activeStage.id}_lbl`, activeStage.label.en);
+    TAJWID_STAGES.forEach((stg) => {
+      register(`stg_${stg.id}_lbl`, stg.label.en);
+      register(`stg_${stg.id}_sub`, stg.subtitle.en);
+    });
+    ANATOMICAL_REFERENCE_ASSETS.forEach((preset) => {
+      register(`ang_${preset.id}`, preset.label.en);
+    });
+    const activeCoord = HIGHLIGHT_COORDINATES[selectedPoint.modelHighlightId];
+    if (activeCoord) {
+      register(`hl_${selectedPoint.modelHighlightId}`, activeCoord.label.en);
+    }
+    register('reg_nasal', 'Nasal Cavity');
+    register('reg_pharynx', 'Pharynx');
+    register('reg_tongue', 'Tongue');
+    register(`ch_${activeChapter.number}_menu`, activeChapter.menuLabel.en);
+    register(`ch_${activeChapter.number}_title`, activeChapter.title.en);
+    register(`ch_${activeChapter.number}_sum`, activeChapter.summary.en);
+
+    // Active section prose
+    register(`sec_${activeSection.id}_title`, activeSection.title.en);
+    register(`sec_${activeSection.id}_sum`, activeSection.summary.en);
+    activeSection.keyPoints.forEach((kp, i) => register(`sec_${activeSection.id}_kp_${i}`, kp.en));
+    activeSection.examples.forEach((ex, i) => register(`sec_${activeSection.id}_ex_${i}`, ex.meaning.en));
+    if (activeSection.table) {
+      activeSection.table.headers.forEach((h, hi) =>
+        register(`sec_${activeSection.id}_th_${hi}`, h.en)
+      );
+      activeSection.table.rows.forEach((row, ri) => {
+        register(`sec_${activeSection.id}_tr_${ri}_c1`, row.col1.en);
+        register(`sec_${activeSection.id}_tr_${ri}_c2`, row.col2.en);
+      });
+    }
+
+    // Active 3D letter details
     register(`pt_${selectedPoint.id}_sub`, selectedPoint.subPoint.en);
     register(`pt_${selectedPoint.id}_loc`, selectedPoint.anatomicalLocation.en);
     register(`pt_${selectedPoint.id}_mech`, selectedPoint.articulationMechanism.en);
     register(`pt_${selectedPoint.id}_err`, selectedPoint.commonMistakes.en);
     register(`pt_${selectedPoint.id}_fix`, selectedPoint.correctionTips.en);
     register(`pt_${selectedPoint.id}_ex`, selectedPoint.exampleMeaning.en);
+    selectedOrgans.forEach((oid) => register(`org_${oid}`, ANATOMY_ORGAN_LABELS[oid].en));
 
     register(`cat_${selectedCategory.id}_sum`, selectedCategory.summary.en);
     register(`cat_${selectedCategory.id}_zone`, selectedCategory.anatomicalZone.en);
 
-    if (learningLevel === 'level1') {
-      register('intro_title', MAKHRAJ_INTRO_CONTENT.title.en);
-      register('intro_def', MAKHRAJ_INTRO_CONTENT.definition.en);
-      register('intro_count', MAKHRAJ_INTRO_CONTENT.countSummary.en);
-      register('intro_test', MAKHRAJ_INTRO_CONTENT.testMethod.en);
-      MAKHRAJ_CATEGORIES.forEach((cat) => {
-        register(`cat_${cat.id}_sum`, cat.summary.en);
-        register(`cat_${cat.id}_zone`, cat.anatomicalZone.en);
-      });
-    }
-
-    if (learningLevel === 'level3' && level3Tab === 'quiz') {
+    if (selectedStageId === 'stage2' && selectedChapterNum === 8 && stage2Ch8Mode === 'quiz') {
       register(`q_${currentQuiz.id}_q`, currentQuiz.question.en);
       register(`q_${currentQuiz.id}_exp`, currentQuiz.explanation.en);
-      currentQuiz.options.forEach((opt) => {
-        register(`q_${currentQuiz.id}_opt_${opt.id}`, opt.label.en);
-      });
+      currentQuiz.options.forEach((opt) =>
+        register(`q_${currentQuiz.id}_opt_${opt.id}`, opt.label.en)
+      );
     }
 
-    if (learningLevel === 'level3' && level3Tab === 'confused') {
+    if (selectedStageId === 'stage2' && selectedChapterNum === 10) {
       CONFUSED_LETTER_GROUPS.forEach((grp) => {
         register(`cf_${grp.id}_diff`, grp.coreDifference.en);
         register(`cf_${grp.id}_err`, grp.commonError.en);
@@ -159,6 +395,9 @@ const Makhraj3D: React.FC = () => {
           return next;
         });
       })
+      .catch(() => {
+        // Fallback to bundled English prose when translation is unavailable or rate-limited
+      })
       .finally(() => {
         keys.forEach((k) => inFlightKeysRef.current.delete(`${currentLanguage}::${k}`));
       });
@@ -167,78 +406,159 @@ const Makhraj3D: React.FC = () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentLanguage, targetLanguageName, selectedPoint.id, selectedCategory.id, learningLevel, level3Tab, currentQuiz.id]);
+  }, [
+    currentLanguage,
+    targetLanguageName,
+    selectedStageId,
+    selectedChapterNum,
+    selectedSectionCode,
+    stage2Ch8Mode,
+    selectedPoint.id,
+    selectedCategory.id,
+    currentQuiz.id,
+  ]);
 
-  // Stop speech when leaving page
   useEffect(() => () => stopWebSpeech(), []);
+
+  useEffect(() => {
+    if (
+      selectedStageId === 'stage2' &&
+      selectedChapterNum === 8 &&
+      stage2Ch8Mode === 'quiz' &&
+      selectedOptionId === null &&
+      currentQuiz.promptType === 'guess_from_point'
+    ) {
+      const targetPt = getArticulationPointById(currentQuiz.targetLetterId);
+      setSelectedPointId(targetPt.id);
+      setSelectedCategoryId(targetPt.category);
+    }
+  }, [selectedStageId, selectedChapterNum, stage2Ch8Mode, currentQuiz.id, currentQuiz.promptType, currentQuiz.targetLetterId, selectedOptionId]);
 
   const handleToggleAutoSpeak = () => {
     setAutoSpeak((prev) => {
       const next = !prev;
       setAutoSpeechEnabled(next);
-      if (!next) stopWebSpeech();
+      if (!next) {
+        stopWebSpeech();
+        setActiveSpeechTarget(null);
+      }
       return next;
     });
   };
 
-  const speakArabicSlow = async (arabicText: string) => {
-    setIsSpeaking(true);
+  const speakArabic = async (
+    arabicText: string,
+    target: 'arabic_slow' | 'arabic_normal' = 'arabic_slow'
+  ) => {
+    const resolved = resolveArabicForTts(arabicText);
+    if (!resolved) return;
+    setActiveSpeechTarget(target);
     await speakWithWebSpeech({
-      text: arabicText,
+      text: resolved,
       lang: 'ar-SA',
       isArabic: true,
-      rate: ARABIC_SLOW_RATE,
-      onEnd: () => setIsSpeaking(false),
+      rate: target === 'arabic_slow' ? ARABIC_SLOW_RATE : ARABIC_NORMAL_RATE,
+      onEnd: () => setActiveSpeechTarget(null),
     });
-    setIsSpeaking(false);
+    setActiveSpeechTarget((prev) => (prev === target ? null : prev));
   };
 
   const speakExplanation = async (latinText: string) => {
-    setIsSpeaking(true);
+    setActiveSpeechTarget('guide');
     await speakWithWebSpeech({
       text: latinText,
       lang: mapLanguageToBcp47(currentLanguage),
       isArabic: currentLanguage === 'ar',
       rate: currentLanguage === 'ar' ? ARABIC_SLOW_RATE : 0.94,
-      onEnd: () => setIsSpeaking(false),
+      onEnd: () => setActiveSpeechTarget(null),
     });
-    setIsSpeaking(false);
+    setActiveSpeechTarget((prev) => (prev === 'guide' ? null : prev));
+  };
+
+  const highlightLetterById = (letterId: string, triggerAudio = false) => {
+    const pt = getArticulationPointById(letterId);
+    setSelectedPointId(pt.id);
+    setSelectedCategoryId(pt.category);
+    setAnimReplayKey((k) => k + 1);
+    if (triggerAudio) {
+      void speakArabic(pt.arabic, 'arabic_slow');
+    }
   };
 
   const selectLetter = (pt: ArticulationPoint, triggerAudio = autoSpeak) => {
     setSelectedPointId(pt.id);
     setSelectedCategoryId(pt.category);
+    setAnimReplayKey((k) => k + 1);
     if (triggerAudio) {
-      void speakArabicSlow(pt.spokenArabicSlow);
+      void speakArabic(pt.arabic, 'arabic_slow');
     }
   };
 
   const handleSelectHighlight = (highlightId: MakhrajHighlightId) => {
-    const match = ARTICULATION_POINTS.find((pt) => pt.modelHighlightId === highlightId);
+    if (
+      selectedStageId === 'stage2' &&
+      selectedChapterNum === 8 &&
+      stage2Ch8Mode === 'quiz' &&
+      currentQuiz.promptType === 'guess_from_point' &&
+      selectedOptionId === null
+    ) {
+      return;
+    }
+    const match = allPoints.find((pt) => pt.modelHighlightId === highlightId);
     if (match) {
       selectLetter(match, autoSpeak);
-      setLearningLevel('level2');
+      setSelectedStageId('stage2');
+      setSelectedChapterNum(8);
+      setStage2Ch8Mode('lab');
     }
   };
 
   const handleSelectCategory = (catId: MakhrajCategoryId) => {
+    setShowAllLettersGrid(false);
     setSelectedCategoryId(catId);
     const cat = getCategoryById(catId);
     const defaultPt = getArticulationPointById(cat.defaultLetterId);
     setSelectedPointId(defaultPt.id);
+    setAnimReplayKey((k) => k + 1);
     if (autoSpeak) {
-      void speakArabicSlow(cat.spokenSample);
+      void speakArabic(defaultPt.arabic, 'arabic_slow');
     }
   };
 
-  const currentGlobalIndex = ARTICULATION_POINTS.findIndex((p) => p.id === selectedPoint.id);
+  const handleSelectStage = (stageId: TajwidStageId) => {
+    setSelectedStageId(stageId);
+    const first = getChaptersByStage(stageId)[0];
+    setSelectedChapterNum(first.number);
+    setSelectedSectionCode(first.sections[0].code);
+    if (stageId === 'stage1') {
+      setStage1Tab('hijaiyah');
+    }
+    if (stageId === 'stage2') {
+      setStage2Ch8Mode('lab');
+    }
+  };
+
+  const handleSelectChapter = (chapterNumber: number) => {
+    const target = getChapterByNumber(chapterNumber);
+    setSelectedStageId(target.stageId);
+    setSelectedChapterNum(target.number);
+    setSelectedSectionCode(target.sections[0].code);
+    if (target.stageId === 'stage1') {
+      setStage1Tab('tajwid');
+    }
+    if (target.number === 8) {
+      setStage2Ch8Mode('lab');
+    }
+  };
+
+  const currentGlobalIndex = allPoints.findIndex((p) => p.id === selectedPoint.id);
   const goPrevLetter = () => {
-    const prevIdx = (currentGlobalIndex - 1 + ARTICULATION_POINTS.length) % ARTICULATION_POINTS.length;
-    selectLetter(ARTICULATION_POINTS[prevIdx], autoSpeak);
+    const prevIdx = (currentGlobalIndex - 1 + allPoints.length) % allPoints.length;
+    selectLetter(allPoints[prevIdx], autoSpeak);
   };
   const goNextLetter = () => {
-    const nextIdx = (currentGlobalIndex + 1) % ARTICULATION_POINTS.length;
-    selectLetter(ARTICULATION_POINTS[nextIdx], autoSpeak);
+    const nextIdx = (currentGlobalIndex + 1) % allPoints.length;
+    selectLetter(allPoints[nextIdx], autoSpeak);
   };
 
   const handleAnswerQuiz = (optId: string, isCorrect: boolean) => {
@@ -251,11 +571,22 @@ const Makhraj3D: React.FC = () => {
     const targetPt = getArticulationPointById(currentQuiz.targetLetterId);
     setSelectedPointId(targetPt.id);
     setSelectedCategoryId(targetPt.category);
+    setAnimReplayKey((k) => k + 1);
+
+    persistProgress((prev) => {
+      const nextMastered = isCorrect
+        ? Array.from(new Set([...prev.masteredIds, targetPt.id]))
+        : prev.masteredIds;
+      const nextMissed = isCorrect
+        ? prev.missedQuizIds.filter((id) => id !== currentQuiz.id)
+        : Array.from(new Set([...prev.missedQuizIds, currentQuiz.id]));
+      return { masteredIds: nextMastered, missedQuizIds: nextMissed };
+    });
   };
 
   const handleNextQuiz = () => {
     setSelectedOptionId(null);
-    setQuizIndex((prev) => (prev + 1) % MAKHRAJ_QUIZ_QUESTIONS.length);
+    setQuizIndex((prev) => (prev + 1) % activeQuizPool.length);
   };
 
   const handleRestartQuiz = () => {
@@ -264,13 +595,27 @@ const Makhraj3D: React.FC = () => {
     setQuizScore({ correct: 0, answered: 0 });
   };
 
+  const handleSwitchQuizMode = (mode: 'all' | 'weak') => {
+    setQuizMode(mode);
+    setSelectedOptionId(null);
+    setQuizIndex(0);
+    setQuizScore({ correct: 0, answered: 0 });
+  };
+
   const confusedPartners = useMemo(
     () =>
       selectedPoint.confusedWith
-        .map((id) => ARTICULATION_POINTS.find((p) => p.id === id))
+        .map((id) => allPoints.find((p) => p.id === id))
         .filter((p): p is ArticulationPoint => Boolean(p)),
-    [selectedPoint]
+    [allPoints, selectedPoint]
   );
+
+  const hideMarkerIdentity =
+    selectedStageId === 'stage2' &&
+    selectedChapterNum === 8 &&
+    stage2Ch8Mode === 'quiz' &&
+    currentQuiz.promptType === 'guess_from_point' &&
+    selectedOptionId === null;
 
   const viewerLabels = {
     resetView: t('makhraj3dBtnResetCam' as TranslationKeys),
@@ -285,25 +630,88 @@ const Makhraj3D: React.FC = () => {
     layerAirflow: t('makhrajModLayerAirflow' as TranslationKeys),
     fallbackNotice: t('makhrajModWebglFallback' as TranslationKeys),
     angleLabel: t('makhrajModAngleLabel' as TranslationKeys),
+    modeSagittal: t('makhrajModModeSagittal' as TranslationKeys),
+    modeFront: t('makhrajModModeFront' as TranslationKeys),
+    modeTransparent: t('makhrajModModeTransparent' as TranslationKeys),
+    modeFocus: t('makhrajModModeFocus' as TranslationKeys),
+    render3dBtn: t('makhrajModRender3d' as TranslationKeys),
+    render2dBtn: t('makhrajModRender2d' as TranslationKeys),
+    lowPowerBtn: t('makhrajModLowPower' as TranslationKeys),
+    zoomInLabel: t('makhrajModZoomIn' as TranslationKeys),
+    zoomOutLabel: t('makhrajModZoomOut' as TranslationKeys),
+    playAnimLabel: t('makhrajModPlayAnim' as TranslationKeys),
+    pauseAnimLabel: t('makhrajModPauseAnim' as TranslationKeys),
+    replayAnimLabel: t('makhrajModReplayAnim' as TranslationKeys),
+    stepInitial: t('makhrajModStepInitial' as TranslationKeys),
+    stepContact: t('makhrajModStepContact' as TranslationKeys),
+    stepAirflow: t('makhrajModStepAirflow' as TranslationKeys),
+    organsLabel: t('makhrajModOrgansLabel' as TranslationKeys),
+    dragHint: t('makhrajModDragHint' as TranslationKeys),
+    mysteryLabel: t('makhrajModMysteryLabel' as TranslationKeys),
+  };
+
+  const practiceLabels = {
+    stepListen: t('makhrajModStepListen' as TranslationKeys),
+    stepObserve: t('makhrajModStepObserve' as TranslationKeys),
+    stepPractice: t('makhrajModStepPractice' as TranslationKeys),
+    listenSlowArabic: t('makhrajModListenSlowArabic' as TranslationKeys),
+    listenNormalArabic: t('makhrajModListenNormalArabic' as TranslationKeys),
+    listenGuide: t('makhraj3dBtnListenGuide' as TranslationKeys),
+    speaking: t('makhrajModSpeaking' as TranslationKeys),
+    replayAnim: t('makhrajModReplayAnim' as TranslationKeys),
+    recordStart: t('makhrajModRecordStart' as TranslationKeys),
+    recordStop: t('makhrajModRecordStop' as TranslationKeys),
+    playMine: t('makhrajModPlayMine' as TranslationKeys),
+    stopMine: t('makhrajModStopMine' as TranslationKeys),
+    deleteMine: t('makhrajModDeleteMine' as TranslationKeys),
+    recordingHint: t('makhrajModRecordingHint' as TranslationKeys),
+    micDenied: t('makhrajModMicDenied' as TranslationKeys),
+    aiDisclaimer: t('makhrajModAiDisclaimer' as TranslationKeys),
+    compareTip: t('makhrajModCompareTip' as TranslationKeys),
+  };
+
+  const lessonLabels = {
+    subSectionLabel: t('makhrajModSectionLabel' as TranslationKeys),
+    keyPointsLabel: t('makhrajModKeyPointsLabel' as TranslationKeys),
+    examplesLabel: t('makhrajModExampleLabel' as TranslationKeys),
+    listenArabicLabel: t('makhrajModListenSlowArabic' as TranslationKeys),
+    listenGuideLabel: t('makhraj3dBtnListenGuide' as TranslationKeys),
+    highlight3dHint: t('makhrajModTapHighlight3d' as TranslationKeys),
+    prevChapterLabel: t('previous' as TranslationKeys),
+    nextChapterLabel: t('next' as TranslationKeys),
+    teacherBadge: t('makhrajModTeacherReviewBadge' as TranslationKeys),
+  };
+
+  const dropdownLabels = {
+    stagePrefix: t('makhrajModStageLabel' as TranslationKeys),
+    chapterLabel: t('makhrajModChapterLabel' as TranslationKeys),
+    selectStageTitle: t('makhrajModSelectStageTitle' as TranslationKeys),
+    selectChapterTitle: t('makhrajModSelectChapterTitle' as TranslationKeys),
+    closeLabel: t('close' as TranslationKeys),
+    sectionsCountLabel: t('makhrajModTopicsUnit' as TranslationKeys),
   };
 
   return (
-    <div dir={isRTL ? 'rtl' : 'ltr'} className="w-full max-w-[1440px] mx-auto space-y-4 pb-8 min-w-0">
-      {/* Header & 3-Level Switcher */}
-      <header className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 sm:p-5 shadow-sm space-y-3.5">
-        <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">
-          <div className="space-y-1 max-w-2xl min-w-0">
-            <Link
-              to="/iqro"
-              className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline mb-0.5"
-            >
-              <ChevronLeft size={14} className={isRTL ? 'rotate-180' : ''} />
-              <span>{t('learnIqro' as TranslationKeys)}</span>
-            </Link>
-            <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-              {t('makhrajModKicker' as TranslationKeys)}
-            </p>
-            <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
+    <div dir={isRTL ? 'rtl' : 'ltr'} className="w-full max-w-[1440px] mx-auto space-y-3 pb-32 md:pb-10 min-w-0">
+      {/* Ultra-compact Header + Dual Dropdown with backdrop-blur (keeps 3D viewer close to top on phones) */}
+      <header className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 sm:p-4 shadow-sm space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold">
+              <Link
+                to="/iqro"
+                className="inline-flex items-center gap-0.5 text-emerald-700 dark:text-emerald-400 hover:underline shrink-0"
+              >
+                <ChevronLeft size={13} className={isRTL ? 'rotate-180' : ''} />
+                <span>{t('learnIqro' as TranslationKeys)}</span>
+              </Link>
+              <span className="text-slate-300 dark:text-slate-600">•</span>
+              <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 tabular-nums truncate">
+                <CheckCircle2 size={12} className="shrink-0" />
+                {t('makhrajModMasteryLabel' as TranslationKeys)}: {progress.masteredIds.length}/{allPoints.length}
+              </span>
+            </div>
+            <h1 className="text-base sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight truncate">
               {t('makhrajModTitle' as TranslationKeys)}
             </h1>
           </div>
@@ -311,14 +719,19 @@ const Makhraj3D: React.FC = () => {
           <button
             type="button"
             onClick={handleToggleAutoSpeak}
-            className={`inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold border transition shrink-0 min-h-[44px] self-start ${
+            aria-label={
+              autoSpeak
+                ? t('makhrajModAutoAudioOn' as TranslationKeys)
+                : t('makhrajModAutoAudioOff' as TranslationKeys)
+            }
+            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl text-xs font-semibold border transition shrink-0 min-h-[38px] ${
               autoSpeak
                 ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200'
                 : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
             }`}
           >
-            {autoSpeak ? <Volume2 size={16} /> : <VolumeX size={16} />}
-            <span className="whitespace-nowrap">
+            {autoSpeak ? <Volume2 size={15} /> : <VolumeX size={15} />}
+            <span className="hidden sm:inline whitespace-nowrap">
               {autoSpeak
                 ? t('makhrajModAutoAudioOn' as TranslationKeys)
                 : t('makhrajModAutoAudioOff' as TranslationKeys)}
@@ -326,45 +739,30 @@ const Makhraj3D: React.FC = () => {
           </button>
         </div>
 
-        {/* 3-Level Progressive Learning Navigation */}
-        <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 w-full sm:w-fit">
-          {(
-            [
-              { id: 'level1', label: t('makhrajModLevel1' as TranslationKeys), icon: BookOpen },
-              { id: 'level2', label: t('makhrajModLevel2' as TranslationKeys), icon: Compass },
-              { id: 'level3', label: t('makhrajModLevel3' as TranslationKeys), icon: GraduationCap },
-            ] as Array<{ id: LearningLevel; label: string; icon: React.ComponentType<{ size?: number }> }>
-          ).map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setLearningLevel(id)}
-              className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition min-h-[40px] ${
-                learningLevel === id
-                  ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 shadow-sm'
-                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <Icon size={15} />
-              <span>{label}</span>
-            </button>
-          ))}
-        </div>
-
-        {/* Mandatory Accuracy Disclaimer */}
-        <div className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/70 text-xs text-amber-900 dark:text-amber-100 leading-relaxed">
-          <AlertCircle size={16} className="text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-          <p>{t('makhrajModDisclaimer' as TranslationKeys)}</p>
-        </div>
+        {/* Compact Stage + Chapter (1–29) Select Dropdown with backdrop-blur overlay */}
+        <MakhrajCurriculumDropdown
+          selectedStageId={selectedStageId}
+          selectedChapter={activeChapter}
+          contentLang={contentLang}
+          isRTL={isRTL}
+          onSelectStage={handleSelectStage}
+          onSelectChapter={handleSelectChapter}
+          translateText={localizedText}
+          labels={dropdownLabels}
+        />
       </header>
 
       {/* Main Responsive Two-Zone Stage (Smartphone -> Smart TV) */}
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.25fr)_minmax(340px,0.9fr)] xl:grid-cols-[minmax(0,1.35fr)_minmax(380px,0.95fr)] gap-4 items-start min-w-0">
-        {/* Left/Top Zone: Interactive 3D Anatomical Head Viewer */}
-        <div className="space-y-3 min-w-0">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.25fr)_minmax(350px,0.92fr)] xl:grid-cols-[minmax(0,1.35fr)_minmax(400px,0.95fr)] gap-4 items-start min-w-0">
+        {/* Left/Top Zone: Interactive 3D Anatomical Head Viewer + 5-Group Filter Strip (sticky floating dock on smartphone & tablet) */}
+        <div
+          className={`sticky top-[59px] sm:top-[75px] lg:top-[80px] z-20 space-y-2 min-w-0 transition-all duration-200 ${
+            isScrolledFloating ? 'lg:bg-transparent bg-slate-50/95 dark:bg-slate-950/95 lg:backdrop-blur-none backdrop-blur-md pb-1.5 -mx-1 px-1 rounded-b-2xl shadow-md lg:shadow-none' : ''
+          }`}
+        >
           <Suspense
             fallback={
-              <div className="w-full aspect-[16/10] sm:aspect-[16/9] max-h-[36vh] sm:max-h-[44vh] lg:max-h-[56vh] min-h-[200px] rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-900 flex items-center justify-center text-sm text-slate-300">
+              <div className="w-full aspect-[16/11] sm:aspect-[16/10] max-h-[42vh] lg:max-h-[58vh] min-h-[150px] sm:min-h-[210px] rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-950 flex items-center justify-center text-sm text-slate-300">
                 {t('loading' as TranslationKeys)}
               </div>
             }
@@ -373,20 +771,55 @@ const Makhraj3D: React.FC = () => {
               selectedPoint={selectedPoint}
               onSelectHighlight={handleSelectHighlight}
               lang={contentLang}
+              hideMarkerIdentity={hideMarkerIdentity}
+              externalAnimReplayKey={animReplayKey}
+              translateLabel={localizedText}
+              isFloating={isScrolledFloating}
+              isCompactFloating={isCompactFloating}
+              onToggleCompact={() => setUserCompactOverride((p) => !(p ?? isScrolledFloating))}
               labels={viewerLabels}
             />
           </Suspense>
 
-          {/* 5-Group Quick Selector Strip — Fully Wrapped */}
-          <div className="flex flex-wrap items-center gap-2">
+          {/* 5-Group Quick Filter Strip + All Letters Toggle — Horizontal Scroll on Mobile (auto-hidden when compact-floating on phone/tablet) */}
+          <div
+            className={`items-center gap-2 overflow-x-auto no-scrollbar pb-1 -mx-1 px-1 ${
+              isCompactFloating ? 'hidden lg:flex' : 'flex'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setShowAllLettersGrid((prev) => !prev);
+                setSelectedStageId('stage2');
+                setSelectedChapterNum(8);
+                setStage2Ch8Mode('lab');
+              }}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border transition min-h-[40px] shrink-0 ${
+                showAllLettersGrid
+                  ? 'bg-emerald-700 text-white border-emerald-700 shadow-sm'
+                  : 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 border-slate-200 dark:border-slate-800 hover:border-emerald-400'
+              }`}
+            >
+              <Grid size={14} className="shrink-0" />
+              <span className="text-xs font-semibold whitespace-nowrap">
+                {t('makhrajModAllLettersBtn' as TranslationKeys)} ({allPoints.length})
+              </span>
+            </button>
+
             {MAKHRAJ_CATEGORIES.map((cat) => {
-              const active = cat.id === selectedCategoryId;
+              const active = !showAllLettersGrid && cat.id === selectedCategoryId;
               return (
                 <button
                   key={cat.id}
                   type="button"
-                  onClick={() => handleSelectCategory(cat.id)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-start transition min-h-[40px] ${
+                  onClick={() => {
+                    handleSelectCategory(cat.id);
+                    setSelectedStageId('stage2');
+                    setSelectedChapterNum(8);
+                    setStage2Ch8Mode('lab');
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-start transition min-h-[40px] shrink-0 ${
                     active
                       ? 'bg-slate-900 dark:bg-emerald-700 text-white border-slate-900 dark:border-emerald-600 shadow-sm'
                       : 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
@@ -398,7 +831,7 @@ const Makhraj3D: React.FC = () => {
                     aria-hidden="true"
                   />
                   <span className="text-xs font-semibold whitespace-nowrap">{cat.latinName}</span>
-                  <span className="font-arabic text-sm opacity-90" dir="rtl" lang="ar">
+                  <span className="font-arabic text-base leading-none opacity-90" dir="rtl" lang="ar">
                     {cat.arabicName}
                   </span>
                 </button>
@@ -407,352 +840,405 @@ const Makhraj3D: React.FC = () => {
           </div>
         </div>
 
-        {/* Right/Bottom Zone: Level-Specific Curriculum & Practice Deck */}
-        <section className="space-y-4 min-w-0">
-          {/* LEVEL 1: Understand Makhraj (8.1 + 5 Major Groups) */}
-          {learningLevel === 'level1' && (
+        {/* Right/Bottom Zone: Active Stage / Chapter Deck */}
+        <section className="space-y-3.5 min-w-0">
+          {/* STAGE 1: MENGENAL HURUF (Tab 1: Huruf Hijaiyah | Tab 2: Tajwid Ch. 1–7) */}
+          {selectedStageId === 'stage1' && (
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-4 shadow-sm">
-              <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
-                <div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {MAKHRAJ_INTRO_CONTENT.chapterCode} · {t('makhrajModIntroBadge' as TranslationKeys)}
-                  </p>
-                  <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                    {localizedText(MAKHRAJ_INTRO_CONTENT.title, 'intro_title')}
-                  </h2>
-                </div>
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
                 <button
                   type="button"
-                  onClick={() => setShowIntro81((prev) => !prev)}
-                  className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline shrink-0"
+                  onClick={() => setStage1Tab('hijaiyah')}
+                  className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition min-h-[38px] ${
+                    stage1Tab === 'hijaiyah'
+                      ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 shadow-sm'
+                      : 'text-slate-600 dark:text-slate-300'
+                  }`}
                 >
-                  {showIntro81
-                    ? t('makhraj3dBtnCollapse' as TranslationKeys)
-                    : t('makhraj3dBtnExpand' as TranslationKeys)}
+                  <Compass size={14} />
+                  <span>{t('makhrajModTabHijaiyah' as TranslationKeys)}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStage1Tab('tajwid')}
+                  className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition min-h-[38px] ${
+                    stage1Tab === 'tajwid'
+                      ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 shadow-sm'
+                      : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  <BookOpen size={14} />
+                  <span>{t('makhrajModTabTajwid' as TranslationKeys)} (1–7)</span>
                 </button>
               </div>
 
-              {showIntro81 && (
-                <div className="space-y-3 text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
-                  <p>{localizedText(MAKHRAJ_INTRO_CONTENT.definition, 'intro_def')}</p>
-                  <p>{localizedText(MAKHRAJ_INTRO_CONTENT.countSummary, 'intro_count')}</p>
-                  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-2.5">
-                    <p className="text-xs font-semibold text-slate-900 dark:text-white">
-                      {localizedText(MAKHRAJ_INTRO_CONTENT.testMethod, 'intro_test')}
-                    </p>
-                    <div className="grid grid-cols-2 gap-2">
-                      {MAKHRAJ_INTRO_CONTENT.testSteps.map((step) => (
-                        <button
-                          key={step.arabic}
-                          type="button"
-                          onClick={() => void speakArabicSlow(step.arabic)}
-                          className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-emerald-400 transition text-start min-h-[44px]"
-                        >
-                          <div>
-                            <p className="text-xs font-bold text-slate-900 dark:text-white">
-                              {step.latin}
-                            </p>
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                              {step.label[contentLang]}
-                            </p>
-                          </div>
-                          <span className="font-arabic text-xl text-emerald-700 dark:text-emerald-300" dir="rtl" lang="ar">
-                            {step.arabic}
-                          </span>
-                        </button>
-                      ))}
+              {stage1Tab === 'hijaiyah' ? (
+                <HijaiyahTabPanel
+                  activeArticulationLetterId={selectedPointId}
+                  onHighlightLetterId={(id) => highlightLetterById(id, false)}
+                />
+              ) : (
+                <TajwidLessonPanel
+                  chapter={activeChapter}
+                  sectionCode={selectedSectionCode}
+                  onSelectSection={setSelectedSectionCode}
+                  onPrevChapter={prevChapter ? () => handleSelectChapter(prevChapter.number) : undefined}
+                  onNextChapter={nextChapter ? () => handleSelectChapter(nextChapter.number) : undefined}
+                  prevChapterLabel={prevChapter ? `${prevChapter.number}.` : undefined}
+                  nextChapterLabel={nextChapter ? `${nextChapter.number}.` : undefined}
+                  onHighlightLetterId={(id) => highlightLetterById(id, false)}
+                  onSpeakArabicSlow={(ar) => void speakArabic(ar, 'arabic_slow')}
+                  onSpeakGuideText={(txt) => void speakExplanation(txt)}
+                  translateText={localizedText}
+                  isRTL={isRTL}
+                  labels={lessonLabels}
+                />
+              )}
+            </div>
+          )}
+
+          {/* STAGE 2, Chapter 8: MAKHARIJUL HURUF (3D Lab | Theory 8.1–8.6 | Quiz 10) */}
+          {selectedStageId === 'stage2' && selectedChapterNum === 8 && (
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-4 shadow-sm">
+              {/* Compact 3-mode switch for Chapter 8 */}
+              <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                <button
+                  type="button"
+                  onClick={() => setStage2Ch8Mode('lab')}
+                  className={`inline-flex items-center justify-center gap-1 px-2 py-2 rounded-lg text-[11px] sm:text-xs font-bold transition min-h-[38px] ${
+                    stage2Ch8Mode === 'lab'
+                      ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 shadow-sm'
+                      : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  <Compass size={13} className="shrink-0 hidden sm:inline" />
+                  <span className="truncate">{t('makhrajModLabTab' as TranslationKeys)}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStage2Ch8Mode('theory')}
+                  className={`inline-flex items-center justify-center gap-1 px-2 py-2 rounded-lg text-[11px] sm:text-xs font-bold transition min-h-[38px] ${
+                    stage2Ch8Mode === 'theory'
+                      ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 shadow-sm'
+                      : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  <BookOpen size={13} className="shrink-0 hidden sm:inline" />
+                  <span className="truncate">8.1–8.6</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStage2Ch8Mode('quiz')}
+                  className={`inline-flex items-center justify-center gap-1 px-2 py-2 rounded-lg text-[11px] sm:text-xs font-bold transition min-h-[38px] ${
+                    stage2Ch8Mode === 'quiz'
+                      ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 shadow-sm'
+                      : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  <GraduationCap size={13} className="shrink-0 hidden sm:inline" />
+                  <span className="truncate">{t('makhrajModTabQuiz' as TranslationKeys)}</span>
+                </button>
+              </div>
+
+              {stage2Ch8Mode === 'theory' && (
+                <TajwidLessonPanel
+                  chapter={activeChapter}
+                  sectionCode={selectedSectionCode}
+                  onSelectSection={setSelectedSectionCode}
+                  onPrevChapter={prevChapter ? () => handleSelectChapter(prevChapter.number) : undefined}
+                  onNextChapter={nextChapter ? () => handleSelectChapter(nextChapter.number) : undefined}
+                  prevChapterLabel={prevChapter ? `${prevChapter.number}.` : undefined}
+                  nextChapterLabel={nextChapter ? `${nextChapter.number}.` : undefined}
+                  onHighlightLetterId={(id) => highlightLetterById(id, false)}
+                  onSpeakArabicSlow={(ar) => void speakArabic(ar, 'arabic_slow')}
+                  onSpeakGuideText={(txt) => void speakExplanation(txt)}
+                  translateText={localizedText}
+                  isRTL={isRTL}
+                  labels={lessonLabels}
+                />
+              )}
+
+              {stage2Ch8Mode === 'lab' && (
+                <div className="space-y-4">
+                  {/* Letter Picker Header + Grid */}
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                          {showAllLettersGrid
+                            ? t('makhrajModPickLetterLabel' as TranslationKeys)
+                            : `${selectedCategory.chapterCode} · ${localizedText(selectedCategory.anatomicalZone, `cat_${selectedCategory.id}_zone`)}`}
+                        </p>
+                        <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                          {showAllLettersGrid
+                            ? `${t('makhrajModAllLettersBtn' as TranslationKeys)} (${allPoints.length})`
+                            : selectedCategory.latinName}
+                        </h2>
+                      </div>
+                      {!showAllLettersGrid && (
+                        <span className="font-arabic text-2xl text-emerald-700 dark:text-emerald-300 shrink-0" dir="rtl" lang="ar">
+                          {selectedCategory.arabicName}
+                        </span>
+                      )}
                     </div>
+
+                    <div className="grid grid-cols-5 sm:grid-cols-6 gap-1.5" dir="rtl">
+                      {displayedPickerPoints.map((pt) => {
+                        const active = pt.id === selectedPoint.id;
+                        const mastered = masteredSet.has(pt.id);
+                        return (
+                          <button
+                            key={pt.id}
+                            type="button"
+                            onClick={() => selectLetter(pt, autoSpeak)}
+                            title={pt.latinName}
+                            aria-label={`${pt.latinName} ${pt.arabic}`}
+                            className={`relative min-h-[48px] px-1.5 py-1.5 rounded-xl border text-center transition flex flex-col items-center justify-center ${
+                              active
+                                ? 'bg-emerald-600 border-emerald-600 text-white shadow-sm'
+                                : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 hover:border-emerald-400'
+                            }`}
+                          >
+                            {mastered && (
+                              <span
+                                className={`absolute top-1 left-1 w-3.5 h-3.5 rounded-full flex items-center justify-center ${
+                                  active
+                                    ? 'bg-white text-emerald-700'
+                                    : 'bg-emerald-100 dark:bg-emerald-900/70 text-emerald-700 dark:text-emerald-300'
+                                }`}
+                              >
+                                <Check size={9} strokeWidth={3} />
+                              </span>
+                            )}
+                            <span className="font-arabic text-xl sm:text-2xl leading-none" lang="ar">
+                              {pt.arabic}
+                            </span>
+                            <span
+                              dir="ltr"
+                              className={`text-[10px] leading-tight mt-0.5 truncate max-w-full ${
+                                active ? 'text-emerald-50 font-semibold' : 'text-slate-500 dark:text-slate-400'
+                              }`}
+                            >
+                              {pt.transliteration}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <hr className="border-slate-100 dark:border-slate-800" />
+
+                  {/* Selected Letter Details */}
+                  <div className="space-y-3.5">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+                            {selectedPoint.latinName}
+                          </h3>
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700">
+                            <span
+                              className="w-2 h-2 rounded-full"
+                              style={{ backgroundColor: selectedCategory.colorHex }}
+                              aria-hidden="true"
+                            />
+                            {selectedCategory.latinName}
+                          </span>
+                        </div>
+                        <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400 leading-snug">
+                          {localizedText(selectedPoint.subPoint, `pt_${selectedPoint.id}_sub`)}
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {selectedPoint.sifatTags.join(' · ')}
+                        </p>
+                      </div>
+                      <div className="shrink-0 text-center px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 min-w-[78px]">
+                        <div className="font-arabic text-4xl sm:text-5xl text-emerald-700 dark:text-emerald-300 leading-tight" dir="rtl" lang="ar">
+                          {selectedPoint.arabic}
+                        </div>
+                        <div className="font-arabic text-base sm:text-lg text-slate-600 dark:text-slate-300 mt-0.5" dir="rtl" lang="ar">
+                          {selectedPoint.testForm}
+                        </div>
+                      </div>
+                    </div>
+
+                    {selectedOrgans.length > 0 && (
+                      <div className="space-y-1.5">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                          {t('makhrajModOrgansLabel' as TranslationKeys)}
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {selectedOrgans.map((oid) => (
+                            <span
+                              key={oid}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 text-[11px] font-semibold text-emerald-800 dark:text-emerald-200"
+                            >
+                              {localizedText(ANATOMY_ORGAN_LABELS[oid], `org_${oid}`)}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="space-y-2.5 text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
+                      <div>
+                        <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-0.5">
+                          {t('makhrajModLocationLabel' as TranslationKeys)}
+                        </p>
+                        <p>{localizedText(selectedPoint.anatomicalLocation, `pt_${selectedPoint.id}_loc`)}</p>
+                      </div>
+                      <div>
+                        <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-0.5">
+                          {t('makhrajModMechanismLabel' as TranslationKeys)}
+                        </p>
+                        <p>{localizedText(selectedPoint.articulationMechanism, `pt_${selectedPoint.id}_mech`)}</p>
+                      </div>
+                    </div>
+
+                    <MakhrajPracticeLab
+                      letterId={selectedPoint.id}
+                      activeSpeechTarget={activeSpeechTarget}
+                      onPlayArabicSlow={() => {
+                        markLetterMastered(selectedPoint.id);
+                        void speakArabic(selectedPoint.arabic, 'arabic_slow');
+                      }}
+                      onPlayArabicNormal={() => {
+                        markLetterMastered(selectedPoint.id);
+                        void speakArabic(selectedPoint.exampleArabic, 'arabic_normal');
+                      }}
+                      onPlayGuide={() =>
+                        void speakExplanation(
+                          `${selectedPoint.latinName}. ${localizedText(selectedPoint.subPoint, `pt_${selectedPoint.id}_sub`)}. ${localizedText(selectedPoint.articulationMechanism, `pt_${selectedPoint.id}_mech`)}`
+                        )
+                      }
+                      onReplayAnimation={() => setAnimReplayKey((k) => k + 1)}
+                      labels={practiceLabels}
+                    />
+
+                    <div className="grid grid-cols-1 gap-2 pt-0.5">
+                      <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/25 border border-rose-200 dark:border-rose-900/50 text-xs text-rose-900 dark:text-rose-100 leading-relaxed">
+                        <span className="font-bold block mb-0.5">
+                          {t('makhrajModCommonErrorLabel' as TranslationKeys)}
+                        </span>
+                        {localizedText(selectedPoint.commonMistakes, `pt_${selectedPoint.id}_err`)}
+                      </div>
+                      <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/25 border border-emerald-200 dark:border-emerald-900/50 text-xs text-emerald-900 dark:text-emerald-100 leading-relaxed">
+                        <span className="font-bold block mb-0.5">
+                          {t('makhrajModCorrectionLabel' as TranslationKeys)}
+                        </span>
+                        {localizedText(selectedPoint.correctionTips, `pt_${selectedPoint.id}_fix`)}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                          {t('makhrajModExampleLabel' as TranslationKeys)}
+                        </p>
+                        <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                          {selectedPoint.exampleLatin}
+                        </p>
+                        <p className="text-xs text-slate-600 dark:text-slate-300">
+                          {localizedText(selectedPoint.exampleMeaning, `pt_${selectedPoint.id}_ex`)}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void speakArabic(selectedPoint.exampleArabic, 'arabic_slow')}
+                        className="font-arabic text-3xl sm:text-4xl text-emerald-700 dark:text-emerald-300 hover:underline shrink-0 leading-relaxed"
+                        dir="rtl"
+                        lang="ar"
+                      >
+                        {selectedPoint.exampleArabic}
+                      </button>
+                    </div>
+
+                    {confusedPartners.length > 0 && (
+                      <div className="space-y-1.5">
+                        <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                          {t('makhrajModConfusedWithLabel' as TranslationKeys)}
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {confusedPartners.map((partner) => (
+                            <button
+                              key={partner.id}
+                              type="button"
+                              onClick={() => selectLetter(partner, autoSpeak)}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 min-h-[38px]"
+                            >
+                              <span className="font-arabic text-lg leading-none" dir="rtl" lang="ar">
+                                {partner.arabic}
+                              </span>
+                              <span>{partner.latinName}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-slate-100 dark:border-slate-800">
+                      <button
+                        type="button"
+                        onClick={goPrevLetter}
+                        className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 min-h-[42px]"
+                      >
+                        <ChevronLeft size={15} className={isRTL ? 'rotate-180' : ''} />
+                        <span>{t('previous' as TranslationKeys)}</span>
+                      </button>
+                      <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                        {currentGlobalIndex + 1} / {allPoints.length}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={goNextLetter}
+                        className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 min-h-[42px]"
+                      >
+                        <span>{t('next' as TranslationKeys)}</span>
+                        <ChevronRight size={15} className={isRTL ? 'rotate-180' : ''} />
+                      </button>
+                    </div>
+
+                    <p className="inline-flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 pt-1">
+                      <ShieldCheck size={13} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <span>{t('makhrajModTeacherReviewBadge' as TranslationKeys)}</span>
+                    </p>
                   </div>
                 </div>
               )}
 
-              <div className="space-y-2.5 pt-2">
-                {MAKHRAJ_CATEGORIES.map((cat) => {
-                  const active = cat.id === selectedCategoryId;
-                  return (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => {
-                        handleSelectCategory(cat.id);
-                        setLearningLevel('level2');
-                      }}
-                      className={`w-full text-start p-3.5 rounded-xl border transition space-y-1.5 ${
-                        active
-                          ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-700'
-                          : 'bg-slate-50/60 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800 hover:border-emerald-300 dark:hover:border-emerald-700'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
-                            {cat.chapterCode}
-                          </span>
-                          <span className="text-sm font-bold text-slate-900 dark:text-white">
-                            {cat.latinName}
-                          </span>
-                          <span className="text-xs text-slate-500 dark:text-slate-400">
-                            · {cat.subPointCount} {t('makhrajModSubPointsUnit' as TranslationKeys)}
-                          </span>
-                        </div>
-                        <span className="font-arabic text-lg text-emerald-700 dark:text-emerald-300 shrink-0" dir="rtl" lang="ar">
-                          {cat.arabicName}
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                        {localizedText(cat.summary, `cat_${cat.id}_sum`)}
-                      </p>
-                      <p className="font-arabic text-base text-slate-800 dark:text-slate-200 pt-0.5" dir="rtl" lang="ar">
-                        {cat.lettersPreview}
-                      </p>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* LEVEL 2: Articulation Points & Letter Inspector */}
-          {learningLevel === 'level2' && (
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-4 shadow-sm">
-              {/* Category Header + Letter Grid */}
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      {selectedCategory.chapterCode} · {localizedText(selectedCategory.anatomicalZone, `cat_${selectedCategory.id}_zone`)}
-                    </p>
-                    <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                      {selectedCategory.latinName}
-                    </h2>
-                  </div>
-                  <span className="font-arabic text-xl text-emerald-700 dark:text-emerald-300" dir="rtl" lang="ar">
-                    {selectedCategory.arabicName}
-                  </span>
-                </div>
-
-                {/* Arabic Letter Picker inside selected category */}
-                <div className="flex flex-wrap gap-1.5">
-                  {categoryPoints.map((pt) => {
-                    const active = pt.id === selectedPoint.id;
-                    return (
+              {stage2Ch8Mode === 'quiz' && (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-1.5">
                       <button
-                        key={pt.id}
                         type="button"
-                        onClick={() => selectLetter(pt, autoSpeak)}
-                        className={`min-w-[46px] min-h-[46px] px-2.5 py-1.5 rounded-xl border text-center transition ${
-                          active
-                            ? 'bg-emerald-600 border-emerald-600 text-white shadow-sm'
-                            : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 hover:border-emerald-400'
+                        onClick={() => handleSwitchQuizMode('all')}
+                        className={`px-2.5 py-1.5 rounded-lg border font-semibold transition ${
+                          quizMode === 'all'
+                            ? 'bg-slate-900 dark:bg-emerald-700 text-white border-slate-900 dark:border-emerald-600'
+                            : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                         }`}
                       >
-                        <span className="font-arabic text-lg leading-none block" dir="rtl" lang="ar">
-                          {pt.arabic}
-                        </span>
+                        {t('makhrajModAllQuizBtn' as TranslationKeys)} ({MAKHRAJ_QUIZ_QUESTIONS.length})
                       </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <hr className="border-slate-100 dark:border-slate-800" />
-
-              {/* Selected Letter Detail Card */}
-              <div className="space-y-3.5">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="space-y-0.5 min-w-0">
-                    <h3 className="text-lg font-bold text-slate-900 dark:text-white">
-                      {selectedPoint.latinName}
-                    </h3>
-                    <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                      {localizedText(selectedPoint.subPoint, `pt_${selectedPoint.id}_sub`)}
-                    </p>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      {selectedPoint.sifatTags.join(' · ')}
-                    </p>
-                  </div>
-                  <div className="shrink-0 text-center px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
-                    <div className="font-arabic text-4xl text-emerald-700 dark:text-emerald-300 leading-tight" dir="rtl" lang="ar">
-                      {selectedPoint.arabic}
+                      <button
+                        type="button"
+                        onClick={() => handleSwitchQuizMode('weak')}
+                        className={`px-2.5 py-1.5 rounded-lg border font-semibold transition ${
+                          quizMode === 'weak'
+                            ? 'bg-amber-600 text-white border-amber-600'
+                            : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                        }`}
+                      >
+                        {t('makhrajModRetryWeakBtn' as TranslationKeys)}
+                      </button>
                     </div>
-                    <div className="font-arabic text-sm text-slate-500 dark:text-slate-300 mt-0.5" dir="rtl" lang="ar">
-                      {selectedPoint.testForm}
-                    </div>
-                  </div>
-                </div>
 
-                {/* Anatomical Location & Articulator Movement */}
-                <div className="space-y-2.5 text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
-                  <div>
-                    <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-0.5">
-                      {t('makhrajModLocationLabel' as TranslationKeys)}
-                    </p>
-                    <p>{localizedText(selectedPoint.anatomicalLocation, `pt_${selectedPoint.id}_loc`)}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-0.5">
-                      {t('makhrajModMechanismLabel' as TranslationKeys)}
-                    </p>
-                    <p>{localizedText(selectedPoint.articulationMechanism, `pt_${selectedPoint.id}_mech`)}</p>
-                  </div>
-                </div>
-
-                {/* Common Mistakes & How to Correct */}
-                <div className="grid grid-cols-1 gap-2.5 pt-1">
-                  <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/25 border border-rose-200 dark:border-rose-900/50 text-xs text-rose-900 dark:text-rose-100 leading-relaxed">
-                    <span className="font-bold block mb-0.5">
-                      {t('makhrajModCommonErrorLabel' as TranslationKeys)}
-                    </span>
-                    {localizedText(selectedPoint.commonMistakes, `pt_${selectedPoint.id}_err`)}
-                  </div>
-                  <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/25 border border-emerald-200 dark:border-emerald-900/50 text-xs text-emerald-900 dark:text-emerald-100 leading-relaxed">
-                    <span className="font-bold block mb-0.5">
-                      {t('makhrajModCorrectionLabel' as TranslationKeys)}
-                    </span>
-                    {localizedText(selectedPoint.correctionTips, `pt_${selectedPoint.id}_fix`)}
-                  </div>
-                </div>
-
-                {/* Qur'an Example */}
-                <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                      {t('makhrajModExampleLabel' as TranslationKeys)}
-                    </p>
-                    <p className="text-sm font-semibold text-slate-900 dark:text-white">
-                      {selectedPoint.exampleLatin}
-                    </p>
-                    <p className="text-xs text-slate-600 dark:text-slate-300">
-                      {localizedText(selectedPoint.exampleMeaning, `pt_${selectedPoint.id}_ex`)}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => void speakArabicSlow(selectedPoint.exampleArabic)}
-                    className="font-arabic text-2xl text-emerald-700 dark:text-emerald-300 hover:underline shrink-0"
-                    dir="rtl"
-                    lang="ar"
-                  >
-                    {selectedPoint.exampleArabic}
-                  </button>
-                </div>
-
-                {/* Confused Letter Partners */}
-                {confusedPartners.length > 0 && (
-                  <div className="space-y-1.5">
-                    <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                      {t('makhrajModConfusedWithLabel' as TranslationKeys)}
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {confusedPartners.map((partner) => (
-                        <button
-                          key={partner.id}
-                          type="button"
-                          onClick={() => selectLetter(partner, autoSpeak)}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 min-h-[36px]"
-                        >
-                          <span className="font-arabic text-base" dir="rtl" lang="ar">
-                            {partner.arabic}
-                          </span>
-                          <span>{partner.latinName}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Dual TTS Buttons */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => void speakArabicSlow(selectedPoint.spokenArabicSlow)}
-                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold min-h-[44px] transition"
-                  >
-                    <Volume2 size={16} />
-                    <span className="whitespace-nowrap">
-                      {t('makhrajModListenSlowArabic' as TranslationKeys)}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void speakExplanation(
-                        `${selectedPoint.latinName}. ${localizedText(selectedPoint.subPoint, `pt_${selectedPoint.id}_sub`)}. ${localizedText(selectedPoint.articulationMechanism, `pt_${selectedPoint.id}_mech`)}`
-                      )
-                    }
-                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-slate-700 hover:bg-slate-800 dark:hover:bg-slate-600 text-white text-xs font-semibold min-h-[44px] transition"
-                  >
-                    <Volume2 size={16} />
-                    <span className="whitespace-nowrap">
-                      {isSpeaking
-                        ? t('makhrajModSpeaking' as TranslationKeys)
-                        : t('makhraj3dBtnListenGuide' as TranslationKeys)}
-                    </span>
-                  </button>
-                </div>
-
-                {/* Previous / Next / Repeat */}
-                <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                  <button
-                    type="button"
-                    onClick={goPrevLetter}
-                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 min-h-[40px]"
-                  >
-                    <ChevronLeft size={15} />
-                    <span>{t('previous' as TranslationKeys)}</span>
-                  </button>
-                  <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                    {currentGlobalIndex + 1} / {ARTICULATION_POINTS.length}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={goNextLetter}
-                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 min-h-[40px]"
-                  >
-                    <span>{t('next' as TranslationKeys)}</span>
-                    <ChevronRight size={15} />
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* LEVEL 3: Practice Quiz, Confused Letters (Ch. 10), Sifat (Ch. 9), Harakat (Ch. 11) */}
-          {learningLevel === 'level3' && (
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-4 shadow-sm">
-              {/* Sub-tab switcher — Fully visible grid on mobile, inline on larger screens */}
-              <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800">
-                {(
-                  [
-                    { id: 'quiz', label: t('makhrajModTabQuiz' as TranslationKeys) },
-                    { id: 'confused', label: t('makhrajModTabConfused' as TranslationKeys) },
-                    { id: 'sifat', label: t('makhrajModTabSifat' as TranslationKeys) },
-                    { id: 'harakat', label: t('makhrajModTabHarakat' as TranslationKeys) },
-                  ] as Array<{ id: Level3Tab; label: string }>
-                ).map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setLevel3Tab(tab.id)}
-                    className={`sm:flex-1 px-2.5 py-2 rounded-lg text-xs font-semibold transition min-h-[38px] leading-tight ${
-                      level3Tab === tab.id
-                        ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 shadow-sm'
-                        : 'text-slate-600 dark:text-slate-300'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
-
-              {/* QUIZ */}
-              {level3Tab === 'quiz' && (
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                    <span className="tabular-nums">
-                      {quizIndex + 1} / {MAKHRAJ_QUIZ_QUESTIONS.length}
-                    </span>
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3 text-slate-500 dark:text-slate-400">
+                      <span className="tabular-nums">
+                        {(quizIndex % activeQuizPool.length) + 1} / {activeQuizPool.length}
+                      </span>
                       <span className="font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
                         {t('makhrajModScoreLabel' as TranslationKeys)}: {quizScore.correct}/{quizScore.answered}
                       </span>
@@ -760,9 +1246,9 @@ const Makhraj3D: React.FC = () => {
                         type="button"
                         onClick={handleRestartQuiz}
                         className="inline-flex items-center gap-1 hover:text-slate-900 dark:hover:text-white"
+                        aria-label={t('makhrajModRestartQuiz' as TranslationKeys)}
                       >
                         <RotateCcw size={13} />
-                        <span>{t('makhrajModRestartQuiz' as TranslationKeys)}</span>
                       </button>
                     </div>
                   </div>
@@ -770,12 +1256,22 @@ const Makhraj3D: React.FC = () => {
                   <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-center space-y-2">
                     <button
                       type="button"
-                      onClick={() => void speakArabicSlow(getArticulationPointById(currentQuiz.targetLetterId).spokenArabicSlow)}
-                      className="font-arabic text-3xl text-emerald-700 dark:text-emerald-300 hover:underline"
+                      onClick={() => {
+                        if (currentQuiz.promptType !== 'guess_from_point' || selectedOptionId !== null) {
+                          const displayedQuizArabic =
+                            currentQuiz.promptType === 'guess_from_point' && selectedOptionId !== null
+                              ? getArticulationPointById(currentQuiz.targetLetterId).arabic
+                              : currentQuiz.arabicDisplay;
+                          void speakArabic(displayedQuizArabic, 'arabic_slow');
+                        }
+                      }}
+                      className="font-arabic text-4xl text-emerald-700 dark:text-emerald-300 hover:underline leading-relaxed"
                       dir="rtl"
                       lang="ar"
                     >
-                      {currentQuiz.arabicDisplay}
+                      {currentQuiz.promptType === 'guess_from_point' && selectedOptionId !== null
+                        ? getArticulationPointById(currentQuiz.targetLetterId).arabic
+                        : currentQuiz.arabicDisplay}
                     </button>
                     <p className="text-sm font-semibold text-slate-900 dark:text-white leading-snug">
                       {localizedText(currentQuiz.question, `q_${currentQuiz.id}_q`)}
@@ -816,42 +1312,102 @@ const Makhraj3D: React.FC = () => {
                     })}
                   </div>
 
-                  {selectedOptionId !== null && (
-                    <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 space-y-2.5">
-                      <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
-                        {localizedText(currentQuiz.explanation, `q_${currentQuiz.id}_exp`)}
-                      </p>
+                  {selectedOptionId !== null && (() => {
+                    const pickedOpt = currentQuiz.options.find((o) => o.id === selectedOptionId);
+                    const wasCorrect = Boolean(pickedOpt?.isCorrect);
+                    return (
+                      <div
+                        className={`p-3.5 rounded-xl border space-y-2.5 ${
+                          wasCorrect
+                            ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800'
+                            : 'bg-rose-50/70 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800'
+                        }`}
+                      >
+                        <p className="text-xs text-slate-800 dark:text-slate-100 leading-relaxed">
+                          {localizedText(currentQuiz.explanation, `q_${currentQuiz.id}_exp`)}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={handleNextQuiz}
+                          className="inline-flex items-center justify-center gap-1.5 w-full px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold min-h-[44px]"
+                        >
+                          <Sparkles size={15} />
+                          <span>{t('makhrajModNextQuestion' as TranslationKeys)}</span>
+                        </button>
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ALL OTHER CHAPTERS (9–29): Structured Tajwid Lesson + Optional Legacy Reference Cards */}
+          {!(selectedStageId === 'stage1') && !(selectedStageId === 'stage2' && selectedChapterNum === 8) && (
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-4 shadow-sm">
+              <TajwidLessonPanel
+                chapter={activeChapter}
+                sectionCode={selectedSectionCode}
+                onSelectSection={setSelectedSectionCode}
+                onPrevChapter={prevChapter ? () => handleSelectChapter(prevChapter.number) : undefined}
+                onNextChapter={nextChapter ? () => handleSelectChapter(nextChapter.number) : undefined}
+                prevChapterLabel={prevChapter ? `${prevChapter.number}.` : undefined}
+                nextChapterLabel={nextChapter ? `${nextChapter.number}.` : undefined}
+                onHighlightLetterId={(id) => highlightLetterById(id, false)}
+                onSpeakArabicSlow={(ar) => void speakArabic(ar, 'arabic_slow')}
+                onSpeakGuideText={(txt) => void speakExplanation(txt)}
+                translateText={localizedText}
+                isRTL={isRTL}
+                labels={lessonLabels}
+              />
+
+              {/* Interactive supplemental decks preserved for Ch. 9, 10, 11 */}
+              {selectedChapterNum === 9 && (
+                <div className="space-y-2.5 pt-3 border-t border-slate-100 dark:border-slate-800 max-h-[420px] overflow-y-auto pe-1">
+                  <p className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                    {t('makhrajModSifatIntro' as TranslationKeys)}
+                  </p>
+                  {SIFAT_HURUF_OVERVIEW.map((item) => (
+                    <div
+                      key={item.id}
+                      className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-xs font-bold text-slate-900 dark:text-white">{item.latinName}</h3>
+                        <span className="font-arabic text-base text-emerald-700 dark:text-emerald-300 shrink-0" dir="rtl" lang="ar">
+                          {item.arabicName}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-600 dark:text-slate-300">{item.description[contentLang]}</p>
                       <button
                         type="button"
-                        onClick={handleNextQuiz}
-                        className="inline-flex items-center justify-center gap-1.5 w-full px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold min-h-[44px]"
+                        onClick={() => void speakArabic(item.lettersArabic, 'arabic_slow')}
+                        className="font-arabic text-lg text-slate-900 dark:text-slate-100 hover:text-emerald-700 dark:hover:text-emerald-300 hover:underline text-start"
+                        dir="rtl"
+                        lang="ar"
                       >
-                        <Sparkles size={15} />
-                        <span>{t('makhrajModNextQuestion' as TranslationKeys)}</span>
+                        {item.lettersArabic}
                       </button>
                     </div>
-                  )}
+                  ))}
                 </div>
               )}
 
-              {/* CONFUSED LETTERS (Chapter 10) */}
-              {level3Tab === 'confused' && (
-                <div className="space-y-3 max-h-[540px] overflow-y-auto pe-1">
-                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              {selectedChapterNum === 10 && (
+                <div className="space-y-2.5 pt-3 border-t border-slate-100 dark:border-slate-800 max-h-[420px] overflow-y-auto pe-1">
+                  <p className="text-xs font-bold text-slate-600 dark:text-slate-300">
                     {t('makhrajModConfusedIntro' as TranslationKeys)}
                   </p>
                   {CONFUSED_LETTER_GROUPS.map((grp) => (
                     <div
                       key={grp.id}
-                      className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2"
+                      className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1.5"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm font-bold text-slate-900 dark:text-white">
-                          {grp.latinPair}
-                        </span>
+                        <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">{grp.latinPair}</span>
                         <button
                           type="button"
-                          onClick={() => void speakArabicSlow(grp.contrastExampleArabic)}
+                          onClick={() => void speakArabic(grp.arabicPair, 'arabic_slow')}
                           className="font-arabic text-lg text-emerald-700 dark:text-emerald-300 hover:underline"
                           dir="rtl"
                           lang="ar"
@@ -859,102 +1415,59 @@ const Makhraj3D: React.FC = () => {
                           {grp.arabicPair}
                         </button>
                       </div>
-                      <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
-                        {localizedText(grp.coreDifference, `cf_${grp.id}_diff`)}
-                      </p>
-                      <p className="text-xs text-rose-700 dark:text-rose-300 leading-relaxed">
-                        <strong>{t('makhrajModCommonErrorLabel' as TranslationKeys)}:</strong>{' '}
-                        {localizedText(grp.commonError, `cf_${grp.id}_err`)}
-                      </p>
-                      <p className="text-xs text-emerald-800 dark:text-emerald-300 leading-relaxed">
-                        <strong>{t('makhrajModCorrectionLabel' as TranslationKeys)}:</strong>{' '}
-                        {localizedText(grp.howToFix, `cf_${grp.id}_fix`)}
-                      </p>
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-200 dark:border-slate-700">
-                        <div className="flex flex-wrap gap-1">
-                          {grp.letterIds.map((lid) => {
-                            const pt = getArticulationPointById(lid);
-                            return (
-                              <button
-                                key={lid}
-                                type="button"
-                                onClick={() => selectLetter(pt, autoSpeak)}
-                                className="px-2 py-1 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-arabic text-slate-800 dark:text-slate-100 hover:border-emerald-400"
-                                dir="rtl"
-                                lang="ar"
-                              >
-                                {pt.arabic}
-                              </button>
-                            );
-                          })}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => void speakArabicSlow(grp.contrastExampleArabic)}
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400"
-                        >
-                          <Volume2 size={13} />
-                          <span>{grp.contrastExampleLatin}</span>
-                        </button>
+                      <button
+                        type="button"
+                        onClick={() => void speakArabic(grp.contrastExampleArabic, 'arabic_slow')}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-arabic text-base sm:text-lg text-emerald-700 dark:text-emerald-300 hover:border-emerald-400"
+                        dir="rtl"
+                        lang="ar"
+                      >
+                        <Volume2 size={13} className="shrink-0" />
+                        <span>{grp.contrastExampleArabic}</span>
+                      </button>
+                      <p className="text-xs text-slate-700 dark:text-slate-200">{localizedText(grp.coreDifference, `cf_${grp.id}_diff`)}</p>
+                      <div className="flex flex-wrap gap-1 pt-1">
+                        {grp.letterIds.map((lid) => {
+                          const pt = getArticulationPointById(lid);
+                          return (
+                            <button
+                              key={lid}
+                              type="button"
+                              onClick={() => highlightLetterById(lid, autoSpeak)}
+                              className="px-2.5 py-1 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-base font-arabic text-slate-800 dark:text-slate-100 hover:border-emerald-400"
+                              dir="rtl"
+                              lang="ar"
+                            >
+                              {pt.arabic}
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
                   ))}
                 </div>
               )}
 
-              {/* SIFAT HURUF (Chapter 9) */}
-              {level3Tab === 'sifat' && (
-                <div className="space-y-2.5 max-h-[540px] overflow-y-auto pe-1">
-                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                    {t('makhrajModSifatIntro' as TranslationKeys)}
-                  </p>
-                  {SIFAT_HURUF_OVERVIEW.map((item) => (
-                    <div
-                      key={item.id}
-                      className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1.5"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">
-                          {item.latinName}
-                        </h3>
-                        <span className="font-arabic text-sm text-emerald-700 dark:text-emerald-300 shrink-0" dir="rtl" lang="ar">
-                          {item.arabicName}
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                        {item.description[contentLang]}
-                      </p>
-                      <p className="font-arabic text-base text-slate-900 dark:text-slate-100" dir="rtl" lang="ar">
-                        {item.lettersArabic}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {/* HARAKAT PERFECTION (Chapter 11) */}
-              {level3Tab === 'harakat' && (
-                <div className="space-y-2.5 max-h-[540px] overflow-y-auto pe-1">
-                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              {selectedChapterNum === 11 && (
+                <div className="space-y-2.5 pt-3 border-t border-slate-100 dark:border-slate-800 max-h-[420px] overflow-y-auto pe-1">
+                  <p className="text-xs font-bold text-slate-600 dark:text-slate-300">
                     {t('makhrajModHarakatIntro' as TranslationKeys)}
                   </p>
                   {HARAKAT_GUIDE_ITEMS.map((item) => (
                     <div
                       key={item.id}
-                      className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1.5"
+                      className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
-                          <span className="font-arabic text-2xl text-emerald-700 dark:text-emerald-300" dir="rtl" lang="ar">
+                          <span className="font-arabic text-2xl text-emerald-700 dark:text-emerald-300 leading-none" dir="rtl" lang="ar">
                             {item.arabicSymbol}
                           </span>
-                          <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                            {item.name[contentLang]}
-                          </h3>
+                          <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">{item.name[contentLang]}</h3>
                         </div>
                         <button
                           type="button"
-                          onClick={() => void speakArabicSlow(item.exampleArabic)}
+                          onClick={() => void speakArabic(item.exampleArabic, 'arabic_slow')}
                           className="font-arabic text-lg text-emerald-700 dark:text-emerald-300 hover:underline"
                           dir="rtl"
                           lang="ar"
@@ -962,18 +1475,19 @@ const Makhraj3D: React.FC = () => {
                           {item.exampleArabic}
                         </button>
                       </div>
-                      <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
-                        {item.howToArticulate[contentLang]}
-                      </p>
-                      <p className="text-xs text-rose-700 dark:text-rose-300">
-                        {item.commonError[contentLang]}
-                      </p>
+                      <p className="text-xs text-slate-700 dark:text-slate-200">{item.howToArticulate[contentLang]}</p>
                     </div>
                   ))}
                 </div>
               )}
             </div>
           )}
+
+          {/* Compact Disclaimer Banner */}
+          <div className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/70 text-[11px] sm:text-xs text-amber-900 dark:text-amber-100 leading-relaxed">
+            <AlertCircle size={15} className="text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+            <p>{t('makhrajModDisclaimer' as TranslationKeys)}</p>
+          </div>
         </section>
       </div>
     </div>

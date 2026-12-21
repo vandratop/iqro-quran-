@@ -182,7 +182,7 @@ const AiLab: React.FC<{ defaultTab?: AiLabTab }> = ({ defaultTab = 'chat' }) => 
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <Link
-            to="/makhraj-3d"
+            to="/iqro/makhraj-3d"
             className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition min-h-[42px]"
           >
             <Box size={15} />
