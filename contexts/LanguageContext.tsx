@@ -2,7 +2,7 @@ import React, { createContext, useState, useContext, useEffect, ReactNode, useCa
 import { idStrings } from '../locales/id';
 import { enStrings } from '../locales/en';
 import { loadLocaleStrings } from '../locales';
-import { translateTexts } from '../services/geminiService';
+import { isTranslationApiAvailable, translateTexts } from '../services/geminiService';
 import { isRtlLanguage } from '../utils/quranTranslations';
 import { getSingletonContext } from '../utils/singletonContext';
 import {
@@ -430,6 +430,12 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
         setTranslations({ ...idStrings, ...enStrings, ...combinedInitial } as Translations);
       }
 
+      if (!isTranslationApiAvailable()) {
+        setTranslations({ ...idStrings, ...enStrings, ...combinedInitial } as Translations);
+        setCurrentLanguage(langCode);
+        return;
+      }
+
       const showSpinner = !background && langCode !== 'en';
       if (showSpinner) {
         setIsLoading(true);
@@ -463,7 +469,7 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
         if (Object.keys(combinedInitial).length > 0) {
           setTranslations({ ...idStrings, ...enStrings, ...combinedInitial } as Translations);
           setCurrentLanguage(langCode);
-        } else if (showSpinner) {
+        } else if (showSpinner && !error?.quotaExceeded && !error?.requiresGoogleLogin) {
           setTranslationError(
             error?.message || `Failed to switch language to ${langCode}. Please try again.`
           );
