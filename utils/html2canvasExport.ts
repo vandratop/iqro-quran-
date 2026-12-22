@@ -87,8 +87,23 @@ export function applyExportTypographyFixes(
     .iqro-export-root [lang="ar"] {
       font-family: ${EXPORT_SAFE_ARABIC_FONT} !important;
       letter-spacing: 0px !important;
-      word-spacing: 0.04em !important;
-      line-height: 1.75 !important;
+      word-spacing: 0.06em !important;
+      line-height: 2.35 !important;
+    }
+    .iqro-export-root .iqro-export-arabic-block {
+      display: block !important;
+      position: relative !important;
+      padding-top: 0.3em !important;
+      padding-bottom: 0.45em !important;
+      margin-bottom: 16px !important;
+      overflow: visible !important;
+    }
+    .iqro-export-root .iqro-export-latin-block {
+      display: block !important;
+      position: relative !important;
+      line-height: 1.65 !important;
+      padding-top: 12px !important;
+      overflow: visible !important;
     }
     .iqro-export-root .iqro-export-badge {
       display: inline-block !important;
