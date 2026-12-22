@@ -28,10 +28,14 @@ const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, verse }) => {
     try {
       setIsSaving(true);
       await waitForExportFonts();
+      const exportBgColor =
+        theme === 'emerald' ? '#036666' : theme === 'dark' ? '#020617' : '#FDFBF7';
       const canvas = await html2canvas(shareRef.current, {
         scale: 3,
         useCORS: true,
-        backgroundColor: null,
+        backgroundColor: exportBgColor,
+        scrollX: 0,
+        scrollY: 0,
         logging: false,
         onclone: (clonedDoc) => {
           applyExportTypographyFixes(clonedDoc, '[data-export-root="share-ayah"]', false);
@@ -95,25 +99,69 @@ const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, verse }) => {
           <div
             ref={shareRef}
             data-export-root="share-ayah"
-            className={`p-10 rounded-2xl mb-8 shadow-xl ${themes[theme]} text-center relative overflow-hidden`}
+            className={`px-7 py-9 sm:px-9 sm:py-10 rounded-2xl mb-6 shadow-xl ${themes[theme]} text-center flex flex-col items-stretch justify-between`}
+            style={{
+              backgroundColor:
+                theme === 'emerald' ? '#036666' : theme === 'dark' ? '#020617' : '#FDFBF7',
+              rowGap: '16px',
+            }}
           >
-            <p
-              className="font-arabic mb-8 leading-[2.5]"
+            <div
+              className="iqro-export-arabic-block w-full"
               style={{
-                fontSize: `${imgFontSize}px`,
-                color: theme === 'amber' ? '#036666' : 'white',
+                paddingTop: '10px',
+                paddingBottom: '18px',
+                overflow: 'visible',
               }}
-              dir="rtl"
             >
-              {verse.arabic}
-            </p>
-            <p className="text-base font-bold italic mb-8 opacity-90">"{verse.translation}"</p>
-            <div className="flex flex-col items-center gap-2 mt-auto">
-              <p className="text-[10px] font-black uppercase tracking-widest">
+              <p
+                className="font-arabic m-0"
+                style={{
+                  fontSize: `${imgFontSize}px`,
+                  lineHeight: 2.35,
+                  color: theme === 'amber' ? '#036666' : '#ffffff',
+                  wordBreak: 'keep-all',
+                  overflowWrap: 'break-word',
+                }}
+                dir="rtl"
+                lang="ar"
+              >
+                {verse.arabic}
+              </p>
+            </div>
+
+            <div
+              className="mx-auto w-20 h-px opacity-30"
+              style={{ backgroundColor: 'currentColor' }}
+              aria-hidden="true"
+            />
+
+            <div
+              className="iqro-export-latin-block w-full"
+              style={{
+                paddingTop: '10px',
+                paddingBottom: '10px',
+                overflow: 'visible',
+              }}
+            >
+              <p
+                className="text-sm sm:text-base font-semibold italic opacity-95 m-0"
+                style={{ lineHeight: 1.65 }}
+                dir="ltr"
+              >
+                &ldquo;{verse.translation}&rdquo;
+              </p>
+            </div>
+
+            <div
+              className="flex flex-col items-center gap-2 pt-3"
+              style={{ overflow: 'visible' }}
+            >
+              <p className="text-[11px] font-black uppercase tracking-wider m-0" style={{ lineHeight: 1.4 }}>
                 QS. {verse.surah}: {verse.ayah}
               </p>
-              <div className="h-[1px] bg-current opacity-20 w-24"></div>
-              <p className="text-[9px] font-bold opacity-60">
+              <div className="h-[1px] bg-current opacity-20 w-24" aria-hidden="true" />
+              <p className="text-[10px] font-bold opacity-65 m-0" style={{ lineHeight: 1.4 }}>
                 Share via Iqro Quran Digital | by Te_eR™ Inovative
               </p>
             </div>

@@ -43,6 +43,7 @@ const SettingsDropdown: React.FC<SettingsDropdownProps> = ({
     zoom,
     increaseZoom,
     decreaseZoom,
+    resetZoom,
     toggleReadingMode,
     isReadingMode,
     hapticsEnabled,
@@ -320,23 +321,30 @@ const SettingsDropdown: React.FC<SettingsDropdownProps> = ({
             </label>
             <div className="flex justify-between items-center p-2 rounded-lg">
               <span className="font-medium text-sm">{t('zoom')}</span>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={decreaseZoom}
+                  disabled={zoom <= 0.8}
                   aria-label={t('decreaseFontSize')}
-                  className="p-1.5 rounded-full bg-gray-200 dark:bg-dark-blue hover:bg-gray-300 dark:hover:bg-gray-700 transition"
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bg-gray-200 dark:bg-dark-blue hover:bg-gray-300 dark:hover:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed transition"
                 >
                   <ZoomOut size={18} />
                 </button>
-                <span className="text-xs font-bold tabular-nums min-w-[3rem] text-center text-emerald-dark dark:text-emerald-light">
+                <button
+                  type="button"
+                  onClick={resetZoom}
+                  title="Reset 100%"
+                  className="text-xs font-bold tabular-nums min-w-[3.25rem] min-h-[40px] px-1.5 rounded-xl hover:bg-gray-200/70 dark:hover:bg-dark-blue text-center text-emerald-dark dark:text-emerald-light transition"
+                >
                   {Math.round(zoom * 100)}%
-                </span>
+                </button>
                 <button
                   type="button"
                   onClick={increaseZoom}
+                  disabled={zoom >= 1.5}
                   aria-label={t('increaseFontSize')}
-                  className="p-1.5 rounded-full bg-gray-200 dark:bg-dark-blue hover:bg-gray-300 dark:hover:bg-gray-700 transition"
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bg-gray-200 dark:bg-dark-blue hover:bg-gray-300 dark:hover:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed transition"
                 >
                   <ZoomIn size={18} />
                 </button>
