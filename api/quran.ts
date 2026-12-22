@@ -13,6 +13,60 @@ function sendJson(res: ServerResponse, statusCode: number, data: unknown): void 
   res.end(JSON.stringify(data));
 }
 
+const TAFSIR_ENC_ENDPOINTS: Record<string, 'tafsir' | 'translation'> = {
+  // Tafsir Al-Saadi (8 languages)
+  arabic_saadi: 'tafsir',
+  urdu_saadi: 'tafsir',
+  turkish_saadi: 'tafsir',
+  persian_saadi: 'translation',
+  indonesian_saadi: 'tafsir',
+  russian_saadi: 'tafsir',
+  swahili_saadi: 'tafsir',
+  chinese_saadi: 'tafsir',
+  // Tafsir Al-Mukhtasar (29 languages)
+  arabic_mokhtasar: 'translation',
+  indonesian_mokhtasar: 'translation',
+  persian_mokhtasar: 'translation',
+  turkish_mokhtasar: 'translation',
+  bosnian_mokhtasar: 'translation',
+  bengali_mokhtasar: 'translation',
+  malayalam_mokhtasar: 'translation',
+  assamese_mokhtasar: 'translation',
+  khmer_mokhtasar: 'translation',
+  spanish_mokhtasar: 'translation',
+  tagalog_mokhtasar: 'translation',
+  vietnamese_mokhtasar: 'translation',
+  italian_mokhtasar: 'translation',
+  french_mokhtasar: 'translation',
+  chinese_mokhtasar: 'translation',
+  japanese_mokhtasar: 'translation',
+  azeri_mokhtasar: 'translation',
+  fulani_mokhtasar: 'translation',
+  hindi_mokhtasar: 'translation',
+  kurdish_mokhtasar: 'translation',
+  kyrgyz_mokhtasar: 'translation',
+  pashto_mokhtasar: 'translation',
+  sinhalese_mokhtasar: 'translation',
+  serbian_mokhtasar: 'translation',
+  tamil_mokhtasar: 'translation',
+  telugu_mokhtasar: 'translation',
+  thai_mokhtasar: 'translation',
+  uyghur_mokhtasar: 'translation',
+  uzbek_mokhtasar: 'translation',
+};
+
+const tafsirEncCache = new Map<string, { payload: unknown; expiresAt: number }>();
+
+export interface NormalizedTafsirEntry {
+  id: string;
+  fromAyah: number;
+  toAyah: number;
+  type?: string;
+  arabicText?: string;
+  text: string;
+  footnotes?: string | null;
+}
+
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (req.method !== 'GET') {
     sendJson(res, 405, { error: 'Method not allowed.' });
@@ -20,6 +74,95 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   }
 
   const url = new URL(req.url || '/api/quran', 'http://localhost');
+
+  // 0. Server-side Tafsir Enc proxy: /api/tafsir-enc/:key/:surah
+  const encKeyParam = url.searchParams.get('encKey');
+  const encSurahParam = url.searchParams.get('encSurah');
+  const encMatch = /^\/api\/tafsir-enc\/([a-z_]+)\/(\d{1,3})\/?$/.exec(url.pathname);
+  if (encKeyParam || encMatch) {
+    const editionKey = (encKeyParam || encMatch?.[1] || '').trim().toLowerCase();
+    const surahNum = Number(encSurahParam || encMatch?.[2]);
+    const endpointType = TAFSIR_ENC_ENDPOINTS[editionKey];
+
+    if (!endpointType || !Number.isInteger(surahNum) || surahNum < 1 || surahNum > 114) {
+      sendJson(res, 400, { error: 'Invalid tafsir edition or surah number.' });
+      return;
+    }
+
+    const cacheKey = `${editionKey}:${surahNum}`;
+    const cachedEnc = tafsirEncCache.get(cacheKey);
+    if (cachedEnc && cachedEnc.expiresAt > Date.now()) {
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      sendJson(res, 200, cachedEnc.payload);
+      return;
+    }
+
+    const upstreamUrl = `https://quranenc.com/api/v1/${endpointType}/sura/${editionKey}/${surahNum}`;
+    try {
+      const upstreamRes = await fetch(upstreamUrl, {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(14000),
+      });
+      if (!upstreamRes.ok) {
+        sendJson(res, upstreamRes.status >= 400 ? upstreamRes.status : 502, {
+          error: `Upstream tafsir service returned status ${upstreamRes.status}.`,
+        });
+        return;
+      }
+      const rawJson = (await upstreamRes.json()) as { result?: Array<Record<string, unknown>> };
+      const rows = Array.isArray(rawJson?.result) ? rawJson.result : [];
+      const entries: NormalizedTafsirEntry[] = rows
+        .map((row, idx): NormalizedTafsirEntry | null => {
+          if (endpointType === 'tafsir') {
+            const text = typeof row.text === 'string' ? row.text.trim() : '';
+            if (!text) return null;
+            return {
+              id: String(row.id ?? `${editionKey}_${surahNum}_${idx}`),
+              fromAyah: Number(row.from_aya ?? 0) || 0,
+              toAyah: Number(row.to_aya ?? row.from_aya ?? 0) || 0,
+              type: typeof row.type === 'string' ? row.type : undefined,
+              text,
+            };
+          }
+          const text = typeof row.translation === 'string' ? row.translation.trim() : '';
+          if (!text) return null;
+          const aya = Number(row.aya ?? idx + 1) || idx + 1;
+          return {
+            id: String(row.id ?? `${editionKey}_${surahNum}_${aya}`),
+            fromAyah: aya,
+            toAyah: aya,
+            arabicText: typeof row.arabic_text === 'string' ? row.arabic_text : undefined,
+            text,
+            footnotes: typeof row.footnotes === 'string' && row.footnotes.trim() ? row.footnotes.trim() : null,
+          };
+        })
+        .filter((item): item is NormalizedTafsirEntry => item !== null);
+
+      const normalizedPayload = {
+        data: {
+          edition: editionKey,
+          endpointType,
+          surahNumber: surahNum,
+          entries,
+        },
+      };
+
+      if (tafsirEncCache.size >= ALQURAN_CACHE_MAX_ENTRIES) {
+        const oldestKey = tafsirEncCache.keys().next().value;
+        if (oldestKey) tafsirEncCache.delete(oldestKey);
+      }
+      tafsirEncCache.set(cacheKey, {
+        payload: normalizedPayload,
+        expiresAt: Date.now() + ALQURAN_CACHE_TTL_MS,
+      });
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      sendJson(res, 200, normalizedPayload);
+      return;
+    } catch (err: any) {
+      sendJson(res, 502, { error: err?.message || 'Failed to load tafsir content.' });
+      return;
+    }
+  }
 
   // 1. Quran ayah audio proxy: /api/quran-audio/:ayahNum
   const audioAyahParam = url.searchParams.get('audioAyah');
