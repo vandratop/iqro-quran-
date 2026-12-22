@@ -12,6 +12,7 @@ interface UIContextType {
   zoom: number;
   increaseZoom: () => void;
   decreaseZoom: () => void;
+  resetZoom: () => void;
   isReadingMode: boolean;
   toggleReadingMode: () => void;
   setReadingMode: (active: boolean) => void;
@@ -23,18 +24,37 @@ interface UIContextType {
 
 const UIContext = getSingletonContext<UIContextType | undefined>('ui', undefined);
 
+function clampZoom(val: number): number {
+  if (!Number.isFinite(val)) return 1;
+  const rounded = Math.round(val * 10) / 10;
+  return Math.min(1.5, Math.max(0.8, rounded));
+}
+
 export const UIProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [zoom, setZoom] = useState<number>(() => {
     const savedZoom = localStorage.getItem('appZoom');
-    return savedZoom ? parseFloat(savedZoom) : 1;
+    return savedZoom ? clampZoom(parseFloat(savedZoom)) : 1;
   });
   const [isReadingMode, setIsReadingMode] = useState(false);
   const [hapticsEnabled, setHapticsEnabledState] = useState<boolean>(() => isHapticsEnabled());
   const hapticsSupported = isHapticsSupported();
 
   useEffect(() => {
-    localStorage.setItem('appZoom', zoom.toString());
+    const safeZoom = clampZoom(zoom);
+    localStorage.setItem('appZoom', safeZoom.toString());
+    // Apply zoom to root <html> font-size so all Tailwind rem-based utilities scale consistently on every page.
+    if (typeof document !== 'undefined') {
+      document.documentElement.style.fontSize = safeZoom === 1 ? '' : `${Math.round(safeZoom * 100)}%`;
+    }
   }, [zoom]);
+
+  useEffect(() => {
+    return () => {
+      if (typeof document !== 'undefined') {
+        document.documentElement.style.fontSize = '';
+      }
+    };
+  }, []);
 
   useEffect(() => {
     setHapticsEnabledStorage(hapticsEnabled);
@@ -71,8 +91,9 @@ export const UIProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
     };
   }, [hapticsEnabled, hapticsSupported]);
 
-  const increaseZoom = () => setZoom(prev => Math.min(prev + 0.1, 1.5));
-  const decreaseZoom = () => setZoom(prev => Math.max(prev - 0.1, 0.8));
+  const increaseZoom = () => setZoom((prev) => clampZoom(prev + 0.1));
+  const decreaseZoom = () => setZoom((prev) => clampZoom(prev - 0.1));
+  const resetZoom = () => setZoom(1);
 
   const toggleReadingMode = () => setIsReadingMode(prev => !prev);
   const setReadingMode = (active: boolean) => setIsReadingMode(active);
@@ -95,6 +116,7 @@ export const UIProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
         zoom,
         increaseZoom,
         decreaseZoom,
+        resetZoom,
         isReadingMode,
         toggleReadingMode,
         setReadingMode,
