@@ -192,6 +192,75 @@ export const fetchTafsir = async (
   return fetchAlquranData(`/surah/${surahNumber}/${tafsirEdition}`);
 };
 
+export interface TafsirEncEntry {
+  id: string;
+  fromAyah: number;
+  toAyah: number;
+  type?: string;
+  arabicText?: string;
+  text: string;
+  footnotes?: string;
+}
+
+export interface TafsirEncResponse {
+  edition: string;
+  endpointType: 'tafsir' | 'translation';
+  surahNumber: number;
+  entries: TafsirEncEntry[];
+}
+
+const tafsirEncMemoryCache = new Map<string, TafsirEncResponse>();
+const TAFSIR_ENC_CACHE_PREFIX = 'iqro_tafsir_enc_v1:';
+
+export const fetchTafsirEnc = async (
+  editionKey: string,
+  surahNumber: number
+): Promise<TafsirEncResponse> => {
+  const safeKey = encodeURIComponent(editionKey);
+  const safeSurah = Math.max(1, Math.min(114, Math.floor(surahNumber)));
+  const cacheKey = `${editionKey}:${safeSurah}`;
+
+  const mem = tafsirEncMemoryCache.get(cacheKey);
+  if (mem) return mem;
+
+  try {
+    const raw = localStorage.getItem(`${TAFSIR_ENC_CACHE_PREFIX}${cacheKey}`);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.expiresAt === 'number' && parsed.expiresAt > Date.now() && parsed.data) {
+        tafsirEncMemoryCache.set(cacheKey, parsed.data as TafsirEncResponse);
+        return parsed.data as TafsirEncResponse;
+      }
+      localStorage.removeItem(`${TAFSIR_ENC_CACHE_PREFIX}${cacheKey}`);
+    }
+  } catch {
+    // Ignore storage quota or parse errors
+  }
+
+  const response = await fetchWithRetry(
+    `/api/tafsir-enc/${safeKey}/${safeSurah}`,
+    {},
+    1,
+    16000
+  );
+  const data = (await handleResponse(response)) as TafsirEncResponse;
+  tafsirEncMemoryCache.set(cacheKey, data);
+
+  try {
+    const serialized = JSON.stringify({
+      expiresAt: Date.now() + LOCAL_CACHE_TTL_MS,
+      data,
+    });
+    if (serialized.length <= 320_000) {
+      localStorage.setItem(`${TAFSIR_ENC_CACHE_PREFIX}${cacheKey}`, serialized);
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+
+  return data;
+};
+
 export const fetchTranslationEditions = async (): Promise<any[]> => {
   return fetchAlquranData('/edition/type/translation');
 };
