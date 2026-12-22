@@ -116,6 +116,10 @@
       "destination": "/api/quran?alquranPath=:path*"
     },
     {
+      "source": "/api/tafsir-enc/:key/:surah",
+      "destination": "/api/quran?encKey=:key&encSurah=:surah"
+    },
+    {
       "source": "/api/quran-audio/:ayahNum",
       "destination": "/api/quran?audioAyah=:ayahNum"
     },

@@ -305,7 +305,7 @@ interface MainLayoutProps {
 const MainLayout: React.FC<MainLayoutProps> = ({ isLoggedIn, handleLogout }) => {
   const { theme } = useTheme();
   const { isRTL } = useTranslation();
-  const { isReadingMode, zoom } = useUI();
+  const { isReadingMode } = useUI();
   const { names } = usePopup();
   const [isSidebarOpen, setSidebarOpen] = useState(false);
   const [isSettingsOpen, setSettingsOpen] = useState(false);
@@ -407,8 +407,8 @@ const MainLayout: React.FC<MainLayoutProps> = ({ isLoggedIn, handleLogout }) => 
                 installPrompt={installPrompt} // NEW: Pass installPrompt
                 setInstallPrompt={setInstallPrompt} // NEW: Pass setInstallPrompt
              />}
-            <main className="flex-1 min-w-0 w-full max-w-full p-3 sm:p-4 md:p-6 pb-24 md:pb-8">
-              <div className="h-full min-w-0 w-full" style={zoom !== 1 ? { fontSize: `${Math.round(zoom * 100)}%` } : undefined}>
+            <main className="flex-1 min-w-0 w-full max-w-full p-3 sm:p-4 md:p-6 pb-28 md:pb-14">
+              <div className="h-full min-w-0 w-full">
                 <Outlet />
               </div>
             </main>

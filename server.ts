@@ -195,8 +195,8 @@ async function startServer() {
   app.post("/api/gemini/embed-search", handleEmbedSearchRequest);
   app.post("/api/gemini/chat", handleChatRequest);
 
-  // Quran audio & AlQuran Cloud proxy (unified ESM handler)
-  app.all(/^\/api\/(?:quran-audio|alquran)(?:\/.*)?$/, (req, res, next) => {
+  // Quran audio, AlQuran Cloud & Tafsir Enc proxy (unified ESM handler)
+  app.all(/^\/api\/(?:quran-audio|alquran|tafsir-enc)(?:\/.*)?$/, (req, res, next) => {
     quranHandler(req, res).catch(next);
   });
 
