@@ -180,14 +180,14 @@ const Makhraj3DPreviewCard: React.FC = () => {
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0b1117);
-    scene.fog = new THREE.FogExp2(0x0b1117, 0.032);
+    scene.background = new THREE.Color(0xeaf6f4);
+    scene.fog = new THREE.FogExp2(0xeaf6f4, 0.022);
 
     const pmrem = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
     const envRT = pmrem.fromScene(roomEnv, 0.04);
     scene.environment = envRT.texture;
-    scene.environmentIntensity = 0.8;
+    scene.environmentIntensity = 0.72;
     roomEnv.dispose();
 
     const camera = new THREE.PerspectiveCamera(35, width / height, 0.1, 45);
@@ -201,18 +201,18 @@ const Makhraj3DPreviewCard: React.FC = () => {
     camera.position.set(0.22, 0.06, baseDistance);
     camera.lookAt(0.1, 0.0, 0);
 
-    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.95);
+    const hemi = new THREE.HemisphereLight(0xffffff, 0x99d1c9, 1.15);
     scene.add(hemi);
 
-    const key = new THREE.DirectionalLight(0xfff7ed, 2.1);
+    const key = new THREE.DirectionalLight(0xfffbeb, 1.95);
     key.position.set(3.2, 4.5, 4.5);
     scene.add(key);
 
-    const rim = new THREE.DirectionalLight(0x7dd3fc, 1.2);
+    const rim = new THREE.DirectionalLight(0xbae6fd, 0.95);
     rim.position.set(-3.8, 2.4, -3.2);
     scene.add(rim);
 
-    const sideFill = new THREE.DirectionalLight(0xfde68a, 0.8);
+    const sideFill = new THREE.DirectionalLight(0xfde68a, 0.72);
     sideFill.position.set(4.5, 0.5, -1.2);
     scene.add(sideFill);
 

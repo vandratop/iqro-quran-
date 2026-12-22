@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { Sparkles, Share2, RefreshCw, BookOpen, Loader2, Volume2, Play, Pause } from 'lucide-react';
+import { Sparkles, Share2, RefreshCw, BookOpen, Loader2, Volume2, Play, Pause, ScrollText } from 'lucide-react';
 import { fetchRandomAyah, RandomAyahResult } from '../../services/quranService';
 import { useTranslation, TranslationKeys } from '../../contexts/LanguageContext';
 import ShareModal from '../ShareModal';
@@ -371,19 +371,28 @@ const ReflectionOfTheDay: React.FC = () => {
                 "{displayedTranslation}"
               </blockquote>
 
-              <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
+              <div className="pt-2 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
                 <Link
                   to={`/surah/${reflection.surahNumber}`}
-                  className="bg-white/25 hover:bg-white/40 text-white font-bold py-2 px-4 rounded-full transition text-xs sm:text-sm min-h-[42px] inline-flex items-center gap-1.5"
+                  className="bg-white/25 hover:bg-white/40 text-white font-bold py-2 px-4 rounded-full transition text-xs sm:text-sm min-h-[42px] inline-flex items-center justify-center gap-1.5"
                 >
                   <BookOpen size={15} />
                   <span>{t('readSurah' as TranslationKeys)}</span>
                 </Link>
 
+                <Link
+                  to={`/tafsir?surah=${reflection.surahNumber}&ayah=${reflection.numberInSurah}`}
+                  className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold py-2 px-4 rounded-full transition text-xs sm:text-sm shadow-sm min-h-[42px] inline-flex items-center justify-center gap-1.5"
+                  aria-label={t('taddaburBtn' as TranslationKeys)}
+                >
+                  <ScrollText size={15} />
+                  <span>{t('taddaburBtn' as TranslationKeys)}</span>
+                </Link>
+
                 <button
                   type="button"
                   onClick={() => setIsShareOpen(true)}
-                  className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs sm:text-sm shadow-sm transition min-h-[42px]"
+                  className="inline-flex items-center justify-center gap-2 px-5 py-2 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs sm:text-sm shadow-sm transition min-h-[42px]"
                   aria-label={t('shareReflection' as TranslationKeys)}
                 >
                   <Share2 size={15} />
