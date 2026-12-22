@@ -165,13 +165,13 @@ const MakhrajPracticeLab: React.FC<MakhrajPracticeLabProps> = ({
   return (
     <div className="space-y-3 pt-2 mb-4">
       {/* 3-Step Lab Bar: Listen · Observe · Practice */}
-      <div className="grid grid-cols-3 gap-1.5">
+      <div className="grid grid-cols-3 gap-2">
         <button
           type="button"
           onClick={onPlayArabicSlow}
-          className="flex flex-col items-center justify-center gap-1 p-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold min-h-[56px] transition"
+          className="flex flex-col items-center justify-center gap-1.5 p-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold min-h-[64px] transition focus-visible:ring-2 focus-visible:ring-emerald-400"
         >
-          {activeSpeechTarget === 'arabic_slow' ? <EqualizerBars /> : <Volume2 size={16} />}
+          {activeSpeechTarget === 'arabic_slow' ? <EqualizerBars /> : <Volume2 size={20} />}
           <span className="leading-tight text-center">
             {activeSpeechTarget === 'arabic_slow' ? labels.speaking : labels.stepListen}
           </span>
@@ -179,19 +179,19 @@ const MakhrajPracticeLab: React.FC<MakhrajPracticeLabProps> = ({
         <button
           type="button"
           onClick={onReplayAnimation}
-          className="flex flex-col items-center justify-center gap-1 p-2.5 rounded-xl bg-slate-900 dark:bg-slate-700 hover:bg-slate-800 dark:hover:bg-slate-600 text-white text-[11px] font-semibold min-h-[56px] transition"
+          className="flex flex-col items-center justify-center gap-1.5 p-3 rounded-xl bg-slate-900 dark:bg-slate-700 hover:bg-slate-800 dark:hover:bg-slate-600 text-white text-xs sm:text-sm font-bold min-h-[64px] transition focus-visible:ring-2 focus-visible:ring-slate-400"
         >
-          <RotateCcw size={16} />
+          <RotateCcw size={20} />
           <span className="leading-tight text-center">{labels.stepObserve}</span>
         </button>
         <button
           type="button"
           onClick={isRecording ? stopRecording : () => void startRecording()}
-          className={`flex flex-col items-center justify-center gap-1 p-2.5 rounded-xl text-white text-[11px] font-semibold min-h-[56px] transition ${
+          className={`flex flex-col items-center justify-center gap-1.5 p-3 rounded-xl text-white text-xs sm:text-sm font-bold min-h-[64px] transition focus-visible:ring-2 focus-visible:ring-sky-400 ${
             isRecording ? 'bg-rose-600 hover:bg-rose-700' : 'bg-sky-700 hover:bg-sky-800'
           }`}
         >
-          {isRecording ? <Square size={15} /> : <Mic size={16} />}
+          {isRecording ? <Square size={18} /> : <Mic size={20} />}
           <span className="leading-tight text-center">
             {isRecording ? labels.recordStop : labels.stepPractice}
           </span>
@@ -203,9 +203,9 @@ const MakhrajPracticeLab: React.FC<MakhrajPracticeLabProps> = ({
         <button
           type="button"
           onClick={onPlayArabicSlow}
-          className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold min-h-[42px] transition"
+          className="inline-flex items-center justify-center gap-2 px-3.5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold min-h-[48px] transition"
         >
-          {activeSpeechTarget === 'arabic_slow' ? <EqualizerBars /> : <Volume2 size={14} />}
+          {activeSpeechTarget === 'arabic_slow' ? <EqualizerBars /> : <Volume2 size={17} />}
           <span className="whitespace-nowrap">
             {activeSpeechTarget === 'arabic_slow' ? labels.speaking : `${labels.listenSlowArabic} (0.7×)`}
           </span>
@@ -213,9 +213,9 @@ const MakhrajPracticeLab: React.FC<MakhrajPracticeLabProps> = ({
         <button
           type="button"
           onClick={onPlayArabicNormal}
-          className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-xs font-semibold min-h-[42px] transition"
+          className="inline-flex items-center justify-center gap-2 px-3.5 py-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-400 dark:border-emerald-700 text-emerald-900 dark:text-emerald-100 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-sm font-bold min-h-[48px] transition"
         >
-          {activeSpeechTarget === 'arabic_normal' ? <EqualizerBars /> : <Volume2 size={14} />}
+          {activeSpeechTarget === 'arabic_normal' ? <EqualizerBars /> : <Volume2 size={17} />}
           <span className="whitespace-nowrap">
             {activeSpeechTarget === 'arabic_normal' ? labels.speaking : `${labels.listenNormalArabic}`}
           </span>
@@ -223,9 +223,9 @@ const MakhrajPracticeLab: React.FC<MakhrajPracticeLabProps> = ({
         <button
           type="button"
           onClick={onPlayGuide}
-          className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-900 dark:bg-slate-700 hover:bg-slate-800 dark:hover:bg-slate-600 text-white text-xs font-semibold min-h-[42px] transition"
+          className="inline-flex items-center justify-center gap-2 px-3.5 py-3 rounded-xl bg-slate-900 dark:bg-slate-700 hover:bg-slate-800 dark:hover:bg-slate-600 text-white text-sm font-bold min-h-[48px] transition"
         >
-          {activeSpeechTarget === 'guide' ? <EqualizerBars /> : <Volume2 size={14} />}
+          {activeSpeechTarget === 'guide' ? <EqualizerBars /> : <Volume2 size={17} />}
           <span className="whitespace-nowrap">
             {activeSpeechTarget === 'guide' ? labels.speaking : labels.listenGuide}
           </span>

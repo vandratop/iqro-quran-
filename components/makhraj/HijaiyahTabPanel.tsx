@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Eye, EyeOff, Info, Volume2, X } from 'lucide-react';
+import { Info, Volume2, X } from 'lucide-react';
 import { HIJAIYAH_LETTERS, type HijaiyahLetter } from '../../data/hijaiyahData';
 import { HIJAIYAH_ID_TO_ARTICULATION_ID } from '../../data/tajwidCurriculum';
 import { useTranslation, languages, type TranslationKeys } from '../../contexts/LanguageContext';
@@ -13,12 +13,13 @@ interface HijaiyahTabPanelProps {
   onHighlightLetterId: (articulationId: string) => void;
 }
 
+const sleep = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
+
 const HijaiyahTabPanel: React.FC<HijaiyahTabPanelProps> = ({
   activeArticulationLetterId,
   onHighlightLetterId,
 }) => {
   const { t, currentLanguage, isRTL } = useTranslation();
-  const [showLatin, setShowLatin] = useState(true);
   const [activeLetterId, setActiveLetterId] = useState<number | null>(null);
   const [playbackHint, setPlaybackHint] = useState<string | null>(null);
   const [selectedMakhraj, setSelectedMakhraj] = useState<HijaiyahLetter | null>(null);
@@ -42,18 +43,87 @@ const HijaiyahTabPanel: React.FC<HijaiyahTabPanelProps> = ({
     if (mapped) onHighlightLetterId(mapped);
   };
 
+  /**
+   * Plays isolated Hijaiyah letter 3x in a calm Middle-East Arabic voice (ar-SA, rate 0.78),
+   * interleaved with translated "Repeat" / "Repeat again" cues spoken in the selected country language accent.
+   */
   const handlePlayLetterSequence = async (letter: HijaiyahLetter) => {
     highlightOn3D(letter);
     const token = ++sessionTokenRef.current;
     stopWebSpeech();
     setActiveLetterId(letter.id);
-    setPlaybackHint(letter.latin);
 
+    const repeatCue1 = t('hijaiyahRepeatPrompt' as TranslationKeys) || enStrings.hijaiyahRepeatPrompt || 'Repeat';
+    const repeatCue2 =
+      t('hijaiyahRepeatAgainPrompt' as TranslationKeys) || enStrings.hijaiyahRepeatAgainPrompt || 'Repeat again';
+
+    const userLocale = await resolveAccentLocale({
+      selectedLangCode: currentLanguage,
+      hasExplicitTarget: true,
+    });
+    if (sessionTokenRef.current !== token) return;
+
+    const cueIsArabic = currentLanguage === 'ar' || userLocale.toLowerCase().startsWith('ar');
+
+    // 1st Arabic pronunciation
+    setPlaybackHint(`${letter.arabic} · 1/3`);
     await speakWithWebSpeech({
       text: letter.spokenArabic,
       lang: 'ar-SA',
       isArabic: true,
-      rate: 0.72,
+      rate: 0.78,
+    });
+    if (sessionTokenRef.current !== token) return;
+
+    await sleep(320);
+    if (sessionTokenRef.current !== token) return;
+
+    // Prompt "Repeat" (2x) in selected language accent
+    setPlaybackHint(`${repeatCue1} · 2/3`);
+    await speakWithWebSpeech({
+      text: repeatCue1,
+      lang: userLocale,
+      isArabic: cueIsArabic,
+      rate: 0.92,
+    });
+    if (sessionTokenRef.current !== token) return;
+
+    await sleep(220);
+    if (sessionTokenRef.current !== token) return;
+
+    // 2nd Arabic pronunciation
+    setPlaybackHint(`${letter.arabic} · 2/3`);
+    await speakWithWebSpeech({
+      text: letter.spokenArabic,
+      lang: 'ar-SA',
+      isArabic: true,
+      rate: 0.78,
+    });
+    if (sessionTokenRef.current !== token) return;
+
+    await sleep(320);
+    if (sessionTokenRef.current !== token) return;
+
+    // Prompt "Repeat again" (3x) in selected language accent
+    setPlaybackHint(`${repeatCue2} · 3/3`);
+    await speakWithWebSpeech({
+      text: repeatCue2,
+      lang: userLocale,
+      isArabic: cueIsArabic,
+      rate: 0.92,
+    });
+    if (sessionTokenRef.current !== token) return;
+
+    await sleep(220);
+    if (sessionTokenRef.current !== token) return;
+
+    // 3rd Arabic pronunciation
+    setPlaybackHint(`${letter.arabic} · 3/3`);
+    await speakWithWebSpeech({
+      text: letter.spokenArabic,
+      lang: 'ar-SA',
+      isArabic: true,
+      rate: 0.78,
     });
 
     if (sessionTokenRef.current === token) {
@@ -124,40 +194,29 @@ const HijaiyahTabPanel: React.FC<HijaiyahTabPanelProps> = ({
 
   return (
     <div dir={isRTL ? 'rtl' : 'ltr'} className="space-y-3.5">
-      <div className="space-y-1">
-        <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white leading-snug">
+      <div className="space-y-1.5">
+        <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white leading-snug">
           {t('hijaiyahTitle' as TranslationKeys)}
         </h2>
-        <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+        <p className="text-sm sm:text-base text-slate-700 dark:text-slate-200 leading-relaxed">
           {t('hijaiyahDesc' as TranslationKeys)}
         </p>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={() => setShowLatin((prev) => !prev)}
-          aria-pressed={showLatin}
-          className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition min-h-[38px] ${
-            showLatin
-              ? 'bg-emerald-700 text-white border-emerald-700 shadow-sm'
-              : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-600'
-          }`}
+      {/* Playback Status Banner showing active Arabic letter + localized "Repeat" / "Repeat again" cues */}
+      {playbackHint && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-400 dark:border-emerald-700 text-emerald-900 dark:text-emerald-200 text-sm sm:text-base font-extrabold shadow-sm"
         >
-          {showLatin ? <Eye size={14} /> : <EyeOff size={14} />}
-          <span>{t('hijaiyahLatinToggle' as TranslationKeys)}</span>
-        </button>
+          <Volume2 size={18} className="shrink-0 text-emerald-600 dark:text-emerald-300" />
+          <span>{playbackHint}</span>
+        </div>
+      )}
 
-        {playbackHint && (
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200 text-[11px] font-bold">
-            <Volume2 size={13} className="animate-pulse shrink-0" />
-            <span>{playbackHint}</span>
-          </div>
-        )}
-      </div>
-
-      {/* 28 Hijaiyah Cards Grid strictly Left-to-Right (ا -> ي), tapping highlights 3D makhraj */}
-      <div dir="ltr" className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-7 lg:grid-cols-4 xl:grid-cols-5 gap-2">
+      {/* 28 Isolated Hijaiyah Cards Grid strictly RIGHT-TO-LEFT (ا → ي) with Arabic letters only (no harakat / Latin) */}
+      <div dir="rtl" className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-4 xl:grid-cols-5 gap-2.5">
         {HIJAIYAH_LETTERS.map((letter) => {
           const mappedId = HIJAIYAH_ID_TO_ARTICULATION_ID[letter.id];
           const isSelectedOn3D = mappedId && mappedId === activeArticulationLetterId;
@@ -175,16 +234,13 @@ const HijaiyahTabPanel: React.FC<HijaiyahTabPanelProps> = ({
                   void handlePlayLetterSequence(letter);
                 }
               }}
-              aria-label={`${letter.latin} (${letter.arabic})`}
-              className={`relative flex flex-col items-center justify-center rounded-xl px-2 py-3 border-2 cursor-pointer select-none transition min-h-[82px] ${
+              aria-label={`${letter.arabic} (${letter.latin})`}
+              className={`relative flex items-center justify-center rounded-2xl px-2 py-4 border-2 cursor-pointer select-none transition min-h-[92px] sm:min-h-[100px] focus-visible:ring-2 focus-visible:ring-emerald-500 ${
                 isPlaying || isSelectedOn3D
-                  ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-500 shadow-sm'
-                  : 'bg-slate-50/70 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 hover:border-emerald-400'
+                  ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-500 shadow-md scale-[1.02]'
+                  : 'bg-white dark:bg-slate-800/90 border-slate-200 dark:border-slate-700 hover:border-emerald-400 hover:shadow-sm'
               }`}
             >
-              <span className="absolute top-1 left-1.5 text-[9px] font-bold text-slate-400 tabular-nums">
-                {letter.id}
-              </span>
               <button
                 type="button"
                 onClick={(e) => {
@@ -192,20 +248,19 @@ const HijaiyahTabPanel: React.FC<HijaiyahTabPanelProps> = ({
                   setSelectedMakhraj(letter);
                   void speakMakhrajGuide(letter);
                 }}
-                aria-label={`${t('hijaiyahMakhrajBtnAria' as TranslationKeys)} ${letter.latin}`}
-                className="absolute top-0.5 right-0.5 p-1 rounded-full text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-300"
+                aria-label={`${t('hijaiyahMakhrajBtnAria' as TranslationKeys)} ${letter.arabic}`}
+                className="absolute top-1 left-1 p-1.5 rounded-full text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-300 min-h-[30px] min-w-[30px] flex items-center justify-center"
               >
-                <Info size={13} />
+                <Info size={15} />
               </button>
 
-              <span dir="rtl" lang="ar" className="font-arabic text-3xl text-slate-900 dark:text-white leading-none mt-2">
+              <span
+                dir="rtl"
+                lang="ar"
+                className="font-arabic text-4xl sm:text-5xl text-slate-900 dark:text-white leading-none"
+              >
                 {letter.arabic}
               </span>
-              {showLatin && (
-                <span className="mt-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 leading-tight truncate max-w-full">
-                  {letter.latin}
-                </span>
-              )}
             </div>
           );
         })}
@@ -260,7 +315,7 @@ const HijaiyahTabPanel: React.FC<HijaiyahTabPanelProps> = ({
               </button>
             </div>
 
-            <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed bg-slate-50 dark:bg-slate-800/80 p-3.5 rounded-xl border border-slate-200 dark:border-slate-700">
+            <p className="text-sm sm:text-base text-slate-700 dark:text-slate-200 leading-relaxed bg-slate-50 dark:bg-slate-800/80 p-3.5 rounded-xl border border-slate-200 dark:border-slate-700">
               {makhrajOverrides[selectedMakhraj.makhrajKey] || t(selectedMakhraj.makhrajKey)}
             </p>
 
@@ -268,17 +323,17 @@ const HijaiyahTabPanel: React.FC<HijaiyahTabPanelProps> = ({
               <button
                 type="button"
                 onClick={() => void handlePlayLetterSequence(selectedMakhraj)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs font-bold min-h-[38px]"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 text-sm font-bold min-h-[44px]"
               >
-                <Volume2 size={14} />
-                <span>{selectedMakhraj.latin}</span>
+                <Volume2 size={16} />
+                <span className="font-arabic text-xl leading-none">{selectedMakhraj.arabic}</span>
               </button>
               <button
                 type="button"
                 onClick={() => void speakMakhrajGuide(selectedMakhraj)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 text-white text-xs font-bold min-h-[38px]"
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-700 text-white text-sm font-bold min-h-[44px]"
               >
-                <Volume2 size={14} />
+                <Volume2 size={16} />
                 <span>{t('makhraj3dBtnListenGuide' as TranslationKeys)}</span>
               </button>
             </div>
