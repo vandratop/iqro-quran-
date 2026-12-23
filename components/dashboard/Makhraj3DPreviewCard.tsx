@@ -180,8 +180,8 @@ const Makhraj3DPreviewCard: React.FC = () => {
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xeaf6f4);
-    scene.fog = new THREE.FogExp2(0xeaf6f4, 0.022);
+    scene.background = new THREE.Color(0x162d35);
+    scene.fog = new THREE.FogExp2(0x162d35, 0.02);
 
     const pmrem = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
@@ -201,7 +201,7 @@ const Makhraj3DPreviewCard: React.FC = () => {
     camera.position.set(0.22, 0.06, baseDistance);
     camera.lookAt(0.1, 0.0, 0);
 
-    const hemi = new THREE.HemisphereLight(0xffffff, 0x99d1c9, 1.15);
+    const hemi = new THREE.HemisphereLight(0xffffff, 0x3b6978, 1.15);
     scene.add(hemi);
 
     const key = new THREE.DirectionalLight(0xfffbeb, 1.95);
@@ -468,7 +468,7 @@ const Makhraj3DPreviewCard: React.FC = () => {
             )}
             {leaderScreenPos.visible && (
               <div
-                className="pointer-events-none absolute px-2 py-1 rounded-md bg-slate-950/90 border text-[10px] sm:text-[11px] font-semibold text-white max-w-[146px] truncate shadow"
+                className="pointer-events-none absolute px-2.5 py-1 rounded-md bg-slate-950/95 border-2 text-[10px] sm:text-[11px] font-bold text-white max-w-[190px] truncate shadow-lg"
                 style={{
                   left: `${calloutX}px`,
                   top: `${calloutY}px`,
