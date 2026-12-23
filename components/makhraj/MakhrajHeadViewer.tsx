@@ -53,6 +53,7 @@ interface MakhrajHeadViewerProps {
   onChangeAnatomyPreset?: (preset: AnatomyDetailPreset) => void;
   reducedMotion?: boolean;
   highContrast?: boolean;
+  readingSize?: 'normal' | 'large' | 'extra-large';
   presetLabels?: {
     simple: string;
     detail: string;
@@ -172,6 +173,7 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
   onChangeAnatomyPreset,
   reducedMotion = false,
   highContrast = false,
+  readingSize = 'normal',
   presetLabels,
   labels,
 }) => {
@@ -185,6 +187,7 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
   const [showAirflow, setShowAirflow] = useState(true);
   const [showControlsPanel, setShowControlsPanel] = useState(false);
   const [shellOpacity, setShellOpacity] = useState(0.42);
+  const [zoomScale, setZoomScale] = useState(1);
   const [layerVis, setLayerVis] = useState<AnatomyLayerVisibility>({
     outerShell: anatomyPreset !== 'simple',
     skullTeeth: true,
@@ -407,6 +410,12 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
   };
 
   const handleZoom = (factor: number) => {
+    // Update proportional 2D/caption zoom smoothly
+    setZoomScale((prev) => {
+      const next = factor < 1 ? prev * 1.16 : prev / 1.16;
+      return Math.min(1.85, Math.max(0.85, Number(next.toFixed(2))));
+    });
+    // Also dolly Three.js camera smoothly when WebGL is mounted
     const cam = cameraRef.current;
     const ctrl = controlsRef.current;
     if (!cam || !ctrl) return;
@@ -469,8 +478,8 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xeaf6f4);
-    scene.fog = new THREE.FogExp2(0xeaf6f4, 0.022);
+    scene.background = new THREE.Color(0x162d35);
+    scene.fog = new THREE.FogExp2(0x162d35, 0.02);
 
     const pmrem = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
@@ -500,7 +509,7 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
     };
     controls.addEventListener('start', onControlStart);
 
-    const hemi = new THREE.HemisphereLight(0xffffff, 0x99d1c9, 1.15);
+    const hemi = new THREE.HemisphereLight(0xffffff, 0x3b6978, 1.15);
     scene.add(hemi);
 
     const key = new THREE.DirectionalLight(0xfffbeb, 1.95);
@@ -828,11 +837,12 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
   };
 
   const leaderToRight = leaderScreenPos.x < leaderScreenPos.w * 0.56;
+  const maxCalloutW = Math.min(208, Math.max(130, leaderScreenPos.w * 0.44));
   const calloutX = leaderToRight
-    ? Math.min(leaderScreenPos.w - 150, leaderScreenPos.x + 48)
-    : Math.max(10, leaderScreenPos.x - 190);
-  const calloutY = Math.max(10, Math.min(leaderScreenPos.h - 42, leaderScreenPos.y - 36));
-  const lineEndX = leaderToRight ? calloutX : calloutX + 140;
+    ? Math.min(leaderScreenPos.w - maxCalloutW - 8, leaderScreenPos.x + 36)
+    : Math.max(8, leaderScreenPos.x - maxCalloutW - 22);
+  const calloutY = Math.max(8, Math.min(leaderScreenPos.h - 42, leaderScreenPos.y - 28));
+  const lineEndX = leaderToRight ? calloutX : calloutX + maxCalloutW;
 
   const activeHighlightLabel = tr(activeCoord.label, `hl_${selectedPoint.modelHighlightId}`);
 
@@ -843,29 +853,37 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
     bothBtn: '3D + 2D',
   };
 
+  const captionFontScale = Math.min(1.22, Math.max(0.92, zoomScale * 0.98));
+  const captionTitleClass =
+    readingSize === 'extra-large'
+      ? 'text-base sm:text-lg md:text-xl'
+      : readingSize === 'large'
+      ? 'text-sm sm:text-base md:text-lg'
+      : 'text-xs sm:text-sm md:text-base';
+
   return (
     <div
-      className={`rounded-2xl border bg-[#eaf6f4] text-slate-900 overflow-hidden flex flex-col w-full min-w-0 transition-all duration-200 ${
+      className={`rounded-2xl border bg-[#162d35] text-slate-100 overflow-hidden flex flex-col w-full min-w-0 transition-all duration-200 ${
         highContrast
-          ? 'border-2 border-emerald-700 shadow-2xl'
+          ? 'border-2 border-emerald-400 shadow-2xl'
           : isFloating
-          ? 'border-emerald-500/60 shadow-2xl ring-1 ring-emerald-500/25'
-          : 'border-emerald-200/90 dark:border-slate-700 shadow-lg'
+          ? 'border-emerald-400/70 shadow-2xl ring-1 ring-emerald-400/25'
+          : 'border-teal-700/80 shadow-lg'
       }`}
     >
       {/* Top Toolbar: 3D / 2D / 3D+2D Switcher + Angle Dropdown + Zoom/Power/Reset + Floating Expand/Collapse */}
-      <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-2 border-b border-emerald-200/80 dark:border-slate-800 bg-white/95 dark:bg-slate-950/95">
+      <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 sm:py-2 border-b border-teal-800/80 bg-[#0f2229]">
         <div className="flex items-center gap-1.5 min-w-0">
           {/* 3D Interactive / 2D Diagram / Combined 3D + 2D Toggle */}
-          <div className="inline-flex items-center rounded-xl bg-emerald-50 dark:bg-slate-900 border border-emerald-200 dark:border-slate-800 p-0.5">
+          <div className="inline-flex items-center rounded-xl bg-[#162f38] border border-teal-700/70 p-0.5">
             <button
               type="button"
               onClick={() => setRenderMode('3d')}
               disabled={!webglAvailable}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition min-h-[38px] focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition min-h-[36px] focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                 renderMode === '3d' && webglAvailable
                   ? 'bg-emerald-600 text-white shadow-sm'
-                  : 'text-slate-700 dark:text-slate-300 hover:text-emerald-800 dark:hover:text-white disabled:opacity-40'
+                  : 'text-slate-200 hover:text-white disabled:opacity-40'
               }`}
             >
               <Box size={14} />
@@ -874,10 +892,10 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
             <button
               type="button"
               onClick={() => setRenderMode('2d')}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition min-h-[38px] focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition min-h-[36px] focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                 renderMode === '2d' || !webglAvailable
                   ? 'bg-emerald-600 text-white shadow-sm'
-                  : 'text-slate-700 dark:text-slate-300 hover:text-emerald-800 dark:hover:text-white'
+                  : 'text-slate-200 hover:text-white'
               }`}
             >
               <ImageIcon size={14} />
@@ -887,10 +905,10 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
               <button
                 type="button"
                 onClick={() => setRenderMode('both')}
-                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition min-h-[38px] focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition min-h-[36px] focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                   renderMode === 'both'
                     ? 'bg-emerald-600 text-white shadow-sm'
-                    : 'text-slate-700 dark:text-slate-300 hover:text-emerald-800 dark:hover:text-white'
+                    : 'text-slate-200 hover:text-white'
                 }`}
               >
                 <span>{presetText.bothBtn}</span>
@@ -899,22 +917,22 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
           </div>
 
           {renderMode !== '2d' && webglAvailable && (
-            <div className="relative hidden sm:block min-w-[146px]">
+            <div className="relative hidden sm:block min-w-[140px]">
               <select
                 value={angle}
                 onChange={(e) => flyToAngle(e.target.value as ReferenceAngleId)}
                 aria-label={labels.angleLabel}
-                className="w-full appearance-none rounded-xl bg-emerald-50 dark:bg-slate-900 hover:bg-emerald-100/70 dark:hover:bg-slate-800 border border-emerald-200 dark:border-slate-700 focus:border-emerald-500 focus:outline-none text-slate-900 dark:text-slate-100 text-xs font-semibold ps-3 pe-7 py-1.5 min-h-[38px] cursor-pointer"
+                className="w-full appearance-none rounded-xl bg-[#162f38] hover:bg-[#1e3e4a] border border-teal-700/70 focus:border-emerald-400 focus:outline-none text-slate-100 text-xs font-semibold ps-3 pe-7 py-1.5 min-h-[36px] cursor-pointer"
               >
                 {ANATOMICAL_REFERENCE_ASSETS.map((preset) => (
-                  <option key={preset.id} value={preset.id} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">
+                  <option key={preset.id} value={preset.id} className="bg-[#0f2229] text-slate-100">
                     {tr(preset.label, `ang_${preset.id}`)}
                   </option>
                 ))}
               </select>
               <ChevronDown
                 size={14}
-                className="pointer-events-none absolute end-2 top-1/2 -translate-y-1/2 text-emerald-600 dark:text-emerald-400"
+                className="pointer-events-none absolute end-2 top-1/2 -translate-y-1/2 text-emerald-400"
                 aria-hidden="true"
               />
             </div>
@@ -922,48 +940,47 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
+          {/* Smooth Zoom In / Zoom Out enabled across ALL 3 modes (3D, 2D, 3D+2D) */}
+          <button
+            type="button"
+            onClick={() => handleZoom(0.84)}
+            className="p-2 rounded-xl bg-[#162f38] text-slate-100 hover:bg-[#1f424f] border border-teal-700/70 min-h-[36px] min-w-[36px] flex items-center justify-center focus-visible:ring-2 focus-visible:ring-emerald-400"
+            title={labels.zoomInLabel}
+            aria-label={labels.zoomInLabel}
+          >
+            <ZoomIn size={16} />
+          </button>
+          <button
+            type="button"
+            onClick={() => handleZoom(1.19)}
+            className="p-2 rounded-xl bg-[#162f38] text-slate-100 hover:bg-[#1f424f] border border-teal-700/70 min-h-[36px] min-w-[36px] flex items-center justify-center focus-visible:ring-2 focus-visible:ring-emerald-400"
+            title={labels.zoomOutLabel}
+            aria-label={labels.zoomOutLabel}
+          >
+            <ZoomOut size={16} />
+          </button>
           {renderMode !== '2d' && webglAvailable && (
-            <>
-              <button
-                type="button"
-                onClick={() => handleZoom(0.82)}
-                className="p-2 rounded-xl bg-emerald-50 dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-emerald-100 dark:hover:bg-slate-800 border border-emerald-200 dark:border-slate-700 min-h-[38px] min-w-[38px] flex items-center justify-center focus-visible:ring-2 focus-visible:ring-emerald-500"
-                title={labels.zoomInLabel}
-                aria-label={labels.zoomInLabel}
-              >
-                <ZoomIn size={16} />
-              </button>
-              <button
-                type="button"
-                onClick={() => handleZoom(1.22)}
-                className="p-2 rounded-xl bg-emerald-50 dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-emerald-100 dark:hover:bg-slate-800 border border-emerald-200 dark:border-slate-700 min-h-[38px] min-w-[38px] flex items-center justify-center focus-visible:ring-2 focus-visible:ring-emerald-500"
-                title={labels.zoomOutLabel}
-                aria-label={labels.zoomOutLabel}
-              >
-                <ZoomOut size={16} />
-              </button>
-              <button
-                type="button"
-                onClick={() => setLowPowerMode((p) => !p)}
-                className={`p-2 rounded-xl border min-h-[38px] min-w-[38px] flex items-center justify-center transition ${
-                  lowPowerMode
-                    ? 'bg-amber-500 border-amber-600 text-white'
-                    : 'bg-emerald-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-emerald-100 dark:hover:bg-slate-800 border-emerald-200 dark:border-slate-700'
-                }`}
-                title={labels.lowPowerBtn}
-                aria-label={labels.lowPowerBtn}
-              >
-                <Zap size={16} />
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={() => setLowPowerMode((p) => !p)}
+              className={`p-2 rounded-xl border min-h-[36px] min-w-[36px] flex items-center justify-center transition ${
+                lowPowerMode
+                  ? 'bg-amber-500 border-amber-400 text-slate-950'
+                  : 'bg-[#162f38] text-slate-100 hover:bg-[#1f424f] border-teal-700/70'
+              }`}
+              title={labels.lowPowerBtn}
+              aria-label={labels.lowPowerBtn}
+            >
+              <Zap size={16} />
+            </button>
           )}
           <button
             type="button"
             onClick={() => setShowControlsPanel((prev) => !prev)}
-            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition min-h-[38px] border ${
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition min-h-[36px] border ${
               showControlsPanel
-                ? 'bg-emerald-700 border-emerald-700 text-white'
-                : 'bg-emerald-50 dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-emerald-100 dark:hover:bg-slate-800 border-emerald-200 dark:border-slate-700'
+                ? 'bg-emerald-600 border-emerald-400 text-white'
+                : 'bg-[#162f38] text-slate-100 hover:bg-[#1f424f] border-teal-700/70'
             }`}
             title={labels.layersBtn}
             aria-label={labels.layersBtn}
@@ -973,8 +990,11 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => applyPrimaryMode('sagittal')}
-            className="p-2 rounded-xl bg-emerald-50 dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-emerald-100 dark:hover:bg-slate-800 border border-emerald-200 dark:border-slate-700 min-h-[38px] min-w-[38px] flex items-center justify-center"
+            onClick={() => {
+              setZoomScale(1);
+              applyPrimaryMode('sagittal');
+            }}
+            className="p-2 rounded-xl bg-[#162f38] text-slate-100 hover:bg-[#1f424f] border border-teal-700/70 min-h-[36px] min-w-[36px] flex items-center justify-center"
             title={labels.resetView}
             aria-label={labels.resetView}
           >
@@ -984,7 +1004,7 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
             <button
               type="button"
               onClick={onToggleCompact}
-              className="lg:hidden p-2 rounded-xl bg-emerald-100 dark:bg-emerald-900/70 text-emerald-900 dark:text-emerald-100 hover:bg-emerald-200 dark:hover:bg-emerald-800 border border-emerald-300 dark:border-emerald-500/40 min-h-[38px] min-w-[38px] flex items-center justify-center"
+              className="lg:hidden p-2 rounded-xl bg-emerald-700/90 text-white hover:bg-emerald-600 border border-emerald-400/60 min-h-[36px] min-w-[36px] flex items-center justify-center"
               aria-label={isCompactFloating ? 'Expand viewer' : 'Compact viewer'}
               title={isCompactFloating ? 'Expand viewer' : 'Compact viewer'}
             >
@@ -997,7 +1017,7 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
       {/* Anatomy Detail Preset Bar (Simple · Detail · Full Anatomy) — hidden in compact floating mode */}
       {onChangeAnatomyPreset && (
         <div
-          className={`flex items-center gap-1.5 px-3 py-1.5 border-b border-emerald-200/70 dark:border-slate-800/90 bg-emerald-50/70 dark:bg-slate-900/80 overflow-x-auto no-scrollbar ${
+          className={`items-center gap-1.5 px-3 py-1.5 border-b border-teal-800/80 bg-[#122830] overflow-x-auto no-scrollbar ${
             isCompactFloating ? 'hidden lg:flex' : 'flex'
           }`}
         >
@@ -1014,10 +1034,10 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
                 key={preset.id}
                 type="button"
                 onClick={() => onChangeAnatomyPreset(preset.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 border transition min-h-[36px] ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 border transition min-h-[34px] ${
                   active
-                    ? 'bg-emerald-600 border-emerald-600 text-white shadow-sm'
-                    : 'bg-white dark:bg-slate-950 border-emerald-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-emerald-400'
+                    ? 'bg-emerald-600 border-emerald-400 text-white shadow-sm'
+                    : 'bg-[#1a3943] border-teal-700/80 text-slate-200 hover:border-emerald-400'
                 }`}
               >
                 {preset.label}
@@ -1027,28 +1047,29 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
         </div>
       )}
 
-      {/* Main Responsive Stage (Friendly bright-studio canvas matching all-age 2D & 3D illustration style) */}
+      {/* Main Responsive YouTube-Style 16:9 Stage (calm low-glare teal studio backdrop) */}
       <div
-        className={`relative w-full bg-[#eaf6f4] overflow-hidden select-none transition-all duration-200 ${
+        className={`relative w-full bg-[#162d35] overflow-hidden select-none transition-all duration-200 ${
           isCompactFloating
-            ? 'h-[175px] sm:h-[225px] lg:h-auto lg:aspect-[16/10] lg:max-h-[58vh] lg:min-h-[320px]'
+            ? 'h-[192px] sm:h-[228px] lg:h-auto lg:aspect-[16/9] lg:max-h-[56vh] lg:min-h-[300px]'
             : renderMode === 'both'
-            ? 'min-h-[460px] md:min-h-[350px] lg:min-h-[410px]'
+            ? 'min-h-[360px] md:min-h-[310px] lg:min-h-[370px]'
             : renderMode === '2d'
-            ? 'min-h-[340px] sm:min-h-[400px] lg:min-h-[450px]'
-            : 'aspect-[16/10] sm:aspect-[16/9] lg:aspect-[16/10] max-h-[44vh] sm:max-h-[50vh] lg:max-h-[60vh] 2xl:max-h-[620px] min-h-[250px] sm:min-h-[320px]'
+            ? 'aspect-[16/9] min-h-[260px] sm:min-h-[320px] max-h-[44vh] lg:max-h-[58vh]'
+            : 'aspect-[16/9] min-h-[210px] sm:min-h-[280px] max-h-[42vh] sm:max-h-[48vh] lg:max-h-[56vh] 2xl:max-h-[600px]'
         }`}
       >
         {renderMode === 'both' && webglAvailable ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 w-full h-full divide-y md:divide-y-0 md:divide-x divide-emerald-200 dark:divide-slate-700">
-            <div className="relative w-full min-h-[230px] md:min-h-[350px] lg:min-h-[410px] bg-[#eaf6f4]">
+          <div className="grid grid-cols-1 md:grid-cols-2 w-full h-full divide-y md:divide-y-0 md:divide-x divide-teal-700/70">
+            <div className="relative w-full min-h-[190px] md:min-h-[310px] lg:min-h-[370px] bg-[#162d35]">
               <div ref={mountRef} className="w-full h-full" />
               {layerVis.airflowHighlights && leaderScreenPos.visible && (
                 <div
-                  className="pointer-events-none absolute px-2.5 py-1 rounded-md bg-slate-950/90 border text-xs font-bold text-white max-w-[160px] truncate shadow"
+                  className="pointer-events-none absolute px-2.5 py-1 rounded-md bg-slate-950/95 border-2 text-xs font-bold text-white truncate shadow-lg"
                   style={{
-                    left: `${Math.max(8, Math.min(leaderScreenPos.w - 168, calloutX))}px`,
+                    left: `${Math.max(8, Math.min(leaderScreenPos.w - maxCalloutW - 8, calloutX))}px`,
                     top: `${Math.max(8, calloutY)}px`,
+                    maxWidth: `${maxCalloutW}px`,
                     borderColor: activeCoord.hex,
                   }}
                 >
@@ -1056,7 +1077,7 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
                 </div>
               )}
             </div>
-            <div className="relative w-full min-h-[210px] md:min-h-[300px] lg:min-h-[360px]">
+            <div className="relative w-full min-h-[175px] md:min-h-[280px] lg:min-h-[340px]">
               <Makhraj2DCutaway
                 selectedPoint={selectedPoint}
                 onSelectHighlight={onSelectHighlight}
@@ -1065,6 +1086,11 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
                 animationPhase={animPhase}
                 lang={lang}
                 translateLabel={translateLabel}
+                zoomScale={zoomScale}
+                compact={isCompactFloating}
+                readingSize={readingSize}
+                hideMarkerIdentity={hideMarkerIdentity}
+                mysteryLabel={labels.mysteryLabel}
               />
             </div>
           </div>
@@ -1085,25 +1111,26 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
                   x2={lineEndX}
                   y2={calloutY + 14}
                   stroke={activeCoord.hex}
-                  strokeWidth={2}
+                  strokeWidth={2.2}
                   strokeDasharray="3 2"
                 />
                 <circle
                   cx={leaderScreenPos.x}
                   cy={leaderScreenPos.y}
-                  r={5.2}
+                  r={5.4}
                   fill="none"
                   stroke="#ffffff"
-                  strokeWidth={1.6}
+                  strokeWidth={1.8}
                 />
               </svg>
             )}
             {layerVis.airflowHighlights && leaderScreenPos.visible && (
               <div
-                className="pointer-events-none absolute px-2.5 py-1 rounded-md bg-slate-950/92 border text-xs font-bold text-white max-w-[164px] truncate shadow"
+                className="pointer-events-none absolute px-2.5 py-1 rounded-lg bg-slate-950/95 border-2 text-xs sm:text-sm font-bold text-white truncate shadow-lg"
                 style={{
                   left: `${calloutX}px`,
                   top: `${calloutY}px`,
+                  maxWidth: `${maxCalloutW}px`,
                   borderColor: activeCoord.hex,
                 }}
               >
@@ -1121,13 +1148,18 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
             lang={lang}
             translateLabel={translateLabel}
             captionText={!webglAvailable ? labels.fallbackNotice : undefined}
+            zoomScale={zoomScale}
+            compact={isCompactFloating}
+            readingSize={readingSize}
+            hideMarkerIdentity={hideMarkerIdentity}
+            mysteryLabel={labels.mysteryLabel}
           />
         )}
       </div>
 
       {/* 4 Primary Camera Mode Buttons (Auto-hidden on compact mobile/tablet floating mode) */}
       <div
-        className={`px-3 py-2.5 border-t border-emerald-200/80 dark:border-slate-800/90 bg-white/95 dark:bg-slate-950/95 space-y-2.5 ${
+        className={`px-3 py-2 border-t border-teal-800/80 bg-[#0f2229] space-y-2 ${
           isCompactFloating ? 'hidden lg:block' : 'block'
         }`}
       >
@@ -1146,28 +1178,28 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
                 key={mode.id}
                 type="button"
                 onClick={() => applyPrimaryMode(mode.id)}
-                className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 border transition min-h-[42px] ${
+                  className={`px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 border transition min-h-[38px] ${
                   active
-                    ? 'bg-emerald-600 border-emerald-600 text-white shadow-sm'
-                    : 'bg-emerald-50 dark:bg-slate-900 border-emerald-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:bg-emerald-100 dark:hover:bg-slate-800'
+                    ? 'bg-emerald-600 border-emerald-400 text-white shadow-sm'
+                    : 'bg-[#162f38] border-teal-700/80 text-slate-100 hover:bg-[#1e404c]'
                 }`}
               >
                 {mode.label}
               </button>
             );
           })}
-          <span className="hidden xl:inline text-xs font-medium text-slate-500 dark:text-slate-400 ms-auto whitespace-nowrap">
+          <span className="hidden xl:inline text-xs font-medium text-teal-200/80 ms-auto whitespace-nowrap">
             {labels.dragHint}
           </span>
         </div>
 
         {/* Articulation Mechanism Animation Controls (Play/Pause · Replay · Speed 0.5x/1x/1.5x · Steps · Airflow) */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-emerald-100 dark:border-slate-800/70">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-teal-800/70">
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => setIsPlayingAnim((p) => !p)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold min-h-[40px] shadow-sm"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-bold min-h-[38px] shadow-sm"
               aria-label={isPlayingAnim ? labels.pauseAnimLabel : labels.playAnimLabel}
             >
               {isPlayingAnim ? <Pause size={14} /> : <Play size={14} />}
@@ -1176,22 +1208,22 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
             <button
               type="button"
               onClick={handleReplayAnim}
-              className="p-2 rounded-xl bg-emerald-50 dark:bg-slate-900 border border-emerald-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-emerald-100 dark:hover:bg-slate-800 min-h-[40px] min-w-[40px] flex items-center justify-center"
+              className="p-2 rounded-xl bg-[#162f38] border border-teal-700/80 text-slate-100 hover:bg-[#1e404c] min-h-[38px] min-w-[38px] flex items-center justify-center"
               title={labels.replayAnimLabel}
               aria-label={labels.replayAnimLabel}
             >
               <RotateCcw size={14} />
             </button>
-            <div className="inline-flex items-center rounded-xl bg-emerald-50 dark:bg-slate-900 border border-emerald-200 dark:border-slate-800 p-0.5 ms-0.5">
+            <div className="inline-flex items-center rounded-xl bg-[#162f38] border border-teal-700/80 p-0.5 ms-0.5">
               {SPEED_OPTIONS.map((spd) => (
                 <button
                   key={spd}
                   type="button"
                   onClick={() => setAnimSpeed(spd)}
-                  className={`px-2 py-1.5 rounded-lg text-xs font-bold tabular-nums min-h-[34px] ${
+                  className={`px-2 py-1 rounded-lg text-xs font-bold tabular-nums min-h-[32px] ${
                     animSpeed === spd
                       ? 'bg-emerald-600 text-white'
-                      : 'text-slate-700 dark:text-slate-300 hover:text-emerald-800 dark:hover:text-white'
+                      : 'text-slate-200 hover:text-white'
                   }`}
                 >
                   {spd}×
@@ -1212,10 +1244,10 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
                 key={st.id}
                 type="button"
                 onClick={() => handleSelectPhase(st.id)}
-                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap border min-h-[36px] ${
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap border min-h-[34px] ${
                   animPhase === st.id
-                    ? 'bg-sky-600 border-sky-600 text-white'
-                    : 'bg-emerald-50 dark:bg-slate-900 border-emerald-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-sky-400'
+                    ? 'bg-sky-600 border-sky-400 text-white'
+                    : 'bg-[#162f38] border-teal-700/80 text-slate-200 hover:border-sky-400'
                 }`}
               >
                 {st.label}
@@ -1225,10 +1257,10 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
             <button
               type="button"
               onClick={() => setShowAirflow((prev) => !prev)}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap border min-h-[36px] ${
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap border min-h-[34px] ${
                 showAirflow
-                  ? 'bg-amber-500 border-amber-600 text-white'
-                  : 'bg-emerald-50 dark:bg-slate-900 border-emerald-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                  ? 'bg-amber-500 border-amber-400 text-slate-950'
+                  : 'bg-[#162f38] border-teal-700/80 text-slate-200'
               }`}
               title={labels.airflowBtn}
               aria-label={labels.airflowBtn}
@@ -1240,15 +1272,18 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
         </div>
       </div>
 
-      {/* Active Letter & Organs Clear Readable Caption Strip (hidden in standalone 2D mode since 2D has its own large strip) */}
-      {renderMode !== '2d' && (
-        <div className="px-3.5 py-2.5 border-t border-emerald-200/80 dark:border-slate-800/80 bg-emerald-50/90 dark:bg-[#0d141d] flex flex-wrap items-center justify-between gap-2 text-sm sm:text-base">
-          <div className="min-w-0 truncate">
-            <span className="font-extrabold text-emerald-800 dark:text-emerald-300 me-1.5">
+      {/* Active Letter & Organs Calm Readable Caption Strip (hidden in standalone 2D mode & compact mobile floating mode) */}
+      {renderMode !== '2d' && !isCompactFloating && (
+        <div
+          className="px-3.5 py-2.5 border-t border-teal-700/60 bg-[#10252c] flex flex-wrap items-center justify-between gap-2"
+          style={{ fontSize: `${Math.round(captionFontScale * 100)}%` }}
+        >
+          <div className="min-w-0 flex-1">
+            <span className={`${captionTitleClass} font-extrabold text-emerald-300 me-1.5`}>
               {hideMarkerIdentity ? labels.mysteryLabel : activeHighlightLabel}
             </span>
             {!hideMarkerIdentity && (
-              <span className="text-slate-700 dark:text-slate-300 font-medium">
+              <span className={`${captionTitleClass} text-slate-100 font-medium`}>
                 · {labels.organsLabel}:{' '}
                 {activeOrgans
                   .map((id) => tr(ANATOMY_ORGAN_LABELS[id], `org_${id}`))
@@ -1257,7 +1292,7 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
             )}
           </div>
           {!hideMarkerIdentity && (
-            <span className="font-arabic text-3xl text-emerald-800 dark:text-emerald-300 leading-none shrink-0" dir="rtl" lang="ar">
+            <span className="font-arabic text-3xl text-emerald-300 leading-none shrink-0" dir="rtl" lang="ar">
               {selectedPoint.arabic}
             </span>
           )}
@@ -1266,21 +1301,21 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
 
       {/* Collapsible Anatomy Layer Legend & Transparency Controls */}
       {showControlsPanel && (
-        <div className="px-3.5 py-3 border-t border-emerald-200/80 dark:border-slate-800 bg-white dark:bg-slate-950/98 space-y-3">
+        <div className="px-3.5 py-3 border-t border-teal-800/80 bg-[#0f2229] space-y-3">
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
             {LAYER_SWATCHES.map(({ key, color }) => (
               <button
                 key={key}
                 type="button"
                 onClick={() => toggleLayer(key)}
-                className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold border transition min-h-[42px] text-start ${
+                className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold border transition min-h-[40px] text-start ${
                   layerVis[key]
-                    ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-500 text-emerald-900 dark:text-emerald-100'
-                    : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                    ? 'bg-[#1a3943] border-emerald-400 text-white'
+                    : 'bg-[#12262d] border-teal-800 text-slate-400'
                 }`}
               >
                 <span
-                  className="w-3.5 h-3.5 rounded-sm shrink-0 border border-slate-900/15"
+                  className="w-3.5 h-3.5 rounded-sm shrink-0 border border-white/25"
                   style={{ backgroundColor: color, opacity: layerVis[key] ? 1 : 0.35 }}
                   aria-hidden="true"
                 />
@@ -1290,8 +1325,8 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
           </div>
 
           {renderMode !== '2d' && webglAvailable && (
-            <label className="flex items-center gap-3 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200 max-w-sm">
-              <SlidersHorizontal size={16} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <label className="flex items-center gap-3 text-xs sm:text-sm font-semibold text-slate-100 max-w-sm">
+              <SlidersHorizontal size={16} className="text-emerald-400 shrink-0" />
               <span className="whitespace-nowrap">{labels.transparencyLabel}</span>
               <input
                 type="range"
@@ -1300,7 +1335,7 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
                 step={0.02}
                 value={shellOpacity}
                 onChange={(e) => setShellOpacity(Number(e.target.value))}
-                className="flex-1 accent-emerald-600"
+                className="flex-1 accent-emerald-400"
               />
               <span className="tabular-nums text-xs w-10 text-end">
                 {Math.round(shellOpacity * 100)}%
