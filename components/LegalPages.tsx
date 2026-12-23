@@ -7,11 +7,11 @@ const ContactSupportFooter: React.FC = () => {
   return (
     <div className="pt-4 mt-6 border-t border-slate-200 dark:border-slate-700 flex items-center justify-between flex-wrap gap-3">
       <a
-        href="mailto:hijr.time+iqroquran@gmail.com"
+        href="mailto:taufikteer@gmail.com"
         className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-bold text-sm hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition no-underline"
       >
         <Mail size={16} className="shrink-0" />
-        <span>{t('contactUs' as TranslationKeys)}</span>
+        <span>{t('contactUs' as TranslationKeys)}: taufikteer@gmail.com</span>
       </a>
     </div>
   );
