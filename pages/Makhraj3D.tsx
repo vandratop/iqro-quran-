@@ -424,6 +424,18 @@ const Makhraj3D: React.FC = () => {
     register('reg_nasal', 'Nasal Cavity');
     register('reg_pharynx', 'Pharynx');
     register('reg_tongue', 'Tongue');
+    register('uxmode_child', 'Child');
+    register('uxmode_general', 'General');
+    register('uxmode_accessibility', 'Elderly / Access');
+    register('preset_simple', 'Simple');
+    register('preset_detail', 'Detail');
+    register('preset_full', 'Full Anatomy');
+    register('step1_heading', 'Step 1 — Choose a makhraj group');
+    register('step2_heading', 'Step 2 — Pick a letter');
+    register('step3_heading', 'Step 3 — Learn & practice');
+    getChaptersByStage(selectedStageId).forEach((ch) => {
+      register(`ch_${ch.number}_menu`, ch.menuLabel.en);
+    });
     register(`ch_${activeChapter.number}_menu`, activeChapter.menuLabel.en);
     register(`ch_${activeChapter.number}_title`, activeChapter.title.en);
     register(`ch_${activeChapter.number}_sum`, activeChapter.summary.en);
@@ -786,17 +798,17 @@ const Makhraj3D: React.FC = () => {
   };
 
   return (
-    <div dir={isRTL ? 'rtl' : 'ltr'} className="w-full max-w-[1440px] mx-auto space-y-3.5 pb-36 md:pb-16 min-w-0">
-      {/* Accessible Header + Learning Mode (Child / General / Accessibility) + Text Size + Dual Dropdown */}
+    <div dir={isRTL ? 'rtl' : 'ltr'} className="w-full max-w-5xl xl:max-w-6xl mx-auto space-y-3.5 pb-36 md:pb-16 min-w-0">
+      {/* Compact Top Header: Back Link, Mastery Count, Translated Title, Auto-Audio Toggle */}
       <header
-        className={`rounded-2xl border bg-white dark:bg-slate-900 p-3.5 sm:p-5 shadow-sm space-y-3 ${
+        className={`rounded-2xl border bg-white dark:bg-slate-900 px-3.5 py-3 sm:px-5 sm:py-3.5 shadow-sm ${
           isHighContrast
             ? 'border-2 border-emerald-600 dark:border-emerald-400'
             : 'border-slate-200 dark:border-slate-800'
         }`}
       >
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0 space-y-1">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0 space-y-0.5">
             <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm font-semibold">
               <Link
                 to="/iqro"
@@ -811,7 +823,7 @@ const Makhraj3D: React.FC = () => {
                 {t('makhrajModMasteryLabel' as TranslationKeys)}: {progress.masteredIds.length}/{allPoints.length}
               </span>
             </div>
-            <h1 className="text-xl sm:text-2xl lg:text-[26px] font-extrabold tracking-tight text-slate-900 dark:text-white leading-tight">
+            <h1 className="text-lg sm:text-2xl lg:text-[26px] font-extrabold tracking-tight text-slate-900 dark:text-white leading-tight truncate">
               {t('makhrajModTitle' as TranslationKeys)}
             </h1>
           </div>
@@ -824,7 +836,7 @@ const Makhraj3D: React.FC = () => {
                 ? t('makhrajModAutoAudioOn' as TranslationKeys)
                 : t('makhrajModAutoAudioOff' as TranslationKeys)
             }
-            className={`inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-bold border transition shrink-0 min-h-[48px] ${
+            className={`inline-flex items-center gap-2 px-3 py-2 sm:px-3.5 sm:py-2.5 rounded-xl text-xs sm:text-sm font-bold border transition shrink-0 min-h-[44px] ${
               autoSpeak
                 ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-400 dark:border-emerald-600 text-emerald-900 dark:text-emerald-100'
                 : 'bg-slate-50 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'
@@ -838,97 +850,21 @@ const Makhraj3D: React.FC = () => {
             </span>
           </button>
         </div>
-
-        {/* All-Age Mode Switcher (Child / General / Accessibility) & Reading Size (Normal / Large / XL) */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-          <div
-            className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
-            role="group"
-            aria-label={currentLanguage === 'id' ? 'Mode tampilan belajar' : 'Learning display mode'}
-          >
-            {(
-              [
-                { id: 'child', label: { id: 'Anak', en: 'Child' } },
-                { id: 'general', label: { id: 'Umum', en: 'General' } },
-                { id: 'accessibility', label: { id: 'Manula', en: 'Access' } },
-              ] as Array<{ id: LearningDisplayMode; label: { id: string; en: string } }>
-            ).map((opt) => {
-              const active = learningMode === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => handleSelectLearningMode(opt.id)}
-                  className={`px-3 py-2 rounded-lg text-xs sm:text-sm font-bold transition min-h-[40px] whitespace-nowrap ${
-                    active
-                      ? 'bg-emerald-700 text-white shadow-sm'
-                      : 'text-slate-700 dark:text-slate-200 hover:bg-white/60 dark:hover:bg-slate-700/60'
-                  }`}
-                >
-                  {localizedText(opt.label, `uxmode_${opt.id}`)}
-                </button>
-              );
-            })}
-          </div>
-
-          <div
-            className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
-            role="group"
-            aria-label={currentLanguage === 'id' ? 'Ukuran teks' : 'Text size'}
-          >
-            {(
-              [
-                { id: 'normal', label: 'A' },
-                { id: 'large', label: 'A+' },
-                { id: 'extra-large', label: 'A++' },
-              ] as Array<{ id: ReadingTextSize; label: string }>
-            ).map((sz) => {
-              const active = readingSize === sz.id;
-              return (
-                <button
-                  key={sz.id}
-                  type="button"
-                  onClick={() => handleSelectReadingSize(sz.id)}
-                  aria-label={`${currentLanguage === 'id' ? 'Ukuran teks' : 'Text size'} ${sz.id}`}
-                  className={`px-3 py-2 rounded-lg font-extrabold transition min-h-[40px] min-w-[42px] ${
-                    sz.id === 'normal' ? 'text-xs' : sz.id === 'large' ? 'text-sm' : 'text-base'
-                  } ${
-                    active
-                      ? 'bg-slate-900 dark:bg-emerald-600 text-white shadow-sm'
-                      : 'text-slate-700 dark:text-slate-200 hover:bg-white/60 dark:hover:bg-slate-700/60'
-                  }`}
-                >
-                  {sz.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Compact Stage + Chapter (1–29) Select Dropdown with backdrop-blur overlay */}
-        <MakhrajCurriculumDropdown
-          selectedStageId={selectedStageId}
-          selectedChapter={activeChapter}
-          contentLang={contentLang}
-          isRTL={isRTL}
-          onSelectStage={handleSelectStage}
-          onSelectChapter={handleSelectChapter}
-          translateText={localizedText}
-          labels={dropdownLabels}
-        />
       </header>
 
-      {/* Main Responsive Two-Zone Stage (Smartphone -> Smart TV) */}
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.25fr)_minmax(350px,0.92fr)] xl:grid-cols-[minmax(0,1.35fr)_minmax(400px,0.95fr)] gap-4 items-start min-w-0">
-        {/* Left/Top Zone: Interactive 3D Anatomical Head Viewer + 5-Group Filter Strip (sticky floating dock on smartphone & tablet) */}
+      {/* Main YouTube-Style Stacked Stage: Sticky 3D/2D Player -> 4 Controls -> Step 1 Filter -> Learning Materials */}
+      <div className="space-y-4 min-w-0">
+        {/* Sticky Top Zone: Interactive 3D & 2D Anatomical Head Player (docked like YouTube while scrolling) */}
         <div
-          className={`sticky top-[59px] sm:top-[75px] lg:top-[80px] z-20 space-y-2 min-w-0 transition-all duration-200 ${
-            isScrolledFloating ? 'lg:bg-transparent bg-slate-50/95 dark:bg-slate-950/95 lg:backdrop-blur-none backdrop-blur-md pb-1.5 -mx-1 px-1 rounded-b-2xl shadow-md lg:shadow-none' : ''
+          className={`sticky top-[59px] sm:top-[75px] lg:top-[80px] z-20 min-w-0 transition-all duration-200 ${
+            isScrolledFloating
+              ? 'bg-[#0b1b21]/95 backdrop-blur-md pb-1.5 -mx-1 px-1 rounded-b-2xl shadow-xl ring-1 ring-teal-900/60'
+              : ''
           }`}
         >
           <Suspense
             fallback={
-              <div className="w-full aspect-[16/11] sm:aspect-[16/10] max-h-[42vh] lg:max-h-[58vh] min-h-[150px] sm:min-h-[210px] rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-950 flex items-center justify-center text-sm text-slate-300">
+              <div className="w-full aspect-[16/10] max-h-[46vh] lg:max-h-[56vh] min-h-[190px] sm:min-h-[240px] rounded-2xl border border-teal-900/60 bg-[#162d35] flex items-center justify-center text-sm text-teal-100">
                 {t('loading' as TranslationKeys)}
               </div>
             }
@@ -947,6 +883,7 @@ const Makhraj3D: React.FC = () => {
               onChangeAnatomyPreset={setAnatomyPreset}
               reducedMotion={isReducedMotion}
               highContrast={isHighContrast}
+              readingSize={readingSize}
               presetLabels={{
                 simple: localizedText({ id: 'Sederhana', en: 'Simple' }, 'preset_simple'),
                 detail: localizedText({ id: 'Detail', en: 'Detail' }, 'preset_detail'),
@@ -956,11 +893,100 @@ const Makhraj3D: React.FC = () => {
               labels={viewerLabels}
             />
           </Suspense>
+        </div>
 
+        {/* 4 Learning Controls Directly Below Visual 3D/2D Player & Above All Learning Materials */}
+        <section
+          className={`rounded-2xl border bg-white dark:bg-slate-900 p-3.5 sm:p-4 shadow-sm space-y-3 min-w-0 ${
+            isHighContrast
+              ? 'border-2 border-emerald-600 dark:border-emerald-400'
+              : 'border-slate-200 dark:border-slate-800'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {/* 1. All-Age Mode Switcher (Child / General / Accessibility) */}
+            <div
+              className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+              role="group"
+              aria-label={currentLanguage === 'id' ? 'Mode tampilan belajar' : 'Learning display mode'}
+            >
+              {(
+                [
+                  { id: 'child', label: { id: 'Anak', en: 'Child' } },
+                  { id: 'general', label: { id: 'Umum', en: 'General' } },
+                  { id: 'accessibility', label: { id: 'Manula', en: 'Access' } },
+                ] as Array<{ id: LearningDisplayMode; label: { id: string; en: string } }>
+              ).map((opt) => {
+                const active = learningMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => handleSelectLearningMode(opt.id)}
+                    className={`px-3 py-2 rounded-lg text-xs sm:text-sm font-bold transition min-h-[40px] whitespace-nowrap ${
+                      active
+                        ? 'bg-emerald-700 text-white shadow-sm'
+                        : 'text-slate-700 dark:text-slate-200 hover:bg-white/60 dark:hover:bg-slate-700/60'
+                    }`}
+                  >
+                    {localizedText(opt.label, `uxmode_${opt.id}`)}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* 2. Reading Font Size Switcher (A / A+ / A++) */}
+            <div
+              className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+              role="group"
+              aria-label={currentLanguage === 'id' ? 'Ukuran teks' : 'Text size'}
+            >
+              {(
+                [
+                  { id: 'normal', label: 'A' },
+                  { id: 'large', label: 'A+' },
+                  { id: 'extra-large', label: 'A++' },
+                ] as Array<{ id: ReadingTextSize; label: string }>
+              ).map((sz) => {
+                const active = readingSize === sz.id;
+                return (
+                  <button
+                    key={sz.id}
+                    type="button"
+                    onClick={() => handleSelectReadingSize(sz.id)}
+                    aria-label={`${currentLanguage === 'id' ? 'Ukuran teks' : 'Text size'} ${sz.id}`}
+                    className={`px-3 py-2 rounded-lg font-extrabold transition min-h-[40px] min-w-[42px] ${
+                      sz.id === 'normal' ? 'text-xs' : sz.id === 'large' ? 'text-sm' : 'text-base'
+                    } ${
+                      active
+                        ? 'bg-slate-900 dark:bg-emerald-600 text-white shadow-sm'
+                        : 'text-slate-700 dark:text-slate-200 hover:bg-white/60 dark:hover:bg-slate-700/60'
+                    }`}
+                  >
+                    {sz.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 3 & 4. Compact Stage (1–4) + Chapter (1–29) Select Dropdowns */}
+          <MakhrajCurriculumDropdown
+            selectedStageId={selectedStageId}
+            selectedChapter={activeChapter}
+            contentLang={contentLang}
+            isRTL={isRTL}
+            onSelectStage={handleSelectStage}
+            onSelectChapter={handleSelectChapter}
+            translateText={localizedText}
+            labels={dropdownLabels}
+          />
+        </section>
+
+        {/* Scrollable Learning Zone: Step 1 Filter + Active Stage / Chapter Deck */}
+        <section className="space-y-3.5 min-w-0">
           {/* Step 1: 5-Group Quick Filter Strip + All Letters Toggle (48px accessible touch targets) */}
-          <div
-            className={`space-y-1.5 ${isCompactFloating ? 'hidden lg:block' : 'block'}`}
-          >
+          <div className="space-y-1.5">
             <p className="text-xs sm:text-sm font-bold text-slate-700 dark:text-slate-200 px-1">
               {localizedText(
                 { id: 'Langkah 1 — Pilih kelompok makhraj', en: 'Step 1 — Choose a makhraj group' },
@@ -1020,10 +1046,6 @@ const Makhraj3D: React.FC = () => {
               })}
             </div>
           </div>
-        </div>
-
-        {/* Right/Bottom Zone: Active Stage / Chapter Deck */}
-        <section className="space-y-3.5 min-w-0">
           {/* STAGE 1: MENGENAL HURUF (Tab 1: Huruf Hijaiyah | Tab 2: Tajwid Ch. 1–7) */}
           {selectedStageId === 'stage1' && (
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-4 shadow-sm">

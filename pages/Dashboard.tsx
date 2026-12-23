@@ -387,6 +387,37 @@ const Dashboard: React.FC = () => {
         </div>
       </section>
 
+      {/* 7. Permanent Public Legal & Support Footer (required without login) */}
+      <footer
+        aria-label="Legal and support"
+        className="rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-dark-blue-card px-5 py-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs sm:text-sm text-slate-600 dark:text-slate-300"
+      >
+        <div className="font-semibold text-slate-700 dark:text-slate-200 text-center sm:text-start">
+          © 2026 IQRO Quran Digital ·{' '}
+          <a
+            href="mailto:taufikteer@gmail.com"
+            className="text-emerald-700 dark:text-emerald-400 hover:underline font-bold"
+          >
+            taufikteer@gmail.com
+          </a>
+        </div>
+        <nav aria-label="Legal links" className="flex flex-wrap items-center justify-center gap-4">
+          <a
+            href="https://iqroalquran.vercel.app/privacy.html"
+            className="text-emerald-700 dark:text-emerald-400 hover:underline font-bold"
+          >
+            {t('privacyPolicy' as TranslationKeys) || 'Privacy Policy'}
+          </a>
+          <span className="text-slate-300 dark:text-slate-600" aria-hidden="true">·</span>
+          <a
+            href="https://iqroalquran.vercel.app/terms.html"
+            className="text-emerald-700 dark:text-emerald-400 hover:underline font-bold"
+          >
+            {t('termsOfService' as TranslationKeys) || 'Terms of Service'}
+          </a>
+        </nav>
+      </footer>
+
       <DailyDuaToast />
     </div>
   );
