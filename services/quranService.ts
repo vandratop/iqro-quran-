@@ -411,3 +411,264 @@ export const fetchSurah = async (
     ayahs: combineAyahData(fetchedEditions),
   };
 };
+
+// ============================================================
+// MUSHAF PAGE APIs (alquran.cloud /v1/page/:page/:edition)
+// + Quran.com public v4 supplementary APIs (info, tafsir, words)
+// + Local CSV Uthmani fallback (/assets/aistudio/Quran_text_b8a49f90.csv)
+// ============================================================
+
+export interface QuranPageAyah {
+  number: number;
+  text: string;
+  numberInSurah: number;
+  juz: number;
+  manzil: number;
+  page: number;
+  ruku: number;
+  hizbQuarter: number;
+  sajda: boolean | { id: number; recommended: boolean; obligatory: boolean };
+  surah: {
+    number: number;
+    name: string;
+    englishName: string;
+    englishNameTranslation: string;
+    revelationType: 'Meccan' | 'Medinan';
+    numberOfAyahs: number;
+  };
+}
+
+export interface QuranPageResponse {
+  number: number;
+  ayahs: QuranPageAyah[];
+  surahs: Record<
+    string,
+    {
+      number: number;
+      name: string;
+      englishName: string;
+      englishNameTranslation: string;
+      revelationType: 'Meccan' | 'Medinan';
+      numberOfAyahs: number;
+    }
+  >;
+  edition?: {
+    identifier: string;
+    language: string;
+    name: string;
+    englishName: string;
+    format: string;
+    type: string;
+  };
+}
+
+export const fetchQuranPage = async (
+  pageNumber: number,
+  edition: string = 'quran-uthmani',
+  offset?: number,
+  limit?: number
+): Promise<QuranPageResponse> => {
+  const safePage = Math.max(1, Math.min(604, Math.floor(pageNumber)));
+  const editionSegment = edition ? `/${encodeURIComponent(edition)}` : '';
+  const params: string[] = [];
+  if (typeof offset === 'number' && Number.isInteger(offset) && offset >= 0) {
+    params.push(`offset=${offset}`);
+  }
+  if (typeof limit === 'number' && Number.isInteger(limit) && limit > 0) {
+    params.push(`limit=${limit}`);
+  }
+  const queryStr = params.length > 0 ? `?${params.join('&')}` : '';
+  const apiPath = `/page/${safePage}${editionSegment}${queryStr}`;
+  return fetchAlquranData(apiPath) as Promise<QuranPageResponse>;
+};
+
+export interface QuranComChapterInfo {
+  id: number;
+  chapterId: number;
+  languageName: string;
+  shortText: string;
+  source: string;
+  text: string;
+}
+
+const chapterInfoCache = new Map<string, QuranComChapterInfo | null>();
+
+export const fetchQuranComChapterInfo = async (
+  chapterId: number,
+  langCode: string = 'id'
+): Promise<QuranComChapterInfo | null> => {
+  const safeId = Math.max(1, Math.min(114, Math.floor(chapterId)));
+  const apiLang = langCode === 'ms' ? 'id' : langCode === 'ar' ? 'ar' : langCode === 'en' ? 'en' : 'id';
+  const cacheKey = `${safeId}:${apiLang}`;
+  if (chapterInfoCache.has(cacheKey)) {
+    return chapterInfoCache.get(cacheKey) || null;
+  }
+
+  try {
+    const res = await fetchWithTimeout(
+      `https://api.quran.com/api/v4/chapters/${safeId}/info?language=${encodeURIComponent(apiLang)}`,
+      { headers: { Accept: 'application/json' } },
+      8000
+    );
+    if (!res.ok) {
+      chapterInfoCache.set(cacheKey, null);
+      return null;
+    }
+    const json = await res.json();
+    const info = json?.chapter_info;
+    if (!info) {
+      chapterInfoCache.set(cacheKey, null);
+      return null;
+    }
+    const parsed: QuranComChapterInfo = {
+      id: info.id,
+      chapterId: info.chapter_id || safeId,
+      languageName: info.language_name || apiLang,
+      shortText: info.short_text || '',
+      source: info.source || 'Quran.com',
+      text: info.text || '',
+    };
+    chapterInfoCache.set(cacheKey, parsed);
+    return parsed;
+  } catch {
+    chapterInfoCache.set(cacheKey, null);
+    return null;
+  }
+};
+
+export interface QuranComWordItem {
+  id: number;
+  position: number;
+  textUthmani: string;
+  transliteration: string;
+  translation: string;
+  charTypeName: string;
+}
+
+const wbwCache = new Map<string, Record<string, QuranComWordItem[]>>();
+
+export const fetchQuranComWordByWord = async (
+  surahNumber: number,
+  langCode: string = 'id'
+): Promise<Record<string, QuranComWordItem[]>> => {
+  const safeId = Math.max(1, Math.min(114, Math.floor(surahNumber)));
+  const apiLang = ['id', 'en', 'ur', 'bn', 'tr', 'fa', 'hi', 'ta', 'de', 'fr', 'ru', 'ml'].includes(langCode)
+    ? langCode
+    : langCode === 'ms'
+    ? 'id'
+    : 'en';
+  const cacheKey = `${safeId}:${apiLang}`;
+  const cached = wbwCache.get(cacheKey);
+  if (cached) return cached;
+
+  try {
+    const res = await fetchWithTimeout(
+      `https://api.quran.com/api/v4/verses/by_chapter/${safeId}?language=${encodeURIComponent(apiLang)}&words=true&word_fields=text_uthmani,transliteration,translation&per_page=300`,
+      { headers: { Accept: 'application/json' } },
+      10000
+    );
+    if (!res.ok) return {};
+    const json = await res.json();
+    const map: Record<string, QuranComWordItem[]> = {};
+    const verses = Array.isArray(json?.verses) ? json.verses : [];
+    for (const v of verses) {
+      const key = String(v?.verse_key || '');
+      if (!key) continue;
+      const words: QuranComWordItem[] = (Array.isArray(v?.words) ? v.words : [])
+        .filter((w: any) => w?.char_type_name === 'word')
+        .map((w: any) => ({
+          id: w.id,
+          position: w.position,
+          textUthmani: w.text_uthmani || w.text || '',
+          transliteration: w.transliteration?.text || '',
+          translation: w.translation?.text || '',
+          charTypeName: w.char_type_name || 'word',
+        }));
+      map[key] = words;
+    }
+    wbwCache.set(cacheKey, map);
+    return map;
+  } catch {
+    return {};
+  }
+};
+
+export const fetchQuranComTafsirByAyah = async (
+  ayahKey: string,
+  tafsirId: number = 169
+): Promise<{ text: string; resourceName: string } | null> => {
+  try {
+    const res = await fetchWithTimeout(
+      `https://api.quran.com/api/v4/tafsirs/${tafsirId}/by_ayah/${encodeURIComponent(ayahKey)}`,
+      { headers: { Accept: 'application/json' } },
+      9000
+    );
+    if (!res.ok) return null;
+    const json = await res.json();
+    const t = json?.tafsir;
+    if (!t || !t.text) return null;
+    return {
+      text: String(t.text),
+      resourceName: String(t.resource_name || 'Quran.com Tafsir'),
+    };
+  } catch {
+    return null;
+  }
+};
+
+export const fetchAyahSingleEditions = async (
+  surahNumber: number,
+  ayahInSurah: number,
+  translationEdition: string = 'id.indonesian'
+): Promise<{ arabic: string; translation: string; transliteration: string; globalAyahNumber: number } | null> => {
+  try {
+    const ref = `${surahNumber}:${ayahInSurah}`;
+    const editions = await fetchAlquranData(
+      `/ayah/${ref}/editions/quran-uthmani,${translationEdition},en.transliteration`
+    );
+    if (Array.isArray(editions) && editions.length >= 2) {
+      return {
+        arabic: editions[0]?.text || '',
+        translation: editions[1]?.text || '',
+        transliteration: editions[2]?.text || '',
+        globalAyahNumber: editions[0]?.number || 1,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+};
+
+let csvIndexPromise: Promise<Map<string, string>> | null = null;
+
+/**
+ * Lazy-loads the attached Uthmani Quran CSV (/assets/aistudio/Quran_text_b8a49f90.csv)
+ * as an offline Arabic fallback index keyed by `${surah}:${ayah}`.
+ */
+export const loadLocalUthmaniCsvFallback = async (): Promise<Map<string, string>> => {
+  if (csvIndexPromise) return csvIndexPromise;
+  csvIndexPromise = (async () => {
+    const map = new Map<string, string>();
+    try {
+      const res = await fetch('/assets/aistudio/Quran_text_b8a49f90.csv');
+      if (!res.ok) return map;
+      const csvText = await res.text();
+      const lines = csvText.split(/\r?\n/);
+      for (let i = 1; i < lines.length; i++) {
+        const line = lines[i];
+        if (!line) continue;
+        // Format: "id","sura","aya","uthmani"
+        const match = /^"?(\d+)"?,"?(\d+)"?,"?(\d+)"?,"(.*)"$/.exec(line);
+        if (match) {
+          map.set(`${match[2]}:${match[3]}`, match[4]);
+        }
+      }
+    } catch {
+      // Ignore if asset unavailable
+    }
+    return map;
+  })();
+  return csvIndexPromise;
+};
+
