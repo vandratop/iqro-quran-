@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 const ALQURAN_ALLOWED_PATH =
-  /^\/(surah(\/\d{1,3}(\/(editions\/[a-zA-Z0-9.,_-]+|[a-zA-Z0-9._-]+))?)?|juz\/\d{1,2}\/[a-zA-Z0-9._-]+|ayah\/\d{1,4}\/editions\/[a-zA-Z0-9.,_-]+|edition\/type\/[a-zA-Z0-9._-]+|search\/[^/]+\/(all|\d{1,3})\/[a-zA-Z0-9._-]+)$/;
+  /^\/(surah(\/\d{1,3}(\/(editions\/[a-zA-Z0-9.,_-]+|[a-zA-Z0-9._-]+))?)?|juz\/\d{1,2}\/[a-zA-Z0-9._-]+|page\/\d{1,3}(\/(editions\/[a-zA-Z0-9.,_-]+|[a-zA-Z0-9._-]+))?|ayah\/\d{1,4}(\/(editions\/[a-zA-Z0-9.,_-]+|[a-zA-Z0-9._-]+))?|edition(\/type\/[a-zA-Z0-9._-]+)?|search\/[^/]+\/(all|\d{1,3})\/[a-zA-Z0-9._-]+)$/;
 
 const alquranCache = new Map<string, { payload: unknown; expiresAt: number }>();
 const ALQURAN_CACHE_TTL_MS = 1000 * 60 * 60 * 12;
@@ -252,14 +252,26 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   }
 
   const now = Date.now();
-  const cached = alquranCache.get(rawPath);
+  const offsetParam = url.searchParams.get('offset');
+  const limitParam = url.searchParams.get('limit');
+  const queryParts: string[] = [];
+  if (offsetParam !== null && /^\d+$/.test(offsetParam)) {
+    queryParts.push(`offset=${offsetParam}`);
+  }
+  if (limitParam !== null && /^\d+$/.test(limitParam)) {
+    queryParts.push(`limit=${limitParam}`);
+  }
+  const querySuffix = queryParts.length > 0 ? `?${queryParts.join('&')}` : '';
+  const cacheKeyPath = `${rawPath}${querySuffix}`;
+
+  const cached = alquranCache.get(cacheKeyPath);
   if (cached && cached.expiresAt > now) {
     res.setHeader('Cache-Control', 'public, max-age=3600');
     sendJson(res, 200, cached.payload);
     return;
   }
 
-  const upstreamUrl = `https://api.alquran.cloud/v1${rawPath}`;
+  const upstreamUrl = `https://api.alquran.cloud/v1${cacheKeyPath}`;
   let lastStatus = 502;
   let lastError = 'Failed to fetch AlQuran data from upstream.';
 
