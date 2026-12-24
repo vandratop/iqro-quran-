@@ -114,3 +114,230 @@ body {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* Mushaf Font Style Variants */
+.font-mushaf-kfgqpc {
+  font-family: 'KFGQPC Uthman Taha Naskh', 'Amiri Quran', 'Scheherazade New', 'Noto Naskh Arabic', serif;
+  font-feature-settings: 'kern' 1, 'liga' 1, 'calt' 1, 'mark' 1, 'mkmk' 1;
+}
+
+.font-mushaf-amiri {
+  font-family: 'Amiri Quran', 'Amiri', serif;
+  font-feature-settings: 'kern' 1, 'liga' 1, 'calt' 1, 'mark' 1, 'mkmk' 1;
+}
+
+.font-mushaf-scheherazade {
+  font-family: 'Scheherazade New', 'Amiri Quran', serif;
+  font-feature-settings: 'kern' 1, 'liga' 1, 'calt' 1, 'mark' 1, 'mkmk' 1;
+}
+
+.font-mushaf-lateef {
+  font-family: 'Lateef', 'Amiri Quran', serif;
+  font-feature-settings: 'kern' 1, 'liga' 1, 'calt' 1, 'mark' 1, 'mkmk' 1;
+}
+
+.font-mushaf-noto {
+  font-family: 'Noto Naskh Arabic', 'Amiri', serif;
+  font-feature-settings: 'kern' 1, 'liga' 1, 'calt' 1, 'mark' 1, 'mkmk' 1;
+}
+
+/* Mushaf Physical Page & Flipbook 3D Folded Paper Effect */
+.mushaf-book-stage {
+  perspective: 2200px;
+  perspective-origin: center center;
+}
+
+.mushaf-page-surface {
+  transform-style: preserve-3d;
+  backface-visibility: hidden;
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 12px 32px rgba(15, 23, 42, 0.08),
+    inset 0 0 0 1px rgba(20, 108, 67, 0.14);
+}
+
+.mushaf-paper-sepia {
+  background-color: #f6efe2;
+  color: #2b2116;
+  box-shadow:
+    0 1px 2px rgba(43, 33, 22, 0.06),
+    0 14px 34px rgba(43, 33, 22, 0.12),
+    inset 0 0 0 1px rgba(146, 107, 58, 0.25);
+}
+
+/* 5 Soft Eye-Friendly Mushaf Themes */
+.mushaf-theme-cream {
+  background-color: #faf4e6;
+  color: #261e14;
+  border-color: #e5d8bc;
+}
+.mushaf-theme-green {
+  background-color: #eef6f0;
+  color: #15291d;
+  border-color: #cde2d3;
+}
+.mushaf-theme-pink {
+  background-color: #fdf1f4;
+  color: #2e1821;
+  border-color: #f0d0d9;
+}
+.mushaf-theme-purple {
+  background-color: #f4f1fb;
+  color: #201833;
+  border-color: #dcd2f0;
+}
+.mushaf-theme-blue {
+  background-color: #eef5fc;
+  color: #132436;
+  border-color: #cbe0f2;
+}
+
+.mushaf-spine-shadow-left {
+  background: linear-gradient(90deg, rgba(15, 23, 42, 0.08) 0%, rgba(15, 23, 42, 0.02) 18%, transparent 100%);
+}
+
+.mushaf-spine-shadow-right {
+  background: linear-gradient(270deg, rgba(15, 23, 42, 0.1) 0%, rgba(15, 23, 42, 0.025) 20%, transparent 100%);
+}
+
+/* RTL Mushaf Paper Curl (matches video: spine on right, NEXT peels left edge -> right, PREV unfolds right -> left) */
+@keyframes mushafFlipNextRTL {
+  0% {
+    transform: rotateY(0deg) skewY(0deg);
+    box-shadow: 4px 0 18px rgba(15, 23, 42, 0.08);
+    clip-path: polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%);
+    opacity: 1;
+  }
+  38% {
+    transform: rotateY(46deg) skewY(2.2deg);
+    box-shadow: 30px 14px 48px rgba(15, 23, 42, 0.28);
+    clip-path: polygon(10% 0%, 100% 0%, 100% 100%, 0% 96%);
+    opacity: 0.94;
+  }
+  100% {
+    transform: rotateY(108deg) skewY(3.5deg);
+    box-shadow: 16px 6px 26px rgba(15, 23, 42, 0.1);
+    clip-path: polygon(18% 0%, 100% 0%, 100% 100%, 0% 92%);
+    opacity: 0.12;
+  }
+}
+
+@keyframes mushafFlipPrevRTL {
+  0% {
+    transform: rotateY(104deg) skewY(3deg);
+    box-shadow: 18px 8px 28px rgba(15, 23, 42, 0.16);
+    opacity: 0.18;
+  }
+  52% {
+    transform: rotateY(34deg) skewY(1.2deg);
+    box-shadow: 24px 10px 40px rgba(15, 23, 42, 0.24);
+    opacity: 0.94;
+  }
+  100% {
+    transform: rotateY(0deg) skewY(0deg);
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+    opacity: 1;
+  }
+}
+
+@keyframes mushafCurlCreaseRTL {
+  0% {
+    opacity: 0;
+    transform: translateX(-8%);
+  }
+  42% {
+    opacity: 0.85;
+    transform: translateX(32%);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(96%);
+  }
+}
+
+@keyframes mushafPageReveal {
+  0% {
+    opacity: 0.72;
+    transform: scale(0.994);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.mushaf-flip-next-leaf {
+  transform-origin: right center;
+  animation: mushafFlipNextRTL 0.56s cubic-bezier(0.32, 0.72, 0, 1) forwards;
+}
+
+.mushaf-flip-prev-leaf {
+  transform-origin: right center;
+  animation: mushafFlipPrevRTL 0.56s cubic-bezier(0.22, 0.75, 0.18, 1) forwards;
+}
+
+.mushaf-curl-crease {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.65) 38%,
+    rgba(15, 23, 42, 0.18) 54%,
+    transparent 100%
+  );
+  animation: mushafCurlCreaseRTL 0.56s cubic-bezier(0.32, 0.72, 0, 1) forwards;
+}
+
+.mushaf-page-reveal {
+  animation: mushafPageReveal 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mushaf-flip-next-leaf,
+  .mushaf-flip-prev-leaf,
+  .mushaf-curl-crease,
+  .mushaf-page-reveal {
+    animation: none !important;
+  }
+}
+
+/* Inline Mushaf Ayah End Marker (smaller ornamental ring matching printed Quran) */
+.mushaf-ayah-marker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.55em;
+  height: 1.55em;
+  margin: 0 0.2em;
+  border-radius: 9999px;
+  border: 1.5px solid #146c43;
+  background: radial-gradient(circle, #f0fdf4 0%, #dcfce7 100%);
+  color: #14532d;
+  font-family: 'Poppins', sans-serif;
+  font-size: 0.42em;
+  font-weight: 700;
+  line-height: 1;
+  vertical-align: middle;
+  cursor: pointer;
+  transition: transform 0.18s ease, background-color 0.18s ease, border-color 0.18s ease;
+}
+
+.mushaf-ayah-marker:hover {
+  transform: scale(1.12);
+  border-color: #d4af37;
+}
+
+.dark .mushaf-ayah-marker {
+  border-color: #34d399;
+  background: radial-gradient(circle, #064e3b 0%, #022c22 100%);
+  color: #a7f3d0;
+}
+
+/* Surah ornate header frame */
+.mushaf-surah-banner {
+  border: 1.5px solid #146c43;
+  background-image:
+    radial-gradient(circle at 8px 50%, rgba(20, 108, 67, 0.16) 0, rgba(20, 108, 67, 0.16) 4px, transparent 5px),
+    radial-gradient(circle at calc(100% - 8px) 50%, rgba(20, 108, 67, 0.16) 0, rgba(20, 108, 67, 0.16) 4px, transparent 5px),
+    linear-gradient(90deg, rgba(20, 108, 67, 0.14) 0%, rgba(20, 108, 67, 0.03) 18%, rgba(255, 255, 255, 0) 50%, rgba(20, 108, 67, 0.03) 82%, rgba(20, 108, 67, 0.14) 100%);
+}
+
