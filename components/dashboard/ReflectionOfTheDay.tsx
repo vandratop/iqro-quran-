@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Sparkles, Share2, RefreshCw, BookOpen, Loader2, Volume2, Play, Pause, ScrollText } from 'lucide-react';
 import { fetchRandomAyah, RandomAyahResult } from '../../services/quranService';
 import { useTranslation, TranslationKeys } from '../../contexts/LanguageContext';
-import ShareModal from '../ShareModal';
+import { MushafShareModal } from '../mushaf/AyahDetailModal';
 import { ErrorMessage } from '../ui/Feedback';
 import {
   getQuranEditionForLanguage,
@@ -405,14 +405,16 @@ const ReflectionOfTheDay: React.FC = () => {
       </section>
 
       {reflection && (
-        <ShareModal
+        <MushafShareModal
           isOpen={isShareOpen}
           onClose={() => setIsShareOpen(false)}
+          languageCode={currentLanguage}
           verse={{
+            surahNumber: reflection.surahNumber,
+            surahName: reflection.surahEnglishName,
+            ayahNumber: reflection.numberInSurah,
             arabic: reflection.arabic,
             translation: displayedTranslation,
-            surah: reflection.surahEnglishName,
-            ayah: reflection.numberInSurah,
           }}
         />
       )}

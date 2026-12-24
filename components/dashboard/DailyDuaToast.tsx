@@ -132,9 +132,7 @@ const DailyDuaToast: React.FC = () => {
                 : { opacity: 0, y: 12, scale: 0.96 }
             }
             transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-            className={`fixed bottom-5 z-40 flex items-center gap-1 rounded-full bg-emerald-dark text-white shadow-xl border border-emerald-light/40 p-1.5 ${
-              isRTL ? 'left-4 sm:left-6' : 'right-4 sm:right-6'
-            }`}
+            className="fixed bottom-[88px] md:bottom-6 left-4 sm:left-6 z-40 flex items-center gap-1 rounded-full bg-emerald-dark text-white shadow-xl border border-emerald-light/40 p-1.5"
           >
             <button
               type="button"
