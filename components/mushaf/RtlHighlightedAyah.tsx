@@ -1,5 +1,6 @@
 import React from 'react';
 import { toArabicNumerals } from '../../utils/arabicNumbers';
+import { renderTajwidArabic } from '../../utils/mushafSettings';
 
 const FONT_SIZE_CLASS_MAP: Record<number, string> = {
   20: 'text-[20px]',
@@ -40,6 +41,9 @@ interface RtlHighlightedAyahProps {
   ayahNumberInSurah: number;
   ayahCircleAriaLabel: string;
   fontSize: number;
+  fontFamilyClass?: string;
+  scriptMode?: 'usmani' | 'tajwid';
+  onAyahClick?: () => void;
 }
 
 export const RtlHighlightedAyah: React.FC<RtlHighlightedAyahProps> = ({
@@ -49,19 +53,35 @@ export const RtlHighlightedAyah: React.FC<RtlHighlightedAyahProps> = ({
   ayahNumberInSurah,
   ayahCircleAriaLabel,
   fontSize,
+  fontFamilyClass = 'font-arabic',
+  scriptMode = 'usmani',
+  onAyahClick,
 }) => {
-  const fontSizeClass = FONT_SIZE_CLASS_MAP[fontSize] || 'text-[38px]';
+  const fontSizeClass = FONT_SIZE_CLASS_MAP[fontSize] || '';
   const clampedProgress = Math.max(0, Math.min(1, progress));
+  const useInlineSize = !fontSizeClass;
 
   if (!isPlaying) {
     return (
       <div className="text-right">
         <p
-          className={`font-arabic leading-[2.6] sm:leading-[2.8] text-slate-900 dark:text-slate-100 break-words ${fontSizeClass}`}
+          role={onAyahClick ? 'button' : undefined}
+          tabIndex={onAyahClick ? 0 : undefined}
+          onClick={onAyahClick}
+          onKeyDown={(e) => {
+            if (onAyahClick && (e.key === 'Enter' || e.key === ' ')) {
+              e.preventDefault();
+              onAyahClick();
+            }
+          }}
+          className={`${fontFamilyClass} leading-[2.6] sm:leading-[2.8] text-slate-900 dark:text-slate-100 break-words ${fontSizeClass} ${
+            onAyahClick ? 'cursor-pointer rounded-xl hover:bg-[#e8f3ec]/50 dark:hover:bg-emerald-900/20 px-1 transition-colors' : ''
+          }`}
+          style={useInlineSize ? { fontSize: `${fontSize}px` } : undefined}
           dir="rtl"
           lang="ar"
         >
-          {verseText}
+          {scriptMode === 'tajwid' ? renderTajwidArabic(verseText) : verseText}
           <span className="ayah-circle" aria-label={ayahCircleAriaLabel}>
             {toArabicNumerals(ayahNumberInSurah)}
           </span>
@@ -81,7 +101,19 @@ export const RtlHighlightedAyah: React.FC<RtlHighlightedAyahProps> = ({
   return (
     <div className="text-right space-y-2">
       <p
-        className={`font-arabic leading-[2.6] sm:leading-[2.8] text-slate-900 dark:text-slate-100 break-words ${fontSizeClass}`}
+        role={onAyahClick ? 'button' : undefined}
+        tabIndex={onAyahClick ? 0 : undefined}
+        onClick={onAyahClick}
+        onKeyDown={(e) => {
+          if (onAyahClick && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            onAyahClick();
+          }
+        }}
+        className={`${fontFamilyClass} leading-[2.6] sm:leading-[2.8] text-slate-900 dark:text-slate-100 break-words ${fontSizeClass} ${
+          onAyahClick ? 'cursor-pointer rounded-xl hover:bg-[#e8f3ec]/50 dark:hover:bg-emerald-900/20 px-1 transition-colors' : ''
+        }`}
+        style={useInlineSize ? { fontSize: `${fontSize}px` } : undefined}
         dir="rtl"
         lang="ar"
       >
@@ -105,7 +137,7 @@ export const RtlHighlightedAyah: React.FC<RtlHighlightedAyahProps> = ({
                   : 'transition-colors duration-200'
               }
             >
-              {tok}
+              {scriptMode === 'tajwid' ? renderTajwidArabic(tok) : tok}
             </span>
           );
         })}
