@@ -1,12 +1,15 @@
 
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search, Loader2, List, Layers, BookUp } from 'lucide-react';
+import { Search, Loader2, List, Layers, BookUp, BookOpen } from 'lucide-react';
 import { Surah } from '../types';
 import { fetchAllSurahs } from '../services/quranService';
 import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
 import { ErrorMessage } from '../components/ui/Feedback'; // Import ErrorMessage
 import HadithCard from '../components/ui/HadithCard';
+import { SurahDropdownModal } from '../components/mushaf/SurahDropdownModal';
+import { JUZ_PAGE_RANGES, SURAH_META_MAP } from '../data/mushafMeta';
+import { getMushafUI } from '../utils/mushafI18n';
 
 const Mushaf: React.FC = () => {
   const [surahs, setSurahs] = useState<Surah[]>([]);
@@ -14,8 +17,10 @@ const Mushaf: React.FC = () => {
   const [error, setError] = useState<string | null>(null); // NEW: Error state
   const [search, setSearch] = useState('');
   const [viewMode, setViewMode] = useState<'surah' | 'juz'>('surah');
+  const [jumpModalOpen, setJumpModalOpen] = useState(false);
   const navigate = useNavigate();
-  const { t } = useTranslation();
+  const { t, currentLanguage } = useTranslation();
+  const mushafUi = getMushafUI(currentLanguage);
 
   useEffect(() => {
     const loadSurahs = async () => {
@@ -43,15 +48,14 @@ const Mushaf: React.FC = () => {
   });
 
   const handleJump = () => {
-    const surahNum = prompt(t('enterSurahNumber' as TranslationKeys));
-    if (surahNum) {
-        const num = parseInt(surahNum, 10);
-        if (!isNaN(num) && num >= 1 && num <= 114) {
-            navigate(`/surah/${num}`);
-        } else {
-            alert(t('invalidSurahNumber' as TranslationKeys));
-        }
-    }
+    setJumpModalOpen(true);
+  };
+
+  const findSurahForPage = (page: number): number => {
+    const match = Object.values(SURAH_META_MAP).find(
+      (s) => page >= s.startPage && page <= s.endPage
+    );
+    return match?.number || 1;
   };
 
   if (loading) {
@@ -100,21 +104,80 @@ const Mushaf: React.FC = () => {
             </button>
         </div>
         
-        <div className="flex bg-slate-100 dark:bg-slate-800 p-1 rounded-full border border-slate-200 dark:border-slate-700">
-           <button 
-             onClick={() => setViewMode('surah')}
-             className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-full text-sm font-black transition-all min-h-[44px] ${viewMode === 'surah' ? 'bg-emerald-dark text-white shadow-md' : 'text-slate-500 hover:text-slate-700'}`}
-             aria-label={t('displaySurahList' as TranslationKeys)}
-           >
-              <List size={18}/> {t('surah' as TranslationKeys)}
-           </button>
-           <button 
-             onClick={() => setViewMode('juz')}
-             className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-full text-sm font-black transition-all min-h-[44px] ${viewMode === 'juz' ? 'bg-emerald-dark text-white shadow-md' : 'text-slate-500 hover:text-slate-700'}`}
-             aria-label={t('displayJuzList' as TranslationKeys)}
-           >
-              <Layers size={18}/> {t('juz' as TranslationKeys)}
-           </button>
+        {/* Smooth Single-Row 5-Tab Bar */}
+        <div
+          role="tablist"
+          aria-label={t('surahList' as TranslationKeys)}
+          className="flex items-center gap-1 bg-[#edf2ef] dark:bg-slate-800/90 p-1 rounded-2xl border border-[#d6e4da] dark:border-slate-700 overflow-x-auto no-scrollbar"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewMode === 'surah'}
+            onClick={() => setViewMode('surah')}
+            className={`flex-1 min-w-[72px] inline-flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl text-[11px] sm:text-xs font-bold whitespace-nowrap transition-all min-h-[42px] ${
+              viewMode === 'surah'
+                ? 'bg-[#036666] text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-700/60'
+            }`}
+            aria-label={t('displaySurahList' as TranslationKeys)}
+          >
+            <List size={15} className="shrink-0" />
+            <span>{mushafUi.tabSurah}</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewMode === 'juz'}
+            onClick={() => setViewMode('juz')}
+            className={`flex-1 min-w-[64px] inline-flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl text-[11px] sm:text-xs font-bold whitespace-nowrap transition-all min-h-[42px] ${
+              viewMode === 'juz'
+                ? 'bg-[#036666] text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-700/60'
+            }`}
+            aria-label={t('displayJuzList' as TranslationKeys)}
+          >
+            <Layers size={15} className="shrink-0" />
+            <span>{mushafUi.tabJuz}</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={false}
+            onClick={() => navigate('/surah/1?mode=flipbook&page=1')}
+            className="flex-1 min-w-[100px] inline-flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl text-[11px] sm:text-xs font-bold whitespace-nowrap text-[#146c43] dark:text-emerald-300 hover:bg-white/80 dark:hover:bg-slate-700/70 transition-all min-h-[42px]"
+          >
+            <BookOpen size={15} className="shrink-0" />
+            <span>{mushafUi.tabMushafFlip}</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={false}
+            onClick={() => navigate('/surah/1?mode=arabic-pages')}
+            className="flex-1 min-w-[108px] inline-flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl text-[11px] sm:text-xs font-bold whitespace-nowrap text-[#146c43] dark:text-emerald-300 hover:bg-white/80 dark:hover:bg-slate-700/70 transition-all min-h-[42px]"
+          >
+            <span className="inline-flex items-center justify-center w-4 h-4 rounded border border-current text-[11px] font-bold leading-none shrink-0">
+              ع
+            </span>
+            <span>{mushafUi.tabMushafArabic}</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={false}
+            onClick={() => navigate('/surah/1?mode=translation-pages')}
+            className="flex-1 min-w-[120px] inline-flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl text-[11px] sm:text-xs font-bold whitespace-nowrap text-[#146c43] dark:text-emerald-300 hover:bg-white/80 dark:hover:bg-slate-700/70 transition-all min-h-[42px]"
+          >
+            <span className="inline-flex items-center justify-center w-4 h-4 rounded border border-current text-[10px] font-extrabold leading-none shrink-0">
+              T
+            </span>
+            <span>{mushafUi.tabMushafTranslate}</span>
+          </button>
         </div>
       </div>
 
@@ -143,26 +206,40 @@ const Mushaf: React.FC = () => {
             ))}
           </div>
         ) : (
-            // Placeholder for Juz list view, implement as needed
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {Array.from({ length: 30 }, (_, i) => i + 1).map((juzNum) => (
+                {JUZ_PAGE_RANGES.map((juzMeta) => (
                     <button 
-                        key={juzNum}
-                        onClick={() => navigate(`/juz/${juzNum}`)}
+                        key={juzMeta.juz}
+                        onClick={() => navigate(`/juz/${juzMeta.juz}`)}
                         className="flex items-center gap-4 p-4 bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-100 dark:border-slate-800 hover:border-emerald-500 transition-all text-left shadow-sm group min-h-[88px]"
-                        aria-label={`${t('read' as TranslationKeys)} ${t('juz' as TranslationKeys)} ${juzNum}`}
+                        aria-label={`${t('read' as TranslationKeys)} ${t('juz' as TranslationKeys)} ${juzMeta.juz}`}
                     >
-                        <div className="text-2xl font-bold text-emerald-dark dark:text-emerald-light">
-                        {juzNum}.
+                        <div className="text-2xl font-bold text-emerald-dark dark:text-emerald-light tabular-nums">
+                        {juzMeta.juz}.
                         </div>
-                        <div className="flex-1">
-                        <h3 className="font-bold text-lg text-slate-900 dark:text-white group-hover:text-emerald-600 transition-colors">{t('juz' as TranslationKeys)} {juzNum}</h3>
+                        <div className="flex-1 min-w-0">
+                        <h3 className="font-bold text-lg text-slate-900 dark:text-white group-hover:text-emerald-600 transition-colors">{t('juz' as TranslationKeys)} {juzMeta.juz}</h3>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                          {juzMeta.startSurah} · {mushafUi.tabPage} {juzMeta.startPage}–{juzMeta.endPage}
+                        </p>
                         </div>
                     </button>
                 ))}
             </div>
         )}
       </div>
+
+      <SurahDropdownModal
+        isOpen={jumpModalOpen}
+        onClose={() => setJumpModalOpen(false)}
+        currentSurahNumber={1}
+        currentSurahAyahCount={7}
+        currentPage={1}
+        languageCode={currentLanguage}
+        onSelectSurah={(surahNum) => navigate(`/surah/${surahNum}`)}
+        onSelectJuz={(juzNum) => navigate(`/juz/${juzNum}`)}
+        onSelectPage={(pageNum) => navigate(`/surah/${findSurahForPage(pageNum)}?mode=flipbook&page=${pageNum}`)}
+      />
     </div>
   );
 };
