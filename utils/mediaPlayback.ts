@@ -31,6 +31,8 @@ export interface AyahAudioCandidateParams {
   surahNumber?: number;
   ayahInSurah?: number;
   preferredUrl?: string;
+  qoriFolder?: string;
+  qoriEdition?: string;
 }
 
 export function buildQuranAyahAudioCandidates({
@@ -38,6 +40,8 @@ export function buildQuranAyahAudioCandidates({
   surahNumber,
   ayahInSurah,
   preferredUrl,
+  qoriFolder,
+  qoriEdition,
 }: AyahAudioCandidateParams): string[] {
   const candidates: string[] = [];
   const hasValidSurahAyah =
@@ -51,12 +55,21 @@ export function buildQuranAyahAudioCandidates({
   if (preferredUrl && typeof preferredUrl === 'string') {
     candidates.push(preferredUrl);
   }
+  const activeFolder = qoriFolder || 'Alafasy_128kbps';
+  const activeEdition = qoriEdition || 'ar.alafasy';
+
   if (hasValidSurahAyah) {
     const sPad = String(surahNumber).padStart(3, '0');
     const aPad = String(ayahInSurah).padStart(3, '0');
-    candidates.push(`https://everyayah.com/data/Alafasy_128kbps/${sPad}${aPad}.mp3`);
+    candidates.push(`https://everyayah.com/data/${activeFolder}/${sPad}${aPad}.mp3`);
+    if (activeFolder !== 'Alafasy_128kbps') {
+      candidates.push(`https://everyayah.com/data/Alafasy_128kbps/${sPad}${aPad}.mp3`);
+    }
   }
-  candidates.push(`https://cdn.islamic.network/quran/audio/128/ar.alafasy/${ayahNumber}.mp3`);
+  candidates.push(`https://cdn.islamic.network/quran/audio/128/${activeEdition}/${ayahNumber}.mp3`);
+  if (activeEdition !== 'ar.alafasy') {
+    candidates.push(`https://cdn.islamic.network/quran/audio/128/ar.alafasy/${ayahNumber}.mp3`);
+  }
   candidates.push(`https://cdn.islamic.network/quran/audio/64/ar.alafasy/${ayahNumber}.mp3`);
 
   const proxyParams = hasValidSurahAyah
