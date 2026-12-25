@@ -260,49 +260,70 @@ export function playPageFlipSound(): void {
 }
 
 // ============================================================
-// Safe React-element Tajwid colorizer (ZERO dangerouslySetInnerHTML)
-// Highlights core Madinah Mushaf Tajwid patterns:
-//  - Ghunnah (green: #16a34a) -> نّ / مّ
-//  - Madd Wajib / Jaiz (crimson: #dc2626) -> ٓ / ٰ / ۥ / ۦ
-//  - Qalqalah (blue: #0284c7) -> ق ط ب ج د with sukun
-//  - Ikhfa / Idgham subtle hint (amber: #b45309) -> tanwin / nun sakinah
+// Safe React-element 8-Color Tajwid colorizer (ZERO dangerouslySetInnerHTML)
+// Exact 8-color palette:
+//  1. #9ca3af (Gray)     -> Idgham (silent / hamzat al-wasl / unpronounced carrier)
+//  2. #ca8a04 (Gold)     -> Mad 2 harakat (dagger alif / short madd)
+//  3. #f97316 (Orange)   -> Mad 2, 4, or 6 harakat (arid lissukun candidate)
+//  4. #ef4444 (Red)      -> Mad 4 or 5 harakat (mad wajib muttasil / jaiz munfasil)
+//  5. #991b1b (Maroon)   -> Mad 6 harakat (mad lazim: maddah + shaddah)
+//  6. #16a34a (Green)    -> Ikhfa / Ghunnah (nun/mim shaddah, nun sukun, tanwin)
+//  7. #0ea5e9 (Sky Blue) -> Qalqalah (ق ط ب ج د with sukun)
+//  8. #4338ca (Indigo)   -> Tafkhim (emphatic ص ض ط ظ خ غ ق)
+//
+// IMPORTANT: Never splits mid-word so Arabic cursive shaping & stacked
+// diacritics (e.g. مِّن) remain 100% intact across mobile browsers.
 // ============================================================
 export function renderTajwidArabic(text: string): React.ReactNode {
   if (!text) return null;
   const words = text.split(/(\s+)/);
+  const nonEmptyWordIndices = words.reduce<number[]>((acc, w, i) => {
+    if (w.trim()) acc.push(i);
+    return acc;
+  }, []);
+  const lastWordIdx = nonEmptyWordIndices[nonEmptyWordIndices.length - 1] ?? -1;
+
   return words.map((part, idx) => {
     if (!part.trim()) return part;
 
-    // Prioritize visual Madinah Mushaf color coding per word segment
-    if (/[نم]\u0651/.test(part)) {
-      return React.createElement(
-        'span',
-        { key: idx, className: 'text-[#15803d] dark:text-emerald-400' },
-        part
-      );
+    let color: string | null = null;
+
+    if (/(\u0653|\u06E4).*\u0651|\u0651.*(\u0653|\u06E4)/.test(part)) {
+      // Mad Lazim (6 harakat) — Maroon
+      color = '#991b1b';
+    } else if (/\u0653|\u06E4/.test(part)) {
+      // Mad Wajib Muttasil / Jaiz Munfasil (4-5 harakat) — Red
+      color = '#ef4444';
+    } else if (/[نم]\u0651/.test(part)) {
+      // Ghunnah (nun/mim mushaddadah) — Green
+      color = '#16a34a';
+    } else if (/[قطبجد][\u0652\u06E1]/.test(part)) {
+      // Qalqalah — Sky Blue
+      color = '#0ea5e9';
+    } else if (/[\u064B\u064C\u064D]|ن[\u0652\u06E1]/.test(part)) {
+      // Ikhfa / Ghunnah (tanwin / nun sukun) — Green
+      color = '#16a34a';
+    } else if (idx === lastWordIdx && /[اويىٰ]/.test(part)) {
+      // Mad Arid Lissukun candidate (2, 4, or 6 harakat) — Orange
+      color = '#f97316';
+    } else if (/\u0670|\u06E5|\u06E6/.test(part)) {
+      // Mad 2 harakat (dagger alif / small waw / small ya) — Gold
+      color = '#ca8a04';
+    } else if (/[صضطظخغق]/.test(part)) {
+      // Tafkhim (emphatic heavy letters) — Royal Blue / Indigo
+      color = '#4338ca';
+    } else if (/\u0671/.test(part)) {
+      // Silent hamzat al-wasl / idgham hint — Gray
+      color = '#9ca3af';
     }
-    if (/\u0653|\u06E4|\u06E2/.test(part)) {
-      return React.createElement(
-        'span',
-        { key: idx, className: 'text-[#be123c] dark:text-rose-400' },
-        part
-      );
-    }
-    if (/[قطبجد][\u0652\u06E1]/.test(part)) {
-      return React.createElement(
-        'span',
-        { key: idx, className: 'text-[#0369a1] dark:text-sky-400' },
-        part
-      );
-    }
-    if (/[\u064B\u064C\u064D]|ن[\u0652\u06E1]/.test(part)) {
-      return React.createElement(
-        'span',
-        { key: idx, className: 'text-[#a16207] dark:text-amber-300' },
-        part
-      );
-    }
-    return part;
+
+    if (!color) return part;
+
+    return React.createElement(
+      'span',
+      { key: idx, style: { color } },
+      part
+    );
   });
 }
 
