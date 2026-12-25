@@ -2,6 +2,9 @@ import { Surah, Ayah, SurahDetail } from '../types';
 
 const PROXY_BASE_URL = '/api/alquran';
 const DIRECT_BASE_URL = 'https://api.alquran.cloud/v1';
+const QF_PROXY_BASE_URL = '/api/quran/foundation';
+const QURANENC_DIRECT_BASE_URL = 'https://quranenc.com/api/v1';
+const MP3QURAN_V4_BASE_URL = 'https://api.mp3quran.net/v4';
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -9,34 +12,86 @@ const inMemoryDataCache = new Map<string, any>();
 const LOCAL_CACHE_PREFIX = 'iqro_alquran_v1:';
 const LOCAL_CACHE_TTL_MS = 1000 * 60 * 60 * 24; // 24 hours
 
-function readLocalCache(path: string): any | null {
+// Track whether the optional Quran Foundation OAuth2 server proxy is unconfigured
+// so frontend-only / unconfigured environments fail fast to AlQuran.cloud HTTPS.
+let qfProxyUnavailableUntil = 0;
+
+export interface QuranActiveSourceMeta {
+  arabicSource: 'Quran Foundation' | 'AlQuran.cloud (Uthmani)';
+  translationSource: string;
+  audioSource: 'Mp3Quran.net' | 'EveryAyah / Islamic Network';
+}
+
+const QURANENC_KEY_BY_EDITION: Record<string, string[]> = {
+  'id.indonesian': ['indonesian_affairs', 'indonesian_complex'],
+  'en.sahih': ['english_saheeh', 'english_rwwad'],
+  'ms.basmeih': ['malay_basumayyah'],
+  'fr.hamidullah': ['french_montada'],
+  'es.cortes': ['spanish_montada_eu'],
+  'ru.kuliev': ['russian_kuliev'],
+  'tr.diyanet': ['turkish_shaban'],
+  'ur.jalandhry': ['urdu_junagarhi'],
+  'de.aburida': ['german_bubenheim'],
+  'it.piccardo': ['italian_rwwad'],
+  'pt.elhayek': ['portuguese_nasr'],
+  'zh.majian': ['chinese_makin'],
+  'ja.japanese': ['japanese_saeedsato'],
+  'hi.hindi': ['hindi_omari'],
+  'fa.ayati': ['persian_ih'],
+  'ku.asan': ['kurdish_bamoki'],
+  'uz.sodik': ['uzbek_rwwad'],
+  'th.thai': ['thai_complex'],
+};
+
+const QURANENC_LABEL_BY_KEY: Record<string, string> = {
+  indonesian_affairs: 'QuranEnc / Kemenag RI',
+  indonesian_complex: 'QuranEnc / Kompleks Raja Fahd',
+  english_saheeh: 'QuranEnc / Saheeh International',
+  english_rwwad: 'QuranEnc / Rowwad Center',
+  malay_basumayyah: 'QuranEnc / Abdullah Basmeih',
+};
+
+function readGenericLocalCache<T>(prefix: string, key: string): T | null {
   try {
-    const raw = localStorage.getItem(`${LOCAL_CACHE_PREFIX}${path}`);
+    const raw = localStorage.getItem(`${prefix}${key}`);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed.expiresAt === 'number' && parsed.expiresAt > Date.now()) {
-      return parsed.data ?? null;
+      return (parsed.data as T) ?? null;
     }
-    localStorage.removeItem(`${LOCAL_CACHE_PREFIX}${path}`);
+    localStorage.removeItem(`${prefix}${key}`);
   } catch {
     // Ignore storage quota / parse errors
   }
   return null;
 }
 
-function writeLocalCache(path: string, data: any): void {
+function writeGenericLocalCache(
+  prefix: string,
+  key: string,
+  data: unknown,
+  maxBytes: number = 260_000,
+  ttlMs: number = LOCAL_CACHE_TTL_MS
+): void {
   try {
-    if (!data) return;
+    if (data === undefined || data === null) return;
     const serialized = JSON.stringify({
-      expiresAt: Date.now() + LOCAL_CACHE_TTL_MS,
+      expiresAt: Date.now() + ttlMs,
       data,
     });
-    // Avoid bloating localStorage with oversized multi-hundred-KB surahs
-    if (serialized.length > 260_000) return;
-    localStorage.setItem(`${LOCAL_CACHE_PREFIX}${path}`, serialized);
+    if (serialized.length > maxBytes) return;
+    localStorage.setItem(`${prefix}${key}`, serialized);
   } catch {
     // Ignore storage quota errors (private browsing / full storage)
   }
+}
+
+function readLocalCache(path: string): any | null {
+  return readGenericLocalCache<any>(LOCAL_CACHE_PREFIX, path);
+}
+
+function writeLocalCache(path: string, data: any): void {
+  writeGenericLocalCache(LOCAL_CACHE_PREFIX, path, data, 260_000, LOCAL_CACHE_TTL_MS);
 }
 
 const fetchWithTimeout = async (
@@ -61,7 +116,7 @@ const fetchWithRetry = async (
 ): Promise<Response> => {
   try {
     const response = await fetchWithTimeout(url, options, timeoutMs);
-    if (!response.ok && retries > 0 && response.status !== 404 && response.status !== 400) {
+    if (!response.ok && retries > 0 && response.status !== 404 && response.status !== 400 && response.status !== 503) {
       await sleep(600);
       return fetchWithRetry(url, options, retries - 1, timeoutMs);
     }
@@ -97,11 +152,72 @@ const handleResponse = async (response: Response) => {
   return data.data;
 };
 
+// ============================================================
+// LAYER 1 ADAPTER: Quran Foundation (Quran.com) OAuth2 Proxy
+// Calls same-origin `/api/quran/foundation/...` so client_secret
+// NEVER leaves the server. Returns null immediately if proxy is
+// unconfigured (503) so caller transparently falls back to HTTPS
+// AlQuran.cloud (`quran-uthmani`).
+// ============================================================
+
+const qfMemoryCache = new Map<string, any>();
+const QF_CACHE_PREFIX = 'iqro_qf_v1:';
+
+export async function fetchQuranFoundationData<T = any>(
+  qfPath: string,
+  params?: Record<string, string | number | boolean | undefined>
+): Promise<T | null> {
+  if (Date.now() < qfProxyUnavailableUntil) {
+    return null;
+  }
+
+  const normalizedPath = qfPath.startsWith('/') ? qfPath : `/${qfPath}`;
+  const sp = new URLSearchParams();
+  if (params) {
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null) {
+        sp.set(k, String(v));
+      }
+    });
+  }
+  const qs = sp.toString();
+  const cacheKey = `${normalizedPath}${qs ? `?${qs}` : ''}`;
+
+  if (qfMemoryCache.has(cacheKey)) {
+    return qfMemoryCache.get(cacheKey) as T;
+  }
+
+  const localCached = readGenericLocalCache<T>(QF_CACHE_PREFIX, cacheKey);
+  if (localCached !== null) {
+    qfMemoryCache.set(cacheKey, localCached);
+    return localCached;
+  }
+
+  try {
+    const res = await fetchWithTimeout(`${QF_PROXY_BASE_URL}${cacheKey}`, { headers: { Accept: 'application/json' } }, 7000);
+    if (res.status === 503 || res.status === 404) {
+      // Proxy unconfigured on this deployment; skip QF attempts for 10 minutes
+      qfProxyUnavailableUntil = Date.now() + 10 * 60 * 1000;
+      return null;
+    }
+    if (!res.ok) return null;
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) return null;
+    const json = (await res.json()) as T;
+    qfMemoryCache.set(cacheKey, json);
+    writeGenericLocalCache(QF_CACHE_PREFIX, cacheKey, json, 240_000, LOCAL_CACHE_TTL_MS);
+    return json;
+  } catch {
+    qfProxyUnavailableUntil = Date.now() + 2 * 60 * 1000;
+    return null;
+  }
+}
+
 /**
- * Fetches an AlQuran Cloud v1 endpoint path cleanly:
+ * Fetches an AlQuran Cloud v1 endpoint path cleanly (strictly HTTPS):
  * 1) Checks in-memory and localStorage caches
- * 2) Tries same-origin `/api/alquran/...` backend proxy (eliminates CORS, iframe, SW, and burst rate-limit errors)
- * 3) Falls back to direct `https://api.alquran.cloud/v1/...` if the proxy is unreachable
+ * 2) Tries same-origin `/api/alquran/...` backend proxy
+ * 3) Falls back to direct `https://api.alquran.cloud/v1/...`
  */
 async function fetchAlquranData(apiPath: string): Promise<any> {
   const normalizedPath = apiPath.startsWith('/') ? apiPath : `/${apiPath}`;
@@ -138,6 +254,429 @@ async function fetchAlquranData(apiPath: string): Promise<any> {
   }
 }
 
+// ============================================================
+// LAYER 2: QuranEnc.com Official Translations & Brief Tafsir
+// Supports both per-surah batch endpoint (preferred) and single
+// ayah endpoint with in-memory + localStorage caching.
+// ============================================================
+
+export interface QuranEncTranslationItem {
+  id: string;
+  sura: number;
+  aya: number;
+  arabicText?: string;
+  translation: string;
+  footnotes?: string;
+}
+
+const quranEncTransCache = new Map<string, QuranEncTranslationItem[]>();
+const QURANENC_TRANS_CACHE_PREFIX = 'iqro_quranenc_tr_v1:';
+
+export function getQuranEncKeysForEdition(edition: string): string[] {
+  return QURANENC_KEY_BY_EDITION[edition] || [];
+}
+
+export async function fetchQuranEncTranslationSurah(
+  translationKey: string,
+  surahNumber: number
+): Promise<QuranEncTranslationItem[]> {
+  const safeSurah = Math.max(1, Math.min(114, Math.floor(surahNumber)));
+  const safeKey = translationKey.trim().toLowerCase();
+  const cacheKey = `${safeKey}:${safeSurah}`;
+
+  const mem = quranEncTransCache.get(cacheKey);
+  if (mem) return mem;
+
+  const cached = readGenericLocalCache<QuranEncTranslationItem[]>(
+    QURANENC_TRANS_CACHE_PREFIX,
+    cacheKey
+  );
+  if (cached && cached.length > 0) {
+    quranEncTransCache.set(cacheKey, cached);
+    return cached;
+  }
+
+  // Try same-origin proxy first (when available), then direct HTTPS QuranEnc API
+  try {
+    const proxyRes = await fetchWithTimeout(
+      `/api/tafsir-enc/${encodeURIComponent(safeKey)}/${safeSurah}`,
+      { headers: { Accept: 'application/json' } },
+      9000
+    );
+    if (proxyRes.ok) {
+      const ct = proxyRes.headers.get('content-type') || '';
+      if (ct.includes('application/json')) {
+        const json = await proxyRes.json();
+        const entries = Array.isArray(json?.data?.entries) ? json.data.entries : [];
+        if (entries.length > 0) {
+          const normalized: QuranEncTranslationItem[] = entries.map((e: any) => ({
+            id: String(e.id ?? `${safeKey}_${safeSurah}_${e.fromAyah}`),
+            sura: safeSurah,
+            aya: Number(e.fromAyah || 1),
+            arabicText: typeof e.arabicText === 'string' ? e.arabicText : undefined,
+            translation: String(e.text || '').trim(),
+            footnotes: typeof e.footnotes === 'string' && e.footnotes.trim() ? e.footnotes.trim() : undefined,
+          }));
+          quranEncTransCache.set(cacheKey, normalized);
+          writeGenericLocalCache(QURANENC_TRANS_CACHE_PREFIX, cacheKey, normalized, 320_000);
+          return normalized;
+        }
+      }
+    }
+  } catch {
+    // Fall through to direct HTTPS QuranEnc API
+  }
+
+  try {
+    const directRes = await fetchWithTimeout(
+      `${QURANENC_DIRECT_BASE_URL}/translation/sura/${encodeURIComponent(safeKey)}/${safeSurah}`,
+      { headers: { Accept: 'application/json' } },
+      10000
+    );
+    if (!directRes.ok) return [];
+    const json = await directRes.json();
+    const rows = Array.isArray(json?.result) ? json.result : [];
+    const normalized: QuranEncTranslationItem[] = rows
+      .map((row: any, idx: number): QuranEncTranslationItem | null => {
+        const tr = typeof row?.translation === 'string' ? row.translation.trim() : '';
+        if (!tr) return null;
+        const aya = Number(row?.aya ?? idx + 1) || idx + 1;
+        return {
+          id: String(row?.id ?? `${safeKey}_${safeSurah}_${aya}`),
+          sura: safeSurah,
+          aya,
+          arabicText: typeof row?.arabic_text === 'string' ? row.arabic_text : undefined,
+          translation: tr,
+          footnotes: typeof row?.footnotes === 'string' && row.footnotes.trim() ? row.footnotes.trim() : undefined,
+        };
+      })
+      .filter((item: QuranEncTranslationItem | null): item is QuranEncTranslationItem => item !== null);
+
+    if (normalized.length > 0) {
+      quranEncTransCache.set(cacheKey, normalized);
+      writeGenericLocalCache(QURANENC_TRANS_CACHE_PREFIX, cacheKey, normalized, 320_000);
+    }
+    return normalized;
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchQuranEncTranslationAyah(
+  translationKey: string,
+  surahNumber: number,
+  ayahNumber: number
+): Promise<QuranEncTranslationItem | null> {
+  const safeSurah = Math.max(1, Math.min(114, Math.floor(surahNumber)));
+  const safeAyah = Math.max(1, Math.floor(ayahNumber));
+  const safeKey = translationKey.trim().toLowerCase();
+
+  // Reuse cached surah payload if already loaded to save network requests
+  const cachedSurah = quranEncTransCache.get(`${safeKey}:${safeSurah}`);
+  if (cachedSurah) {
+    const hit = cachedSurah.find((i) => i.aya === safeAyah);
+    if (hit) return hit;
+  }
+
+  try {
+    const res = await fetchWithTimeout(
+      `${QURANENC_DIRECT_BASE_URL}/translation/aya/${encodeURIComponent(safeKey)}/${safeSurah}/${safeAyah}`,
+      { headers: { Accept: 'application/json' } },
+      8000
+    );
+    if (!res.ok) return null;
+    const json = await res.json();
+    const row = json?.result;
+    if (!row || typeof row.translation !== 'string') return null;
+    return {
+      id: String(row.id ?? `${safeKey}_${safeSurah}_${safeAyah}`),
+      sura: safeSurah,
+      aya: safeAyah,
+      arabicText: typeof row.arabic_text === 'string' ? row.arabic_text : undefined,
+      translation: row.translation.trim(),
+      footnotes: typeof row.footnotes === 'string' && row.footnotes.trim() ? row.footnotes.trim() : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function resolveQuranEncTranslationForSurah(
+  surahNumber: number,
+  edition: string
+): Promise<{ items: QuranEncTranslationItem[]; label: string } | null> {
+  const candidateKeys = getQuranEncKeysForEdition(edition);
+  for (const key of candidateKeys) {
+    const items = await fetchQuranEncTranslationSurah(key, surahNumber);
+    if (items.length > 0) {
+      return {
+        items,
+        label: QURANENC_LABEL_BY_KEY[key] || `QuranEnc (${key})`,
+      };
+    }
+  }
+  return null;
+}
+
+// ============================================================
+// LAYER 3: Mp3Quran.net API v4 (Full-Surah Audio + Timings)
+// Provides millisecond ayah-timings & word-timings for accurate
+// auto-highlight with automatic fallback to existing audio URLs.
+// ============================================================
+
+export interface Mp3QuranAyahTiming {
+  ayah: number;
+  startMs: number;
+  endMs: number;
+}
+
+export interface Mp3QuranWordTiming {
+  ayah: number;
+  wordPosition: number;
+  startMs: number;
+  endMs: number;
+  occurrence: number;
+}
+
+export interface Mp3QuranV4SurahTimingData {
+  recitationCode: string;
+  surahNumber: number;
+  audioUrl: string | null;
+  ayahTimings: Mp3QuranAyahTiming[];
+  wordTimings: Mp3QuranWordTiming[];
+}
+
+const mp3QuranRecitationCodeCache = new Map<string, string | null>();
+const mp3QuranTimingCache = new Map<string, Mp3QuranV4SurahTimingData | null>();
+const MP3QURAN_TIMING_CACHE_PREFIX = 'iqro_mp3q_v4_t_v1:';
+
+function parseAyahTimingsPayload(raw: any): Mp3QuranAyahTiming[] {
+  const list = Array.isArray(raw) ? raw : Array.isArray(raw?.data) ? raw.data : Array.isArray(raw?.timings) ? raw.timings : [];
+  const parsed: Mp3QuranAyahTiming[] = [];
+  for (const row of list) {
+    if (Array.isArray(row) && row.length >= 3) {
+      const ayah = Number(row[0]);
+      const startMs = Number(row[1]);
+      const endMs = Number(row[2]);
+      if (Number.isFinite(ayah) && Number.isFinite(startMs) && Number.isFinite(endMs) && endMs >= startMs) {
+        parsed.push({ ayah, startMs, endMs });
+      }
+    } else if (row && typeof row === 'object') {
+      const ayah = Number(row.ayah ?? row.ayah_number ?? row.verse ?? row.number);
+      const startMs = Number(row.start_ms ?? row.startMs ?? row.start_time ?? row.start);
+      const endMs = Number(row.end_ms ?? row.endMs ?? row.end_time ?? row.end);
+      if (Number.isFinite(ayah) && Number.isFinite(startMs) && Number.isFinite(endMs) && endMs >= startMs) {
+        parsed.push({ ayah, startMs, endMs });
+      }
+    }
+  }
+  return parsed;
+}
+
+function parseWordTimingsPayload(raw: any): Mp3QuranWordTiming[] {
+  const list = Array.isArray(raw) ? raw : Array.isArray(raw?.data) ? raw.data : Array.isArray(raw?.timings) ? raw.timings : [];
+  const parsed: Mp3QuranWordTiming[] = [];
+  for (const row of list) {
+    if (Array.isArray(row) && row.length >= 4) {
+      const ayah = Number(row[0]);
+      const wordPosition = Number(row[1]);
+      const startMs = Number(row[2]);
+      const endMs = Number(row[3]);
+      const occurrence = row.length >= 5 ? Number(row[4]) || 1 : 1;
+      if (Number.isFinite(ayah) && Number.isFinite(wordPosition) && Number.isFinite(startMs) && Number.isFinite(endMs) && endMs >= startMs) {
+        parsed.push({ ayah, wordPosition, startMs, endMs, occurrence });
+      }
+    } else if (row && typeof row === 'object') {
+      const ayah = Number(row.ayah ?? row.ayah_number ?? row.verse);
+      const wordPosition = Number(row.word_position ?? row.word ?? row.position);
+      const startMs = Number(row.start_ms ?? row.startMs ?? row.start_time ?? row.start);
+      const endMs = Number(row.end_ms ?? row.endMs ?? row.end_time ?? row.end);
+      const occurrence = Number(row.occurrence ?? 1) || 1;
+      if (Number.isFinite(ayah) && Number.isFinite(wordPosition) && Number.isFinite(startMs) && Number.isFinite(endMs) && endMs >= startMs) {
+        parsed.push({ ayah, wordPosition, startMs, endMs, occurrence });
+      }
+    }
+  }
+  return parsed;
+}
+
+async function resolveMp3QuranV4RecitationCode(queryOrCode: string): Promise<string | null> {
+  const clean = queryOrCode.trim();
+  if (!clean) return null;
+  // Already looks like an explicit recitation slug/id (e.g. 'mahmoud-husary/r1' or '7')
+  if (clean.includes('/') || /^\d+$/.test(clean)) {
+    return clean;
+  }
+
+  const key = clean.toLowerCase();
+  if (mp3QuranRecitationCodeCache.has(key)) {
+    return mp3QuranRecitationCodeCache.get(key) ?? null;
+  }
+
+  try {
+    const recRes = await fetchWithTimeout(
+      `${MP3QURAN_V4_BASE_URL}/reciters?q=${encodeURIComponent(clean)}`,
+      { headers: { Accept: 'application/json' } },
+      6500
+    );
+    if (!recRes.ok) {
+      mp3QuranRecitationCodeCache.set(key, null);
+      return null;
+    }
+    const recJson = await recRes.json();
+    const reciters = Array.isArray(recJson?.data)
+      ? recJson.data
+      : Array.isArray(recJson?.reciters)
+      ? recJson.reciters
+      : Array.isArray(recJson)
+      ? recJson
+      : [];
+    const first = reciters[0];
+    const reciterId = first?.code || first?.slug || first?.id;
+    if (!reciterId) {
+      mp3QuranRecitationCodeCache.set(key, null);
+      return null;
+    }
+
+    const rRes = await fetchWithTimeout(
+      `${MP3QURAN_V4_BASE_URL}/recitations?reciter=${encodeURIComponent(String(reciterId))}`,
+      { headers: { Accept: 'application/json' } },
+      6500
+    );
+    if (!rRes.ok) {
+      mp3QuranRecitationCodeCache.set(key, null);
+      return null;
+    }
+    const rJson = await rRes.json();
+    const recitations = Array.isArray(rJson?.data)
+      ? rJson.data
+      : Array.isArray(rJson?.recitations)
+      ? rJson.recitations
+      : Array.isArray(rJson)
+      ? rJson
+      : [];
+    const code = recitations[0]?.code || recitations[0]?.id || null;
+    const finalCode = code ? String(code) : null;
+    mp3QuranRecitationCodeCache.set(key, finalCode);
+    return finalCode;
+  } catch {
+    mp3QuranRecitationCodeCache.set(key, null);
+    return null;
+  }
+}
+
+export async function fetchMp3QuranV4SurahTimings(
+  recitationCodeOrQuery: string,
+  surahNumber: number
+): Promise<Mp3QuranV4SurahTimingData | null> {
+  const safeSurah = Math.max(1, Math.min(114, Math.floor(surahNumber)));
+  const resolvedCode = await resolveMp3QuranV4RecitationCode(recitationCodeOrQuery);
+  if (!resolvedCode) return null;
+
+  const cacheKey = `${resolvedCode}:${safeSurah}`;
+  if (mp3QuranTimingCache.has(cacheKey)) {
+    return mp3QuranTimingCache.get(cacheKey) ?? null;
+  }
+
+  const cachedLocal = readGenericLocalCache<Mp3QuranV4SurahTimingData>(
+    MP3QURAN_TIMING_CACHE_PREFIX,
+    cacheKey
+  );
+  if (cachedLocal) {
+    mp3QuranTimingCache.set(cacheKey, cachedLocal);
+    return cachedLocal;
+  }
+
+  const encodedCode = resolvedCode
+    .split('/')
+    .map((seg) => encodeURIComponent(seg))
+    .join('/');
+  const basePath = `${MP3QURAN_V4_BASE_URL}/recitations/${encodedCode}/surahs/${safeSurah}`;
+
+  try {
+    const [metaRes, ayahRes, wordRes] = await Promise.all([
+      fetchWithTimeout(basePath, { headers: { Accept: 'application/json' } }, 7000).catch(() => null),
+      fetchWithTimeout(`${basePath}/ayah-timings`, { headers: { Accept: 'application/json' } }, 7000).catch(() => null),
+      fetchWithTimeout(`${basePath}/word-timings`, { headers: { Accept: 'application/json' } }, 7000).catch(() => null),
+    ]);
+
+    let audioUrl: string | null = null;
+    if (metaRes && metaRes.ok) {
+      const metaJson = await metaRes.json().catch(() => null);
+      audioUrl =
+        metaJson?.data?.files?.original?.url ||
+        metaJson?.data?.files?.mp3_64?.url ||
+        metaJson?.data?.audio_url ||
+        metaJson?.audio_url ||
+        null;
+      if (audioUrl && !audioUrl.startsWith('https://')) {
+        audioUrl = audioUrl.startsWith('http://') ? audioUrl.replace('http://', 'https://') : null;
+      }
+    }
+
+    const ayahTimings =
+      ayahRes && ayahRes.ok ? parseAyahTimingsPayload(await ayahRes.json().catch(() => null)) : [];
+    const wordTimings =
+      wordRes && wordRes.ok ? parseWordTimingsPayload(await wordRes.json().catch(() => null)) : [];
+
+    if (!audioUrl && ayahTimings.length === 0 && wordTimings.length === 0) {
+      mp3QuranTimingCache.set(cacheKey, null);
+      return null;
+    }
+
+    const result: Mp3QuranV4SurahTimingData = {
+      recitationCode: resolvedCode,
+      surahNumber: safeSurah,
+      audioUrl,
+      ayahTimings,
+      wordTimings,
+    };
+    mp3QuranTimingCache.set(cacheKey, result);
+    writeGenericLocalCache(MP3QURAN_TIMING_CACHE_PREFIX, cacheKey, result, 240_000, LOCAL_CACHE_TTL_MS * 3);
+    return result;
+  } catch {
+    mp3QuranTimingCache.set(cacheKey, null);
+    return null;
+  }
+}
+
+export function findActiveAyahFromTimings(
+  ayahTimings: Mp3QuranAyahTiming[],
+  currentTimeMs: number
+): number | null {
+  for (const t of ayahTimings) {
+    if (currentTimeMs >= t.startMs && currentTimeMs <= t.endMs) {
+      return t.ayah;
+    }
+  }
+  return null;
+}
+
+export function findActiveWordIndexFromTimings(
+  wordTimings: Mp3QuranWordTiming[],
+  ayahNumberInSurah: number,
+  currentTimeMs: number
+): number | undefined {
+  const wordsForAyah = wordTimings.filter((w) => w.ayah === ayahNumberInSurah);
+  if (wordsForAyah.length === 0) return undefined;
+  const active = wordsForAyah.find((w) => currentTimeMs >= w.startMs && currentTimeMs <= w.endMs);
+  if (active) {
+    return Math.max(0, active.wordPosition - 1);
+  }
+  // If between words, highlight the most recently spoken word in this ayah
+  for (let i = wordsForAyah.length - 1; i >= 0; i--) {
+    if (currentTimeMs > wordsForAyah[i].endMs) {
+      return Math.max(0, wordsForAyah[i].wordPosition - 1);
+    }
+  }
+  return undefined;
+}
+
+// ============================================================
+// PUBLIC SURAH / JUZ / EDITION APIs
+// (Backward-compatible signatures + Hybrid layered fetching)
+// ============================================================
+
 let surahCache: Surah[] | null = null;
 
 export const fetchAllSurahs = async (): Promise<Surah[]> => {
@@ -153,36 +692,119 @@ export const fetchSurahWithTranslation = async (
 ): Promise<any> => {
   const editions = ['quran-uthmani', lang, 'en.transliteration'];
 
+  // Kick off QuranEnc official translation + optional Quran Foundation Uthmani text in parallel
+  const quranEncPromise = resolveQuranEncTranslationForSurah(surahNumber, lang);
+  const qfArabicPromise = fetchQuranFoundationData<{
+    verses?: Array<{ verse_key: string; verse_number: number; text_uthmani?: string }>;
+  }>(`/verses/by_chapter/${surahNumber}`, {
+    fields: 'text_uthmani',
+    per_page: 300,
+  });
+
+  let baseEditions: any[] | null = null;
+
   // Prefer single batched request (`/surah/:n/editions/...`) to avoid bursting upstream rate limits
   try {
     const batched = await fetchAlquranData(`/surah/${surahNumber}/editions/${editions.join(',')}`);
     if (Array.isArray(batched) && batched.length === editions.length && batched[0]?.ayahs) {
-      return batched;
+      baseEditions = batched;
     }
   } catch {
     // Fall back to individual edition requests or English translation fallback
   }
 
-  try {
-    return await Promise.all(
-      editions.map((edition) => fetchAlquranData(`/surah/${surahNumber}/${edition}`))
-    );
-  } catch (err) {
-    if (lang !== 'en.sahih') {
-      const fallbackEditions = ['quran-uthmani', 'en.sahih', 'en.transliteration'];
-      const batchedFallback = await fetchAlquranData(
-        `/surah/${surahNumber}/editions/${fallbackEditions.join(',')}`
+  if (!baseEditions) {
+    try {
+      baseEditions = await Promise.all(
+        editions.map((edition) => fetchAlquranData(`/surah/${surahNumber}/${edition}`))
       );
-      if (
-        Array.isArray(batchedFallback) &&
-        batchedFallback.length === fallbackEditions.length &&
-        batchedFallback[0]?.ayahs
-      ) {
-        return batchedFallback;
+    } catch (err) {
+      if (lang !== 'en.sahih') {
+        const fallbackEditions = ['quran-uthmani', 'en.sahih', 'en.transliteration'];
+        const batchedFallback = await fetchAlquranData(
+          `/surah/${surahNumber}/editions/${fallbackEditions.join(',')}`
+        );
+        if (
+          Array.isArray(batchedFallback) &&
+          batchedFallback.length === fallbackEditions.length &&
+          batchedFallback[0]?.ayahs
+        ) {
+          baseEditions = batchedFallback;
+        }
+      }
+      if (!baseEditions) throw err;
+    }
+  }
+
+  const [quranEncResult, qfArabicResult] = await Promise.all([quranEncPromise, qfArabicPromise]);
+
+  // Clone top-level array/objects so we don't mutate cached AlQuran.cloud payloads
+  const arabicEditionObj = {
+    ...baseEditions[0],
+    ayahs: [...(baseEditions[0]?.ayahs || [])],
+  };
+  const translationEditionObj = {
+    ...baseEditions[1],
+    ayahs: [...(baseEditions[1]?.ayahs || [])],
+  };
+  const transliterationEditionObj = baseEditions[2];
+
+  let arabicSource: QuranActiveSourceMeta['arabicSource'] = 'AlQuran.cloud (Uthmani)';
+  let translationSource: string =
+    translationEditionObj?.englishName || translationEditionObj?.name || `AlQuran.cloud (${lang})`;
+
+  // Upgrade Arabic text to Quran Foundation Uthmani if proxy returned complete verses
+  if (
+    qfArabicResult?.verses &&
+    qfArabicResult.verses.length === arabicEditionObj.ayahs.length
+  ) {
+    const qfByNum = new Map<number, string>();
+    for (const v of qfArabicResult.verses) {
+      if (v.text_uthmani && Number.isFinite(v.verse_number)) {
+        qfByNum.set(v.verse_number, v.text_uthmani);
       }
     }
-    throw err;
+    if (qfByNum.size === arabicEditionObj.ayahs.length) {
+      arabicEditionObj.ayahs = arabicEditionObj.ayahs.map((ayah: any) => ({
+        ...ayah,
+        text: qfByNum.get(ayah.numberInSurah) || ayah.text,
+      }));
+      arabicSource = 'Quran Foundation';
+    }
   }
+
+  // Prioritize QuranEnc official translation when all verses match cleanly
+  if (quranEncResult && quranEncResult.items.length >= arabicEditionObj.ayahs.length) {
+    const encByAya = new Map<number, string>();
+    for (const item of quranEncResult.items) {
+      if (item.translation) {
+        encByAya.set(item.aya, item.translation);
+      }
+    }
+    const coveredCount = arabicEditionObj.ayahs.filter((a: any) =>
+      encByAya.has(a.numberInSurah)
+    ).length;
+    if (coveredCount === arabicEditionObj.ayahs.length) {
+      translationEditionObj.ayahs = translationEditionObj.ayahs.map((ayah: any, idx: number) => {
+        const ayahNum = ayah?.numberInSurah ?? arabicEditionObj.ayahs[idx]?.numberInSurah;
+        return {
+          ...ayah,
+          text: encByAya.get(ayahNum) || ayah.text,
+        };
+      });
+      translationSource = quranEncResult.label;
+    }
+  }
+
+  const result = [arabicEditionObj, translationEditionObj, transliterationEditionObj] as any[];
+  // Attach lightweight non-breaking source metadata for UI attribution badges
+  (result as any)._sourceMeta = {
+    arabicSource,
+    translationSource,
+    audioSource: 'Mp3Quran.net',
+  } satisfies QuranActiveSourceMeta;
+
+  return result;
 };
 
 export const fetchTafsir = async (
@@ -223,18 +845,10 @@ export const fetchTafsirEnc = async (
   const mem = tafsirEncMemoryCache.get(cacheKey);
   if (mem) return mem;
 
-  try {
-    const raw = localStorage.getItem(`${TAFSIR_ENC_CACHE_PREFIX}${cacheKey}`);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed.expiresAt === 'number' && parsed.expiresAt > Date.now() && parsed.data) {
-        tafsirEncMemoryCache.set(cacheKey, parsed.data as TafsirEncResponse);
-        return parsed.data as TafsirEncResponse;
-      }
-      localStorage.removeItem(`${TAFSIR_ENC_CACHE_PREFIX}${cacheKey}`);
-    }
-  } catch {
-    // Ignore storage quota or parse errors
+  const cached = readGenericLocalCache<TafsirEncResponse>(TAFSIR_ENC_CACHE_PREFIX, cacheKey);
+  if (cached) {
+    tafsirEncMemoryCache.set(cacheKey, cached);
+    return cached;
   }
 
   const response = await fetchWithRetry(
@@ -245,19 +859,7 @@ export const fetchTafsirEnc = async (
   );
   const data = (await handleResponse(response)) as TafsirEncResponse;
   tafsirEncMemoryCache.set(cacheKey, data);
-
-  try {
-    const serialized = JSON.stringify({
-      expiresAt: Date.now() + LOCAL_CACHE_TTL_MS,
-      data,
-    });
-    if (serialized.length <= 320_000) {
-      localStorage.setItem(`${TAFSIR_ENC_CACHE_PREFIX}${cacheKey}`, serialized);
-    }
-  } catch {
-    // Ignore storage quota errors
-  }
-
+  writeGenericLocalCache(TAFSIR_ENC_CACHE_PREFIX, cacheKey, data, 320_000);
   return data;
 };
 
@@ -267,7 +869,58 @@ export const fetchTranslationEditions = async (): Promise<any[]> => {
 
 export const fetchJuz = async (juzNumber: number, lang: string = 'id.indonesian') => {
   const editions = ['quran-uthmani', lang, 'en.transliteration'];
-  return Promise.all(editions.map((edition) => fetchAlquranData(`/juz/${juzNumber}/${edition}`)));
+  const fetched = await Promise.all(
+    editions.map((edition) => fetchAlquranData(`/juz/${juzNumber}/${edition}`))
+  );
+
+  // Enrich Juz translations from QuranEnc per unique surah in the Juz when available
+  const quranEncKeys = getQuranEncKeysForEdition(lang);
+  if (quranEncKeys.length > 0 && fetched[0]?.ayahs && fetched[1]?.ayahs) {
+    const surahNums = Array.from(
+      new Set(
+        (fetched[0].ayahs as any[])
+          .map((a) => Number(a?.surah?.number))
+          .filter((n) => Number.isInteger(n) && n >= 1 && n <= 114)
+      )
+    );
+    const encMaps = new Map<number, Map<number, string>>();
+    let usedLabel = '';
+    await Promise.all(
+      surahNums.map(async (sNum) => {
+        const res = await resolveQuranEncTranslationForSurah(sNum, lang);
+        if (res && res.items.length > 0) {
+          const m = new Map<number, string>();
+          res.items.forEach((it) => {
+            if (it.translation) m.set(it.aya, it.translation);
+          });
+          encMaps.set(sNum, m);
+          usedLabel = res.label;
+        }
+      })
+    );
+    if (encMaps.size > 0) {
+      const updatedTranslationAyahs = (fetched[1].ayahs as any[]).map((ayah: any, idx: number) => {
+        const arAyah = fetched[0].ayahs[idx];
+        const sNum = Number(arAyah?.surah?.number ?? ayah?.surah?.number);
+        const aNum = Number(arAyah?.numberInSurah ?? ayah?.numberInSurah);
+        const encText = encMaps.get(sNum)?.get(aNum);
+        return encText ? { ...ayah, text: encText } : ayah;
+      });
+      const result = [
+        fetched[0],
+        { ...fetched[1], ayahs: updatedTranslationAyahs },
+        fetched[2],
+      ] as any[];
+      (result as any)._sourceMeta = {
+        arabicSource: 'AlQuran.cloud (Uthmani)',
+        translationSource: usedLabel || `AlQuran.cloud (${lang})`,
+        audioSource: 'Mp3Quran.net',
+      } satisfies QuranActiveSourceMeta;
+      return result;
+    }
+  }
+
+  return fetched;
 };
 
 export const searchQuran = async (keyword: string, surah: number | 'all', language: string) => {
@@ -375,6 +1028,14 @@ export const fetchSurah = async (
     throw new Error('Failed to fetch one or more required editions for the surah.');
   }
 
+  const quranEncResult = await resolveQuranEncTranslationForSurah(surahNumber, translationEdition);
+  const encByAya = new Map<number, string>();
+  if (quranEncResult) {
+    for (const item of quranEncResult.items) {
+      if (item.translation) encByAya.set(item.aya, item.translation);
+    }
+  }
+
   const combineAyahData = (editionsData: any[]): Ayah[] => {
     const textEdition = editionsData[0].ayahs;
     const translationEditionData = editionsData[1].ayahs;
@@ -385,7 +1046,10 @@ export const fetchSurah = async (
       return {
         number: textAyah.number,
         text: textAyah.text,
-        translation: translationEditionData[index]?.text || '',
+        translation:
+          encByAya.get(textAyah.numberInSurah) ||
+          translationEditionData[index]?.text ||
+          '',
         textLatin: transliterationEdition[index]?.text || '',
         audio:
           audioEdition[index]?.audio ||
@@ -413,9 +1077,7 @@ export const fetchSurah = async (
 };
 
 // ============================================================
-// MUSHAF PAGE APIs (alquran.cloud /v1/page/:page/:edition)
-// + Quran.com public v4 supplementary APIs (info, tafsir, words)
-// + Local CSV Uthmani fallback (/assets/aistudio/Quran_text_b8a49f90.csv)
+// MUSHAF PAGE APIs (QF Proxy -> AlQuran.cloud HTTPS + QuranEnc)
 // ============================================================
 
 export interface QuranPageAyah {
@@ -460,6 +1122,7 @@ export interface QuranPageResponse {
     format: string;
     type: string;
   };
+  _sourceLabel?: string;
 }
 
 export const fetchQuranPage = async (
@@ -479,7 +1142,74 @@ export const fetchQuranPage = async (
   }
   const queryStr = params.length > 0 ? `?${params.join('&')}` : '';
   const apiPath = `/page/${safePage}${editionSegment}${queryStr}`;
-  return fetchAlquranData(apiPath) as Promise<QuranPageResponse>;
+
+  const pageData = (await fetchAlquranData(apiPath)) as QuranPageResponse;
+
+  // Clone safely before optional layered enrichment
+  const result: QuranPageResponse = {
+    ...pageData,
+    ayahs: Array.isArray(pageData?.ayahs) ? [...pageData.ayahs] : [],
+  };
+
+  // Layer 1 (optional): Enrich Uthmani Arabic text via server-side Quran Foundation proxy when configured
+  if (edition === 'quran-uthmani' && params.length === 0 && result.ayahs.length > 0) {
+    const qfPage = await fetchQuranFoundationData<{
+      verses?: Array<{ verse_key: string; text_uthmani?: string }>;
+    }>(`/verses/by_page/${safePage}`, {
+      fields: 'text_uthmani',
+      per_page: 100,
+    });
+    if (qfPage?.verses && qfPage.verses.length > 0) {
+      const qfMap = new Map<string, string>();
+      for (const v of qfPage.verses) {
+        if (v.verse_key && v.text_uthmani) {
+          qfMap.set(v.verse_key, v.text_uthmani);
+        }
+      }
+      if (qfMap.size > 0) {
+        result.ayahs = result.ayahs.map((ayah) => ({
+          ...ayah,
+          text: qfMap.get(`${ayah.surah.number}:${ayah.numberInSurah}`) || ayah.text,
+        }));
+        result._sourceLabel = 'Quran Foundation';
+        return result;
+      }
+    }
+    result._sourceLabel = 'AlQuran.cloud (Uthmani)';
+    return result;
+  }
+
+  // Layer 2 (Translation pages): Prioritize QuranEnc official translation when available
+  const quranEncKeys = getQuranEncKeysForEdition(edition);
+  if (quranEncKeys.length > 0 && params.length === 0 && result.ayahs.length > 0) {
+    const uniqueSurahs = Array.from(new Set(result.ayahs.map((a) => a.surah.number)));
+    const encSurahMaps = new Map<number, Map<number, string>>();
+    let activeLabel = '';
+    await Promise.all(
+      uniqueSurahs.map(async (sNum) => {
+        const enc = await resolveQuranEncTranslationForSurah(sNum, edition);
+        if (enc && enc.items.length > 0) {
+          const map = new Map<number, string>();
+          enc.items.forEach((it) => {
+            if (it.translation) map.set(it.aya, it.translation);
+          });
+          encSurahMaps.set(sNum, map);
+          activeLabel = enc.label;
+        }
+      })
+    );
+    if (encSurahMaps.size > 0) {
+      result.ayahs = result.ayahs.map((ayah) => {
+        const encText = encSurahMaps.get(ayah.surah.number)?.get(ayah.numberInSurah);
+        return encText ? { ...ayah, text: encText } : ayah;
+      });
+      result._sourceLabel = activeLabel;
+      return result;
+    }
+  }
+
+  result._sourceLabel = result.edition?.englishName || edition;
+  return result;
 };
 
 export interface QuranComChapterInfo {
@@ -505,16 +1235,18 @@ export const fetchQuranComChapterInfo = async (
   }
 
   try {
-    const res = await fetchWithTimeout(
-      `https://api.quran.com/api/v4/chapters/${safeId}/info?language=${encodeURIComponent(apiLang)}`,
-      { headers: { Accept: 'application/json' } },
-      8000
-    );
-    if (!res.ok) {
-      chapterInfoCache.set(cacheKey, null);
-      return null;
-    }
-    const json = await res.json();
+    // Prefer server-side Quran Foundation proxy when configured, otherwise public Quran.com v4
+    const qfJson = await fetchQuranFoundationData<any>(`/chapters/${safeId}/info`, {
+      language: apiLang,
+    });
+    const json =
+      qfJson ??
+      (await fetchWithTimeout(
+        `https://api.quran.com/api/v4/chapters/${safeId}/info?language=${encodeURIComponent(apiLang)}`,
+        { headers: { Accept: 'application/json' } },
+        8000
+      ).then((r) => (r.ok ? r.json() : null)));
+
     const info = json?.chapter_info;
     if (!info) {
       chapterInfoCache.set(cacheKey, null);
@@ -562,13 +1294,21 @@ export const fetchQuranComWordByWord = async (
   if (cached) return cached;
 
   try {
-    const res = await fetchWithTimeout(
-      `https://api.quran.com/api/v4/verses/by_chapter/${safeId}?language=${encodeURIComponent(apiLang)}&words=true&word_fields=text_uthmani,transliteration,translation&per_page=300`,
-      { headers: { Accept: 'application/json' } },
-      10000
-    );
-    if (!res.ok) return {};
-    const json = await res.json();
+    const qfJson = await fetchQuranFoundationData<any>(`/verses/by_chapter/${safeId}`, {
+      language: apiLang,
+      words: true,
+      word_fields: 'text_uthmani,transliteration,translation',
+      per_page: 300,
+    });
+    const json =
+      qfJson ??
+      (await fetchWithTimeout(
+        `https://api.quran.com/api/v4/verses/by_chapter/${safeId}?language=${encodeURIComponent(apiLang)}&words=true&word_fields=text_uthmani,transliteration,translation&per_page=300`,
+        { headers: { Accept: 'application/json' } },
+        10000
+      ).then((r) => (r.ok ? r.json() : null)));
+
+    if (!json) return {};
     const map: Record<string, QuranComWordItem[]> = {};
     const verses = Array.isArray(json?.verses) ? json.verses : [];
     for (const v of verses) {
@@ -598,13 +1338,17 @@ export const fetchQuranComTafsirByAyah = async (
   tafsirId: number = 169
 ): Promise<{ text: string; resourceName: string } | null> => {
   try {
-    const res = await fetchWithTimeout(
-      `https://api.quran.com/api/v4/tafsirs/${tafsirId}/by_ayah/${encodeURIComponent(ayahKey)}`,
-      { headers: { Accept: 'application/json' } },
-      9000
+    const qfJson = await fetchQuranFoundationData<any>(
+      `/tafsirs/${tafsirId}/by_ayah/${encodeURIComponent(ayahKey)}`
     );
-    if (!res.ok) return null;
-    const json = await res.json();
+    const json =
+      qfJson ??
+      (await fetchWithTimeout(
+        `https://api.quran.com/api/v4/tafsirs/${tafsirId}/by_ayah/${encodeURIComponent(ayahKey)}`,
+        { headers: { Accept: 'application/json' } },
+        9000
+      ).then((r) => (r.ok ? r.json() : null)));
+
     const t = json?.tafsir;
     if (!t || !t.text) return null;
     return {
@@ -623,13 +1367,17 @@ export const fetchAyahSingleEditions = async (
 ): Promise<{ arabic: string; translation: string; transliteration: string; globalAyahNumber: number } | null> => {
   try {
     const ref = `${surahNumber}:${ayahInSurah}`;
-    const editions = await fetchAlquranData(
-      `/ayah/${ref}/editions/quran-uthmani,${translationEdition},en.transliteration`
-    );
+    const quranEncKeys = getQuranEncKeysForEdition(translationEdition);
+    const [editions, encAyah] = await Promise.all([
+      fetchAlquranData(`/ayah/${ref}/editions/quran-uthmani,${translationEdition},en.transliteration`),
+      quranEncKeys.length > 0
+        ? fetchQuranEncTranslationAyah(quranEncKeys[0], surahNumber, ayahInSurah)
+        : Promise.resolve(null),
+    ]);
     if (Array.isArray(editions) && editions.length >= 2) {
       return {
         arabic: editions[0]?.text || '',
-        translation: editions[1]?.text || '',
+        translation: encAyah?.translation || editions[1]?.text || '',
         transliteration: editions[2]?.text || '',
         globalAyahNumber: editions[0]?.number || 1,
       };
@@ -671,4 +1419,3 @@ export const loadLocalUthmaniCsvFallback = async (): Promise<Map<string, string>
   })();
   return csvIndexPromise;
 };
-

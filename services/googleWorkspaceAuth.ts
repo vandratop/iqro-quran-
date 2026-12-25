@@ -42,7 +42,7 @@ export const CORE_WORKSPACE_SCOPES: readonly string[] = [
 export const AUTHORIZED_APP_URLS: readonly string[] = [
   'https://ais-dev-ta2o5ktyg7fohr4re762dm-121152400361.asia-east1.run.app',
   'https://ais-pre-ta2o5ktyg7fohr4re762dm-121152400361.asia-east1.run.app',
-  'https://iqroalquran.vercel.app',
+  'https://iqroquran.online',
 ];
 
 const CANCELLED_AUTH_CODES = new Set([
