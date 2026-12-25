@@ -229,6 +229,10 @@ const Mushaf: React.FC = () => {
         )}
       </div>
 
+      <p className="text-center text-[10px] sm:text-[11px] text-slate-500/85 dark:text-slate-400/85 pt-4">
+        Teks: Uthmani · Terjemahan: QuranEnc / Kemenag RI · Audio: Mp3Quran.net
+      </p>
+
       <SurahDropdownModal
         isOpen={jumpModalOpen}
         onClose={() => setJumpModalOpen(false)}

@@ -21,6 +21,10 @@ import {
   fetchSurahWithTranslation,
   fetchTranslationEditions,
   fetchAyahSingleEditions,
+  fetchMp3QuranV4SurahTimings,
+  findActiveWordIndexFromTimings,
+  Mp3QuranV4SurahTimingData,
+  QuranActiveSourceMeta,
   QuranPageAyah,
 } from '../services/quranService';
 import { formatHonorifics } from '../utils/honorifics';
@@ -47,8 +51,6 @@ import {
 } from '../components/mushaf/AyahDetailModal';
 import {
   getQuranEditionForLanguage,
-  needsDynamicMeaningTranslation,
-  translateQuranMeaning,
   getLanguageDisplayName,
 } from '../utils/quranTranslations';
 import {
@@ -76,6 +78,7 @@ import {
   getMushafFontClass,
 } from '../utils/mushafSettings';
 import { getMushafUI } from '../utils/mushafI18n';
+import { BISMILLAH_DISPLAY_AR, stripLeadingBismillah } from '../utils/quranText';
 
 const VALID_MODES: MushafReadingMode[] = [
   'list',
@@ -119,7 +122,9 @@ const SurahDetail: React.FC = () => {
   );
   const [hasManualTranslationChange, setHasManualTranslationChange] = useState(false);
   const [availableTranslations, setAvailableTranslations] = useState<any[]>([]);
-  const [dynamicMeanings, setDynamicMeanings] = useState<Record<number, string>>({});
+  const [sourceMeta, setSourceMeta] = useState<QuranActiveSourceMeta | null>(null);
+  const [timingData, setTimingData] = useState<Mp3QuranV4SurahTimingData | null>(null);
+  const [activeWordIndex, setActiveWordIndex] = useState<number | undefined>(undefined);
 
   // Modals & Pop-ups
   const [surahDropdownOpen, setSurahDropdownOpen] = useState(false);
@@ -127,6 +132,7 @@ const SurahDetail: React.FC = () => {
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [tajwidModalOpen, setTajwidModalOpen] = useState(false);
   const [detailAyah, setDetailAyah] = useState<AyahDetailData | null>(null);
+  const [detailArabicLoading, setDetailArabicLoading] = useState(false);
   const [sharePayload, setSharePayload] = useState<MushafShareVersePayload | null>(null);
 
   // Audio player state (supports full-surah sequential playback + single ayah play)
@@ -156,8 +162,19 @@ const SurahDetail: React.FC = () => {
   const translationFontPx = getTranslationFontPxFromLevel(settings.translationFontSizeLevel);
   const arabicFontClass = getMushafFontClass(settings.fontFamily);
 
-  // Sync flipbook page when surah changes (unless ?page explicitly passed)
+  // Sync flipbook page & clean up audio when surah changes
   useEffect(() => {
+    audioSessionRef.current += 1;
+    audioRef.current?.pause();
+    audioRef.current = null;
+    stopWebSpeech();
+    setPlayingAyah(null);
+    setPlayingTTS(null);
+    setIsPaused(false);
+    setAyahProgress(0);
+    setActiveWordIndex(undefined);
+    setTimingData(null);
+
     const paramPage = parseInt(searchParams.get('page') || '', 10);
     if (!Number.isNaN(paramPage) && paramPage >= 1 && paramPage <= 604) {
       setFlipbookPage(paramPage);
@@ -190,6 +207,7 @@ const SurahDetail: React.FC = () => {
       setError(null);
       const res = await fetchSurahWithTranslation(surahNum, translationLang);
       setData(res);
+      setSourceMeta((res as any)?._sourceMeta || null);
       const ayahCount = res?.[0]?.ayahs?.length || 10;
       const estimatedPages = Math.max(1, Math.round(ayahCount / 15));
       markSurahAsRead(surahNum, estimatedPages);
@@ -213,34 +231,22 @@ const SurahDetail: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [surahNum, translationLang]);
 
+  // Bug B fix: Removed Gemini AI slice(0, 60) translation loop.
+  // All ayahs in every surah now consistently use official editions from quranService.ts.
+
+  // Lazy-load Mp3Quran.net API v4 ayah/word timings for current surah + qori
   useEffect(() => {
-    if (!data || !needsDynamicMeaningTranslation(currentLanguage) || translationLang !== 'en.sahih') {
-      setDynamicMeanings({});
-      return;
-    }
     let cancelled = false;
-    const ayahs = data[1]?.ayahs || [];
-    const run = async () => {
-      const results: Record<number, string> = {};
-      await Promise.all(
-        ayahs.slice(0, 60).map(async (ayah: any) => {
-          const translated = await translateQuranMeaning(
-            `surah_${surahNum}_ayah_${ayah.numberInSurah}`,
-            ayah.text,
-            currentLanguage
-          );
-          results[ayah.number] = translated;
-        })
-      );
+    const query = selectedQori.mp3quranV4Code || selectedQori.mp3quranV4Query || selectedQori.name;
+    void fetchMp3QuranV4SurahTimings(query, surahNum).then((res) => {
       if (!cancelled) {
-        setDynamicMeanings(results);
+        setTimingData(res);
       }
-    };
-    void run();
+    });
     return () => {
       cancelled = true;
     };
-  }, [data, currentLanguage, translationLang, surahNum]);
+  }, [surahNum, selectedQori.mp3quranV4Code, selectedQori.mp3quranV4Query, selectedQori.name]);
 
   useEffect(() => {
     if (playingAyah === null || isPaused) {
@@ -254,7 +260,30 @@ const SurahDetail: React.FC = () => {
     const updateProgress = () => {
       const audio = audioRef.current;
       if (audio && Number.isFinite(audio.duration) && audio.duration > 0) {
-        setAyahProgress(Math.min(1, audio.currentTime / audio.duration));
+        const ratio = Math.min(1, audio.currentTime / audio.duration);
+        setAyahProgress(ratio);
+
+        // If Mp3Quran v4 word-timings are available for the currently playing ayah, sync exact word index
+        const currentAyahObj = data?.[0]?.ayahs?.[activeAyahIndex];
+        if (currentAyahObj && timingData?.wordTimings?.length) {
+          const ayahSpan = timingData.ayahTimings.find(
+            (t) => t.ayah === currentAyahObj.numberInSurah
+          );
+          if (ayahSpan) {
+            const relativeMs = ayahSpan.startMs + audio.currentTime * 1000;
+            setActiveWordIndex(
+              findActiveWordIndexFromTimings(
+                timingData.wordTimings,
+                currentAyahObj.numberInSurah,
+                relativeMs
+              )
+            );
+          } else {
+            setActiveWordIndex(undefined);
+          }
+        } else {
+          setActiveWordIndex(undefined);
+        }
       }
       rafRef.current = requestAnimationFrame(updateProgress);
     };
@@ -266,7 +295,7 @@ const SurahDetail: React.FC = () => {
         rafRef.current = null;
       }
     };
-  }, [playingAyah, isPaused]);
+  }, [playingAyah, isPaused, data, activeAyahIndex, timingData]);
 
   const stopAudio = useCallback(() => {
     audioSessionRef.current += 1;
@@ -277,6 +306,7 @@ const SurahDetail: React.FC = () => {
     setPlayingTTS(null);
     setIsPaused(false);
     setAyahProgress(0);
+    setActiveWordIndex(undefined);
   }, []);
 
   const playAyahAtIndex = useCallback(
@@ -406,10 +436,9 @@ const SurahDetail: React.FC = () => {
     }
     setPlayingTTS(ayahNum);
     try {
-      const editionLanguage =
-        needsDynamicMeaningTranslation(currentLanguage) && translationLang === 'en.sahih'
-          ? currentLanguage
-          : availableTranslations.find((et) => et.identifier === translationLang)?.language;
+      const editionLanguage = availableTranslations.find(
+        (et) => et.identifier === translationLang
+      )?.language;
       const hasExplicitTarget = hasManualTranslationChange || isExplicitLanguageSelected();
       const targetLocale = await resolveAccentLocale({
         selectedLangCode: currentLanguage,
@@ -429,6 +458,7 @@ const SurahDetail: React.FC = () => {
   };
 
   const handleChangeMode = (nextMode: MushafReadingMode) => {
+    stopAudio();
     const nextParams = new URLSearchParams(searchParams);
     nextParams.set('mode', nextMode);
     if (nextMode === 'flipbook') {
@@ -440,6 +470,9 @@ const SurahDetail: React.FC = () => {
   };
 
   const handleFlipbookPageChange = (nextPage: number) => {
+    if (nextPage !== flipbookPage) {
+      stopAudio();
+    }
     setFlipbookPage(nextPage);
     const nextParams = new URLSearchParams(searchParams);
     nextParams.set('mode', 'flipbook');
@@ -459,8 +492,9 @@ const SurahDetail: React.FC = () => {
     if (!data) return;
     const ar = data[0]?.ayahs?.[index];
     if (!ar) return;
-    const tr = dynamicMeanings[ar.number] || data[1]?.ayahs?.[index]?.text || '';
+    const tr = data[1]?.ayahs?.[index]?.text || '';
     const lt = data[2]?.ayahs?.[index]?.text || '';
+    setDetailArabicLoading(false);
     setDetailAyah({
       surahNumber: data[0].number,
       surahName: SURAH_META_MAP[data[0].number]?.latinName || data[0].englishName,
@@ -474,9 +508,15 @@ const SurahDetail: React.FC = () => {
     });
   };
 
-  const openAyahDetailFromPage = async (ayah: QuranPageAyah, knownTranslation?: string) => {
+  const openAyahDetailFromPage = async (
+    ayah: QuranPageAyah,
+    knownTranslation?: string,
+    arabicMissing: boolean = false
+  ) => {
     const meta = SURAH_META_MAP[ayah.surah.number];
-    // Immediate open with available data
+    const initialArabic = arabicMissing ? '' : ayah.text;
+    setDetailArabicLoading(!initialArabic);
+    // Immediate open with available data (NEVER placing translation text inside arabic)
     setDetailAyah({
       surahNumber: ayah.surah.number,
       surahName: meta?.latinName || ayah.surah.englishName,
@@ -484,17 +524,18 @@ const SurahDetail: React.FC = () => {
       totalAyahsInSurah: ayah.surah.numberOfAyahs || 7,
       ayahNumberInSurah: ayah.numberInSurah,
       globalAyahNumber: ayah.number,
-      arabic: ayah.text,
+      arabic: initialArabic,
       latin: '',
       translation: knownTranslation ? formatHonorifics(knownTranslation) : mushafUi.loadingTranslation,
     });
 
-    // Hydrate translation & Latin transliteration accurately
+    // Hydrate Arabic Uthmani, official translation & Latin transliteration accurately
     const enriched = await fetchAyahSingleEditions(
       ayah.surah.number,
       ayah.numberInSurah,
       translationLang
     );
+    setDetailArabicLoading(false);
     if (enriched) {
       setDetailAyah((prev) =>
         prev &&
@@ -596,8 +637,14 @@ const SurahDetail: React.FC = () => {
   const arabicEd = data?.[0];
   const translationEd = data?.[1];
   const transliterationEd = data?.[2];
+  const activeFlipbookSurahNum =
+    readingMode === 'flipbook' ? findSurahForPage(flipbookPage) : surahNum;
   const surahMeta = SURAH_META_MAP[surahNum];
-  const surahDisplayName = surahMeta?.latinName || arabicEd?.englishName || `Surah ${surahNum}`;
+  const activeFlipbookSurahMeta = SURAH_META_MAP[activeFlipbookSurahNum] || surahMeta;
+  const surahDisplayName =
+    readingMode === 'flipbook'
+      ? activeFlipbookSurahMeta?.latinName || `Surah ${activeFlipbookSurahNum}`
+      : surahMeta?.latinName || arabicEd?.englishName || `Surah ${surahNum}`;
   const isDarkGlobal = theme === 'dark' || settings.readingTheme === 'dark';
   const isSepia = settings.readingTheme === 'sepia' && !isDarkGlobal;
   const softTheme = getSoftThemePreset(settings.softTheme);
@@ -628,9 +675,9 @@ const SurahDetail: React.FC = () => {
     >
       {/* Redesigned Mushaf Header Bar */}
       <MushafHeaderBar
-        titleLabel={`${surahNum}. ${surahDisplayName}`}
+        titleLabel={`${activeFlipbookSurahNum}. ${surahDisplayName}`}
         pageLabel={`${mushafUi.pageLabel} ${readingMode === 'flipbook' ? flipbookPage : surahMeta?.startPage || 1}`}
-        juzLabel={`${mushafUi.juzLabel} ${surahMeta?.juzStart || 1}`}
+        juzLabel={`${mushafUi.juzLabel} ${activeFlipbookSurahMeta?.juzStart || 1}`}
         readingMode={readingMode}
         onChangeMode={handleChangeMode}
         onOpenSurahDropdown={() => setSurahDropdownOpen(true)}
@@ -683,7 +730,9 @@ const SurahDetail: React.FC = () => {
           translationLabel={activeLangLabel}
           settings={settings}
           activePlayingAyahNumber={playingAyah}
-          onAyahClick={(ayah, trText) => void openAyahDetailFromPage(ayah, trText)}
+          onAyahClick={(ayah, trText, arabicMissing) =>
+            void openAyahDetailFromPage(ayah, trText, arabicMissing)
+          }
           languageCode={currentLanguage}
         />
       )}
@@ -800,7 +849,7 @@ const SurahDetail: React.FC = () => {
                 lang="ar"
                 className={`${arabicFontClass} text-3xl sm:text-4xl text-slate-900 dark:text-white leading-[2.2]`}
               >
-                بِسْمِ ٱللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ
+                {BISMILLAH_DISPLAY_AR}
               </p>
             </div>
           )}
@@ -808,16 +857,14 @@ const SurahDetail: React.FC = () => {
           {/* Ayah List matching PDF p.5 clean hairline style */}
           <div className="divide-y divide-[#e3ece6] dark:divide-slate-800">
             {arabicEd.ayahs.map((ayah: any, index: number) => {
-              let verseText = ayah.text;
-              if (index === 0 && arabicEd.number !== 1 && arabicEd.number !== 9) {
-                const bismillahPrefix = 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ';
-                if (verseText.startsWith(bismillahPrefix)) {
-                  verseText = verseText.substring(bismillahPrefix.length).trim();
-                }
-              }
+              const verseText = stripLeadingBismillah(
+                ayah.text,
+                arabicEd.number,
+                ayah.numberInSurah
+              );
 
               const rawTranslationText = translationEd.ayahs[index]?.text || '';
-              const translationText = dynamicMeanings[ayah.number] || rawTranslationText;
+              const translationText = rawTranslationText;
               const formattedTranslation = formatHonorifics(translationText);
               const latinText = transliterationEd?.ayahs[index]?.text || '';
               const isBookmarkedAyah = isBookmarked(ayah.number);
@@ -847,7 +894,7 @@ const SurahDetail: React.FC = () => {
                         type="button"
                         onClick={() => handlePlaySingleAyah(ayah.number)}
                         aria-label={t('playAyahMurottal' as TranslationKeys)}
-                        className={`p-2 rounded-full transition-colors ${
+                        className={`min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full transition-colors ${
                           isActivePlayingAyah && !isPaused
                             ? 'bg-[#146c43] text-white'
                             : 'hover:bg-[#edf2ef] dark:hover:bg-slate-800'
@@ -865,7 +912,7 @@ const SurahDetail: React.FC = () => {
                             ? t('removeBookmark' as TranslationKeys)
                             : t('addBookmark' as TranslationKeys)
                         }
-                        className={`p-2 rounded-full transition-colors ${
+                        className={`min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full transition-colors ${
                           isBookmarkedAyah
                             ? 'text-[#146c43] bg-[#e8f3ec] dark:bg-emerald-900/40'
                             : 'hover:bg-[#edf2ef] dark:hover:bg-slate-800'
@@ -879,7 +926,7 @@ const SurahDetail: React.FC = () => {
                           onClick={() => void handleTTS(translationText, ayah.number)}
                           title={t('listenTranslation' as TranslationKeys)}
                           aria-label={t('listenTranslation' as TranslationKeys)}
-                          className={`p-2 rounded-full transition-colors ${
+                          className={`min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full transition-colors ${
                             playingTTS === ayah.number
                               ? 'bg-sky-700 text-white'
                               : 'hover:bg-[#edf2ef] dark:hover:bg-slate-800'
@@ -892,7 +939,7 @@ const SurahDetail: React.FC = () => {
                         type="button"
                         onClick={() => copyAyah(ayah, formattedTranslation)}
                         aria-label={t('copyAyah' as TranslationKeys)}
-                        className="p-2 rounded-full hover:bg-[#edf2ef] dark:hover:bg-slate-800 transition-colors"
+                        className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full hover:bg-[#edf2ef] dark:hover:bg-slate-800 transition-colors"
                       >
                         {copiedId === ayah.number ? (
                           <Check size={17} className="text-[#146c43]" />
@@ -913,7 +960,7 @@ const SurahDetail: React.FC = () => {
                           })
                         }
                         aria-label={t('shareAyah' as TranslationKeys)}
-                        className="p-2 rounded-full hover:bg-[#edf2ef] dark:hover:bg-slate-800 transition-colors"
+                        className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full hover:bg-[#edf2ef] dark:hover:bg-slate-800 transition-colors"
                       >
                         <Share2 size={17} />
                       </button>
@@ -925,6 +972,7 @@ const SurahDetail: React.FC = () => {
                     verseText={verseText}
                     isPlaying={isActivePlayingAyah && !isPaused}
                     progress={isActivePlayingAyah ? ayahProgress : 0}
+                    activeWordIndex={isActivePlayingAyah ? activeWordIndex : undefined}
                     ayahNumberInSurah={ayah.numberInSurah}
                     ayahCircleAriaLabel={`${t('ayahCircleLabel' as TranslationKeys)} ${ayah.numberInSurah}`}
                     fontSize={arabicFontPx}
@@ -966,6 +1014,15 @@ const SurahDetail: React.FC = () => {
               );
             })}
           </div>
+
+          {/* Subtle edition & source credibility caption */}
+          <div className="mt-6 pt-4 border-t border-[#e3ebe5] dark:border-slate-800 text-center">
+            <p className="text-[10px] sm:text-[11px] text-slate-500/90 dark:text-slate-400/90">
+              Teks: {sourceMeta?.arabicSource || 'Uthmani'} · Terjemahan:{' '}
+              {sourceMeta?.translationSource || 'QuranEnc / Kemenag RI'} · Audio: Mp3Quran.net
+              {timingData?.wordTimings?.length ? ' (Sync Kata Aktif)' : ''}
+            </p>
+          </div>
         </>
       )}
 
@@ -1006,8 +1063,10 @@ const SurahDetail: React.FC = () => {
       <SurahDropdownModal
         isOpen={surahDropdownOpen}
         onClose={() => setSurahDropdownOpen(false)}
-        currentSurahNumber={surahNum}
-        currentSurahAyahCount={arabicEd?.numberOfAyahs || 7}
+        currentSurahNumber={activeFlipbookSurahNum}
+        currentSurahAyahCount={
+          activeFlipbookSurahNum === surahNum ? arabicEd?.numberOfAyahs || 7 : undefined
+        }
         currentPage={flipbookPage}
         languageCode={currentLanguage}
         onSelectSurah={(nextSurah, targetAyah) => {
@@ -1029,12 +1088,24 @@ const SurahDetail: React.FC = () => {
       <SurahInfoModal
         isOpen={infoModalOpen}
         onClose={() => setInfoModalOpen(false)}
-        surahNumber={surahNum}
-        englishName={arabicEd?.englishName}
-        englishNameTranslation={arabicEd?.englishNameTranslation}
-        revelationType={arabicEd?.revelationType}
-        numberOfAyahs={arabicEd?.numberOfAyahs}
-        activeAyahInSurah={activePlayingMeta?.numberInSurah || 1}
+        surahNumber={activeFlipbookSurahNum}
+        englishName={
+          activeFlipbookSurahNum === surahNum
+            ? arabicEd?.englishName
+            : activeFlipbookSurahMeta?.latinName
+        }
+        englishNameTranslation={
+          activeFlipbookSurahNum === surahNum ? arabicEd?.englishNameTranslation : undefined
+        }
+        revelationType={
+          activeFlipbookSurahNum === surahNum ? arabicEd?.revelationType : undefined
+        }
+        numberOfAyahs={
+          activeFlipbookSurahNum === surahNum ? arabicEd?.numberOfAyahs : undefined
+        }
+        activeAyahInSurah={
+          activeFlipbookSurahNum === surahNum ? activePlayingMeta?.numberInSurah || 1 : 1
+        }
         tafsirId={activeTafsir.quranComTafsirId}
         tafsirSource={settings.tafsirSource}
         languageCode={currentLanguage}
@@ -1068,8 +1139,39 @@ const SurahDetail: React.FC = () => {
       {/* Ayah Click Detail Pop-up */}
       <AyahDetailModal
         isOpen={Boolean(detailAyah)}
-        onClose={() => setDetailAyah(null)}
+        onClose={() => {
+          stopAudio();
+          setDetailAyah(null);
+        }}
         ayah={detailAyah}
+        arabicLoading={detailArabicLoading}
+        onRetryArabic={() => {
+          if (!detailAyah) return;
+          setDetailArabicLoading(true);
+          void fetchAyahSingleEditions(
+            detailAyah.surahNumber,
+            detailAyah.ayahNumberInSurah,
+            translationLang
+          )
+            .then((enriched) => {
+              if (enriched?.arabic) {
+                setDetailAyah((prev) =>
+                  prev &&
+                  prev.surahNumber === detailAyah.surahNumber &&
+                  prev.ayahNumberInSurah === detailAyah.ayahNumberInSurah
+                    ? {
+                        ...prev,
+                        arabic: enriched.arabic,
+                        translation: formatHonorifics(enriched.translation || prev.translation),
+                        latin: enriched.transliteration || prev.latin,
+                        globalAyahNumber: enriched.globalAyahNumber || prev.globalAyahNumber,
+                      }
+                    : prev
+                );
+              }
+            })
+            .finally(() => setDetailArabicLoading(false));
+        }}
         languageCode={currentLanguage}
         qoriFolder={selectedQori.everyayahFolder}
         qoriEdition={selectedQori.alquranEdition}

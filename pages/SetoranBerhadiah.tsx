@@ -1164,7 +1164,7 @@ const SetoranBerhadiah: React.FC = () => {
             const sharePageUrl =
                 typeof window !== 'undefined'
                     ? `${window.location.origin}/#/setoran-berhadiah`
-                    : 'https://iqroalquran.vercel.app/#/setoran-berhadiah';
+                    : 'https://iqroquran.online/#/setoran-berhadiah';
             const shareText = t('setoranShareRecapText' as TranslationKeys, {
                 surah: selectedRecapSurah.surahName,
                 url: sharePageUrl,

@@ -403,14 +403,14 @@ const Dashboard: React.FC = () => {
         </div>
         <nav aria-label="Legal links" className="flex flex-wrap items-center justify-center gap-4">
           <a
-            href="https://iqroalquran.vercel.app/privacy.html"
+            href="https://iqroquran.online/privacy.html"
             className="text-emerald-700 dark:text-emerald-400 hover:underline font-bold"
           >
             {t('privacyPolicy' as TranslationKeys) || 'Privacy Policy'}
           </a>
           <span className="text-slate-300 dark:text-slate-600" aria-hidden="true">·</span>
           <a
-            href="https://iqroalquran.vercel.app/terms.html"
+            href="https://iqroquran.online/terms.html"
             className="text-emerald-700 dark:text-emerald-400 hover:underline font-bold"
           >
             {t('termsOfService' as TranslationKeys) || 'Terms of Service'}

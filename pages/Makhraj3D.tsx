@@ -18,11 +18,9 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import {
-  ANATOMICAL_REFERENCE_ASSETS,
   ANATOMY_ORGAN_LABELS,
   CONFUSED_LETTER_GROUPS,
   HARAKAT_GUIDE_ITEMS,
-  HIGHLIGHT_COORDINATES,
   MAKHRAJ_CATEGORIES,
   MAKHRAJ_QUIZ_QUESTIONS,
   SIFAT_HURUF_OVERVIEW,
@@ -37,11 +35,9 @@ import {
 } from '../data/makhrajData';
 import { HIJAIYAH_LETTERS } from '../data/hijaiyahData';
 import {
-  TAJWID_STAGES,
   getChapterByNumber,
   getChaptersByStage,
   getPrevNextChapter,
-  getStageById,
   type TajwidStageId,
 } from '../data/tajwidCurriculum';
 import { languages, useTranslation, type TranslationKeys } from '../contexts/LanguageContext';
@@ -60,6 +56,72 @@ import TajwidLessonPanel from '../components/makhraj/TajwidLessonPanel';
 import type { AnatomyDetailPreset } from '../components/makhraj/MakhrajHeadViewer';
 
 const MakhrajHeadViewer = lazy(() => import('../components/makhraj/MakhrajHeadViewer'));
+
+interface ViewerErrorBoundaryProps {
+  children: React.ReactNode;
+  fallbackTitle: string;
+  retryLabel: string;
+}
+
+interface ViewerErrorBoundaryState {
+  hasError: boolean;
+}
+
+class MakhrajViewerErrorBoundary extends React.Component<
+  ViewerErrorBoundaryProps,
+  ViewerErrorBoundaryState
+> {
+  constructor(props: ViewerErrorBoundaryProps) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError(): ViewerErrorBoundaryState {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: Error): void {
+    console.warn('[MakhrajHeadViewer] WebGL/viewer error caught locally:', error?.message);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="w-full min-h-[168px] max-h-[30vh] sm:max-h-[36vh] rounded-2xl border border-teal-800/70 bg-[#162d35] flex flex-col items-center justify-center gap-2.5 p-5 text-center text-teal-100">
+          <AlertCircle size={26} className="text-amber-300" />
+          <p className="text-xs sm:text-sm font-medium max-w-sm leading-relaxed">
+            {this.props.fallbackTitle}
+          </p>
+          <button
+            type="button"
+            onClick={() => this.setState({ hasError: false })}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition"
+          >
+            <RotateCcw size={13} />
+            <span>{this.props.retryLabel}</span>
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+const STATIC_MAKHRAJ_LABELS: Record<string, { en: string; id: string }> = {
+  reg_nasal: { en: 'Nasal Cavity', id: 'Rongga Hidung' },
+  reg_pharynx: { en: 'Pharynx', id: 'Tenggorokan' },
+  reg_tongue: { en: 'Tongue', id: 'Lidah' },
+  uxmode_child: { en: 'Child', id: 'Anak' },
+  uxmode_general: { en: 'General', id: 'Umum' },
+  uxmode_accessibility: { en: 'Elderly / Access', id: 'Manula' },
+  preset_simple: { en: 'Simple', id: 'Sederhana' },
+  preset_detail: { en: 'Detail', id: 'Detail' },
+  preset_full: { en: 'Full Anatomy', id: 'Anatomi Lengkap' },
+  step1_heading: { en: 'Step 1 — Choose a makhraj group', id: 'Langkah 1 — Pilih kelompok makhraj' },
+  step2_heading: { en: 'Step 2 — Pick a letter', id: 'Langkah 2 — Pilih huruf' },
+  step3_heading: { en: 'Step 3 — Learn & practice', id: 'Langkah 3 — Pelajari & latih huruf' },
+  step4_heading: { en: 'Step 4 — Check your understanding', id: 'Langkah 4 — Uji pemahaman' },
+};
 
 type Stage1Tab = 'hijaiyah' | 'tajwid';
 type Stage2Ch8Mode = 'lab' | 'theory' | 'quiz';
@@ -392,7 +454,12 @@ const Makhraj3D: React.FC = () => {
     if (currentLanguage === 'id') return textObj.id;
     if (currentLanguage === 'en') return textObj.en;
     const fullKey = `${currentLanguage}::${cacheKey}`;
-    return translatedMap[fullKey] || textObj.en;
+    if (translatedMap[fullKey]) return translatedMap[fullKey];
+    const staticEntry = STATIC_MAKHRAJ_LABELS[cacheKey];
+    if (staticEntry) {
+      return currentLanguage === 'ms' ? staticEntry.id : staticEntry.en;
+    }
+    return textObj.en;
   };
 
   // Auto-translate active letter, chapter, section, and quiz prose for non-EN/ID languages
@@ -407,36 +474,7 @@ const Makhraj3D: React.FC = () => {
       }
     };
 
-    // Active stage & chapter labels + dropdown stage options
-    const activeStage = getStageById(selectedStageId);
-    register(`stg_${activeStage.id}_lbl`, activeStage.label.en);
-    TAJWID_STAGES.forEach((stg) => {
-      register(`stg_${stg.id}_lbl`, stg.label.en);
-      register(`stg_${stg.id}_sub`, stg.subtitle.en);
-    });
-    ANATOMICAL_REFERENCE_ASSETS.forEach((preset) => {
-      register(`ang_${preset.id}`, preset.label.en);
-    });
-    const activeCoord = HIGHLIGHT_COORDINATES[selectedPoint.modelHighlightId];
-    if (activeCoord) {
-      register(`hl_${selectedPoint.modelHighlightId}`, activeCoord.label.en);
-    }
-    register('reg_nasal', 'Nasal Cavity');
-    register('reg_pharynx', 'Pharynx');
-    register('reg_tongue', 'Tongue');
-    register('uxmode_child', 'Child');
-    register('uxmode_general', 'General');
-    register('uxmode_accessibility', 'Elderly / Access');
-    register('preset_simple', 'Simple');
-    register('preset_detail', 'Detail');
-    register('preset_full', 'Full Anatomy');
-    register('step1_heading', 'Step 1 — Choose a makhraj group');
-    register('step2_heading', 'Step 2 — Pick a letter');
-    register('step3_heading', 'Step 3 — Learn & practice');
-    getChaptersByStage(selectedStageId).forEach((ch) => {
-      register(`ch_${ch.number}_menu`, ch.menuLabel.en);
-    });
-    register(`ch_${activeChapter.number}_menu`, activeChapter.menuLabel.en);
+    // Only translate genuinely missing active prose (NOT static UI labels or entire curriculum bulk lists)
     register(`ch_${activeChapter.number}_title`, activeChapter.title.en);
     register(`ch_${activeChapter.number}_sum`, activeChapter.summary.en);
 
@@ -581,7 +619,13 @@ const Makhraj3D: React.FC = () => {
     setActiveSpeechTarget((prev) => (prev === 'guide' ? null : prev));
   };
 
+  const stopNarration = () => {
+    stopWebSpeech();
+    setActiveSpeechTarget(null);
+  };
+
   const highlightLetterById = (letterId: string, triggerAudio = false) => {
+    stopNarration();
     const pt = getArticulationPointById(letterId);
     setSelectedPointId(pt.id);
     setSelectedCategoryId(pt.category);
@@ -592,6 +636,7 @@ const Makhraj3D: React.FC = () => {
   };
 
   const selectLetter = (pt: ArticulationPoint, triggerAudio = autoSpeak) => {
+    stopNarration();
     setSelectedPointId(pt.id);
     setSelectedCategoryId(pt.category);
     setAnimReplayKey((k) => k + 1);
@@ -620,6 +665,7 @@ const Makhraj3D: React.FC = () => {
   };
 
   const handleSelectCategory = (catId: MakhrajCategoryId) => {
+    stopNarration();
     setShowAllLettersGrid(false);
     setSelectedCategoryId(catId);
     const cat = getCategoryById(catId);
@@ -632,6 +678,7 @@ const Makhraj3D: React.FC = () => {
   };
 
   const handleSelectStage = (stageId: TajwidStageId) => {
+    stopNarration();
     setSelectedStageId(stageId);
     const first = getChaptersByStage(stageId)[0];
     setSelectedChapterNum(first.number);
@@ -645,6 +692,7 @@ const Makhraj3D: React.FC = () => {
   };
 
   const handleSelectChapter = (chapterNumber: number) => {
+    stopNarration();
     const target = getChapterByNumber(chapterNumber);
     setSelectedStageId(target.stageId);
     setSelectedChapterNum(target.number);
@@ -862,37 +910,42 @@ const Makhraj3D: React.FC = () => {
               : ''
           }`}
         >
-          <Suspense
-            fallback={
-              <div className="w-full aspect-[16/10] max-h-[46vh] lg:max-h-[56vh] min-h-[190px] sm:min-h-[240px] rounded-2xl border border-teal-900/60 bg-[#162d35] flex items-center justify-center text-sm text-teal-100">
-                {t('loading' as TranslationKeys)}
-              </div>
-            }
+          <MakhrajViewerErrorBoundary
+            fallbackTitle={t('makhrajModWebglFallback' as TranslationKeys)}
+            retryLabel={currentLanguage === 'id' ? 'Muat Ulang Viewer' : 'Reload Viewer'}
           >
-            <MakhrajHeadViewer
-              selectedPoint={selectedPoint}
-              onSelectHighlight={handleSelectHighlight}
-              lang={contentLang}
-              hideMarkerIdentity={hideMarkerIdentity}
-              externalAnimReplayKey={animReplayKey}
-              translateLabel={localizedText}
-              isFloating={isScrolledFloating}
-              isCompactFloating={isCompactFloating}
-              onToggleCompact={() => setUserCompactOverride((p) => !(p ?? isScrolledFloating))}
-              anatomyPreset={anatomyPreset}
-              onChangeAnatomyPreset={setAnatomyPreset}
-              reducedMotion={isReducedMotion}
-              highContrast={isHighContrast}
-              readingSize={readingSize}
-              presetLabels={{
-                simple: localizedText({ id: 'Sederhana', en: 'Simple' }, 'preset_simple'),
-                detail: localizedText({ id: 'Detail', en: 'Detail' }, 'preset_detail'),
-                full: localizedText({ id: 'Anatomi Lengkap', en: 'Full Anatomy' }, 'preset_full'),
-                bothBtn: '3D + 2D',
-              }}
-              labels={viewerLabels}
-            />
-          </Suspense>
+            <Suspense
+              fallback={
+                <div className="w-full aspect-[16/10] max-h-[30vh] lg:max-h-[56vh] min-h-[156px] sm:min-h-[210px] rounded-2xl border border-teal-900/60 bg-[#162d35] flex items-center justify-center text-sm text-teal-100">
+                  {t('loading' as TranslationKeys)}
+                </div>
+              }
+            >
+              <MakhrajHeadViewer
+                selectedPoint={selectedPoint}
+                onSelectHighlight={handleSelectHighlight}
+                lang={contentLang}
+                hideMarkerIdentity={hideMarkerIdentity}
+                externalAnimReplayKey={animReplayKey}
+                translateLabel={localizedText}
+                isFloating={isScrolledFloating}
+                isCompactFloating={isCompactFloating}
+                onToggleCompact={() => setUserCompactOverride((p) => !(p ?? isScrolledFloating))}
+                anatomyPreset={anatomyPreset}
+                onChangeAnatomyPreset={setAnatomyPreset}
+                reducedMotion={isReducedMotion}
+                highContrast={isHighContrast}
+                readingSize={readingSize}
+                presetLabels={{
+                  simple: localizedText({ id: 'Sederhana', en: 'Simple' }, 'preset_simple'),
+                  detail: localizedText({ id: 'Detail', en: 'Detail' }, 'preset_detail'),
+                  full: localizedText({ id: 'Anatomi Lengkap', en: 'Full Anatomy' }, 'preset_full'),
+                  bothBtn: '3D + 2D',
+                }}
+                labels={viewerLabels}
+              />
+            </Suspense>
+          </MakhrajViewerErrorBoundary>
         </div>
 
         {/* 4 Learning Controls Directly Below Visual 3D/2D Player & Above All Learning Materials */}
@@ -1052,7 +1105,10 @@ const Makhraj3D: React.FC = () => {
               <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
                 <button
                   type="button"
-                  onClick={() => setStage1Tab('hijaiyah')}
+                  onClick={() => {
+                    stopNarration();
+                    setStage1Tab('hijaiyah');
+                  }}
                   className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition min-h-[38px] ${
                     stage1Tab === 'hijaiyah'
                       ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 shadow-sm'
@@ -1064,7 +1120,10 @@ const Makhraj3D: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setStage1Tab('tajwid')}
+                  onClick={() => {
+                    stopNarration();
+                    setStage1Tab('tajwid');
+                  }}
                   className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition min-h-[38px] ${
                     stage1Tab === 'tajwid'
                       ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 shadow-sm'
@@ -1108,7 +1167,10 @@ const Makhraj3D: React.FC = () => {
               <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
                 <button
                   type="button"
-                  onClick={() => setStage2Ch8Mode('lab')}
+                  onClick={() => {
+                    stopNarration();
+                    setStage2Ch8Mode('lab');
+                  }}
                   className={`inline-flex items-center justify-center gap-1 px-2 py-2 rounded-lg text-[11px] sm:text-xs font-bold transition min-h-[38px] ${
                     stage2Ch8Mode === 'lab'
                       ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 shadow-sm'
@@ -1120,7 +1182,10 @@ const Makhraj3D: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setStage2Ch8Mode('theory')}
+                  onClick={() => {
+                    stopNarration();
+                    setStage2Ch8Mode('theory');
+                  }}
                   className={`inline-flex items-center justify-center gap-1 px-2 py-2 rounded-lg text-[11px] sm:text-xs font-bold transition min-h-[38px] ${
                     stage2Ch8Mode === 'theory'
                       ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 shadow-sm'
@@ -1132,7 +1197,10 @@ const Makhraj3D: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setStage2Ch8Mode('quiz')}
+                  onClick={() => {
+                    stopNarration();
+                    setStage2Ch8Mode('quiz');
+                  }}
                   className={`inline-flex items-center justify-center gap-1 px-2 py-2 rounded-lg text-[11px] sm:text-xs font-bold transition min-h-[38px] ${
                     stage2Ch8Mode === 'quiz'
                       ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 shadow-sm'
