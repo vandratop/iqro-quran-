@@ -7,6 +7,85 @@ const alquranCache = new Map<string, { payload: unknown; expiresAt: number }>();
 const ALQURAN_CACHE_TTL_MS = 1000 * 60 * 60 * 12;
 const ALQURAN_CACHE_MAX_ENTRIES = 300;
 
+const QF_ALLOWED_PATH =
+  /^\/(chapters(\/\d{1,3}(\/info)?)?|verses\/(by_chapter|by_page|by_juz|by_key)\/[0-9:]+|quran\/verses\/uthmani|tafsirs\/\d{1,4}\/by_ayah\/[0-9:]+)$/;
+const QF_ALLOWED_QUERY_KEYS = new Set([
+  'language',
+  'words',
+  'word_fields',
+  'fields',
+  'translations',
+  'page',
+  'per_page',
+  'chapter_number',
+  'juz_number',
+  'page_number',
+]);
+
+let qfCachedToken: { accessToken: string; expiresAt: number; env: string } | null = null;
+const qfDataCache = new Map<string, { payload: unknown; expiresAt: number }>();
+
+function getQuranFoundationConfig(): {
+  clientId: string;
+  clientSecret: string;
+  env: 'production' | 'prelive';
+  oauthUrl: string;
+  apiBaseUrl: string;
+} | null {
+  const clientId = process.env.QURAN_FOUNDATION_CLIENT_ID?.trim() || '';
+  const clientSecret = process.env.QURAN_FOUNDATION_CLIENT_SECRET?.trim() || '';
+  if (!clientId || !clientSecret) return null;
+  const rawEnv = (process.env.QURAN_FOUNDATION_ENV || 'production').trim().toLowerCase();
+  const isPrelive = rawEnv === 'prelive' || rawEnv === 'pre-production' || rawEnv === 'staging';
+  return {
+    clientId,
+    clientSecret,
+    env: isPrelive ? 'prelive' : 'production',
+    oauthUrl: isPrelive
+      ? 'https://prelive-oauth2.quran.foundation/oauth2/token'
+      : 'https://oauth2.quran.foundation/oauth2/token',
+    apiBaseUrl: isPrelive
+      ? 'https://apis-prelive.quran.foundation/content/api/v4'
+      : 'https://apis.quran.foundation/content/api/v4',
+  };
+}
+
+async function getQuranFoundationAccessToken(
+  cfg: NonNullable<ReturnType<typeof getQuranFoundationConfig>>
+): Promise<string> {
+  const now = Date.now();
+  if (qfCachedToken && qfCachedToken.env === cfg.env && qfCachedToken.expiresAt > now) {
+    return qfCachedToken.accessToken;
+  }
+
+  const basicAuth = Buffer.from(`${cfg.clientId}:${cfg.clientSecret}`).toString('base64');
+  const tokenRes = await fetch(cfg.oauthUrl, {
+    method: 'POST',
+    headers: {
+      Authorization: `Basic ${basicAuth}`,
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Accept: 'application/json',
+    },
+    body: 'grant_type=client_credentials&scope=content',
+    signal: AbortSignal.timeout(10000),
+  });
+
+  if (!tokenRes.ok) {
+    throw new Error(`Quran Foundation OAuth2 failed with status ${tokenRes.status}`);
+  }
+  const tokenJson = (await tokenRes.json()) as { access_token?: string; expires_in?: number };
+  if (!tokenJson?.access_token) {
+    throw new Error('Quran Foundation OAuth2 response missing access_token');
+  }
+  const ttlSeconds = Math.max(60, Number(tokenJson.expires_in) || 3600);
+  qfCachedToken = {
+    accessToken: tokenJson.access_token,
+    expiresAt: now + (ttlSeconds - 60) * 1000,
+    env: cfg.env,
+  };
+  return tokenJson.access_token;
+}
+
 function sendJson(res: ServerResponse, statusCode: number, data: unknown): void {
   res.statusCode = statusCode;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -53,6 +132,29 @@ const TAFSIR_ENC_ENDPOINTS: Record<string, 'tafsir' | 'translation'> = {
   thai_mokhtasar: 'translation',
   uyghur_mokhtasar: 'translation',
   uzbek_mokhtasar: 'translation',
+  // Verified QuranEnc official translations
+  indonesian_affairs: 'translation',
+  indonesian_complex: 'translation',
+  english_saheeh: 'translation',
+  english_rwwad: 'translation',
+  malay_basumayyah: 'translation',
+  french_montada: 'translation',
+  spanish_montada_eu: 'translation',
+  russian_kuliev: 'translation',
+  turkish_shaban: 'translation',
+  urdu_junagarhi: 'translation',
+  german_bubenheim: 'translation',
+  italian_rwwad: 'translation',
+  portuguese_nasr: 'translation',
+  chinese_makin: 'translation',
+  japanese_saeedsato: 'translation',
+  hindi_omari: 'translation',
+  persian_ih: 'translation',
+  kurdish_bamoki: 'translation',
+  uzbek_rwwad: 'translation',
+  thai_complex: 'translation',
+  vietnamese_rwwad: 'translation',
+  tagalog_rwwad: 'translation',
 };
 
 const tafsirEncCache = new Map<string, { payload: unknown; expiresAt: number }>();
@@ -74,6 +176,101 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   }
 
   const url = new URL(req.url || '/api/quran', 'http://localhost');
+
+  // -1. Server-side Quran Foundation OAuth2 proxy: /api/quran/foundation/:path* or ?qfPath=...
+  const qfPathParam = url.searchParams.get('qfPath');
+  const qfMatch = /^\/api\/quran\/foundation(\/.+)$/.exec(url.pathname);
+  const qfStatusMatch = url.pathname === '/api/quran/status' || url.searchParams.get('route') === 'status';
+
+  if (qfStatusMatch) {
+    const cfg = getQuranFoundationConfig();
+    sendJson(res, 200, {
+      quranFoundationConfigured: Boolean(cfg),
+      env: cfg?.env || null,
+    });
+    return;
+  }
+
+  if (qfPathParam || qfMatch) {
+    const cfg = getQuranFoundationConfig();
+    if (!cfg) {
+      sendJson(res, 503, {
+        error: 'Quran Foundation OAuth2 credentials are not configured on the server.',
+        fallback: 'alquran.cloud',
+      });
+      return;
+    }
+
+    const rawQfPath = qfPathParam
+      ? qfPathParam.startsWith('/')
+        ? qfPathParam
+        : `/${qfPathParam}`
+      : qfMatch?.[1] || '';
+    const cleanQfPath = rawQfPath.split('?')[0].replace(/\/+$/, '');
+
+    if (!QF_ALLOWED_PATH.test(cleanQfPath)) {
+      sendJson(res, 400, { error: 'Invalid Quran Foundation API path.' });
+      return;
+    }
+
+    const safeParams = new URLSearchParams();
+    url.searchParams.forEach((value, key) => {
+      if (QF_ALLOWED_QUERY_KEYS.has(key) && value.length <= 160) {
+        safeParams.set(key, value);
+      }
+    });
+    const qs = safeParams.toString();
+    const cacheKey = `${cfg.env}:${cleanQfPath}${qs ? `?${qs}` : ''}`;
+
+    const cachedQf = qfDataCache.get(cacheKey);
+    if (cachedQf && cachedQf.expiresAt > Date.now()) {
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      sendJson(res, 200, cachedQf.payload);
+      return;
+    }
+
+    try {
+      const accessToken = await getQuranFoundationAccessToken(cfg);
+      const upstreamUrl = `${cfg.apiBaseUrl}${cleanQfPath}${qs ? `?${qs}` : ''}`;
+      const upstreamRes = await fetch(upstreamUrl, {
+        headers: {
+          Accept: 'application/json',
+          'x-client-id': cfg.clientId,
+          'x-auth-token': accessToken,
+        },
+        signal: AbortSignal.timeout(12000),
+      });
+
+      if (upstreamRes.status === 401) {
+        qfCachedToken = null;
+      }
+      if (!upstreamRes.ok) {
+        sendJson(res, upstreamRes.status >= 400 ? upstreamRes.status : 502, {
+          error: `Upstream Quran Foundation API returned status ${upstreamRes.status}.`,
+        });
+        return;
+      }
+
+      const payload = await upstreamRes.json();
+      if (qfDataCache.size >= ALQURAN_CACHE_MAX_ENTRIES) {
+        const oldestKey = qfDataCache.keys().next().value;
+        if (oldestKey) qfDataCache.delete(oldestKey);
+      }
+      qfDataCache.set(cacheKey, {
+        payload,
+        expiresAt: Date.now() + ALQURAN_CACHE_TTL_MS,
+      });
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      sendJson(res, 200, payload);
+      return;
+    } catch (err: any) {
+      sendJson(res, 502, {
+        error: err?.message || 'Failed to fetch data from Quran Foundation API.',
+        fallback: 'alquran.cloud',
+      });
+      return;
+    }
+  }
 
   // 0. Server-side Tafsir Enc proxy: /api/tafsir-enc/:key/:surah
   const encKeyParam = url.searchParams.get('encKey');
@@ -293,7 +490,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         const oldestKey = alquranCache.keys().next().value;
         if (oldestKey) alquranCache.delete(oldestKey);
       }
-      alquranCache.set(rawPath, {
+      alquranCache.set(cacheKeyPath, {
         payload,
         expiresAt: Date.now() + ALQURAN_CACHE_TTL_MS,
       });
