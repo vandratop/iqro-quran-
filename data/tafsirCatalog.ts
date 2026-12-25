@@ -96,6 +96,22 @@ export const TAFSIR_SOURCES: TafsirSourceMeta[] = [
   },
 ];
 
+export function getExactTafsirLanguageKey(
+  sourceId: TafsirSourceId,
+  appLanguageCode: string
+): string | null {
+  const source = TAFSIR_SOURCES.find((s) => s.id === sourceId);
+  if (!source || source.languages.length === 0) return null;
+  const code = (appLanguageCode || '').toLowerCase().split('-')[0];
+  const exact = source.languages.find((l) => l.langCode === code);
+  if (exact) return exact.key;
+  if (code === 'ms') {
+    const idOpt = source.languages.find((l) => l.langCode === 'id');
+    if (idOpt) return idOpt.key;
+  }
+  return null;
+}
+
 export function getDefaultTafsirLanguageKey(
   sourceId: TafsirSourceId,
   appLanguageCode: string
@@ -103,14 +119,10 @@ export function getDefaultTafsirLanguageKey(
   const source = TAFSIR_SOURCES.find((s) => s.id === sourceId);
   if (!source || source.languages.length === 0) return '';
 
-  const exact = source.languages.find((l) => l.langCode === appLanguageCode);
-  if (exact) return exact.key;
+  const exact = getExactTafsirLanguageKey(sourceId, appLanguageCode);
+  if (exact) return exact;
 
-  // Prefer Indonesian or Arabic fallback when app language is not natively listed
-  if (appLanguageCode === 'ms') {
-    const idOpt = source.languages.find((l) => l.langCode === 'id');
-    if (idOpt) return idOpt.key;
-  }
-  const idFallback = source.languages.find((l) => l.langCode === 'id');
-  return idFallback?.key || source.languages[0].key;
+  // Prefer Arabic fallback over Indonesian when a language isn't listed natively
+  const arFallback = source.languages.find((l) => l.langCode === 'ar');
+  return arFallback?.key || source.languages[0].key;
 }

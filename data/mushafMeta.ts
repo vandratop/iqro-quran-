@@ -4,6 +4,8 @@ export interface QoriOption {
   alquranEdition: string;
   everyayahFolder: string;
   mp3quranServer?: string;
+  mp3quranV4Query?: string;
+  mp3quranV4Code?: string;
   style?: string;
 }
 
@@ -14,6 +16,7 @@ export const QORI_LIST: QoriOption[] = [
     alquranEdition: 'ar.alafasy',
     everyayahFolder: 'Alafasy_128kbps',
     mp3quranServer: 'https://server8.mp3quran.net/afs',
+    mp3quranV4Query: 'Alafasy',
     style: 'Murattal',
   },
   {
@@ -22,6 +25,7 @@ export const QORI_LIST: QoriOption[] = [
     alquranEdition: 'ar.alafasy',
     everyayahFolder: 'Yasser_Ad-Dussary_128kbps',
     mp3quranServer: 'https://server11.mp3quran.net/yasser',
+    mp3quranV4Query: 'Dussary',
     style: 'Murattal',
   },
   {
@@ -30,6 +34,8 @@ export const QORI_LIST: QoriOption[] = [
     alquranEdition: 'ar.husary',
     everyayahFolder: 'Husary_128kbps',
     mp3quranServer: 'https://server13.mp3quran.net/husr',
+    mp3quranV4Query: 'Husary',
+    mp3quranV4Code: 'mahmoud-husary/r1',
     style: 'Murattal',
   },
   {
@@ -38,6 +44,7 @@ export const QORI_LIST: QoriOption[] = [
     alquranEdition: 'ar.abdurrahmaansudais',
     everyayahFolder: 'Abdurrahmaan_As-Sudais_192kbps',
     mp3quranServer: 'https://server11.mp3quran.net/sds',
+    mp3quranV4Query: 'Sudais',
     style: 'Murattal',
   },
   {
@@ -46,6 +53,7 @@ export const QORI_LIST: QoriOption[] = [
     alquranEdition: 'ar.saoodshuraym',
     everyayahFolder: 'Saood_ash-Shuraym_128kbps',
     mp3quranServer: 'https://server7.mp3quran.net/shur',
+    mp3quranV4Query: 'Shuraim',
     style: 'Murattal',
   },
   {
@@ -54,6 +62,7 @@ export const QORI_LIST: QoriOption[] = [
     alquranEdition: 'ar.mahermuaiqly',
     everyayahFolder: 'MaherAlMuaiqly128kbps',
     mp3quranServer: 'https://server12.mp3quran.net/maher',
+    mp3quranV4Query: 'Muaiqly',
     style: 'Murattal',
   },
   {
@@ -62,6 +71,7 @@ export const QORI_LIST: QoriOption[] = [
     alquranEdition: 'ar.alafasy',
     everyayahFolder: 'Salaah_AbdulRahman_Bukhatir_128kbps',
     mp3quranServer: 'https://server8.mp3quran.net/bu_khtr',
+    mp3quranV4Query: 'Bukhatir',
     style: 'Murattal',
   },
   {
@@ -70,6 +80,7 @@ export const QORI_LIST: QoriOption[] = [
     alquranEdition: 'ar.hudhaify',
     everyayahFolder: 'Hudhaify_128kbps',
     mp3quranServer: 'https://server9.mp3quran.net/hthfi',
+    mp3quranV4Query: 'Hudhaify',
     style: 'Murattal',
   },
   {
@@ -78,6 +89,7 @@ export const QORI_LIST: QoriOption[] = [
     alquranEdition: 'ar.shaatree',
     everyayahFolder: 'Abu_Bakr_Ash-Shaatree_128kbps',
     mp3quranServer: 'https://server11.mp3quran.net/shatri',
+    mp3quranV4Query: 'Shatri',
     style: 'Murattal',
   },
 ];
