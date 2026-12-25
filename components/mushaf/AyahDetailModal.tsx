@@ -47,7 +47,7 @@ import {
   fetchTafsir,
   fetchTafsirEnc,
 } from '../../services/quranService';
-import { getDefaultTafsirLanguageKey } from '../../data/tafsirCatalog';
+import { getExactTafsirLanguageKey } from '../../data/tafsirCatalog';
 import { getMushafUI, getShareAspectLabel } from '../../utils/mushafI18n';
 
 export interface MushafShareVersePayload {
@@ -67,6 +67,363 @@ interface MushafShareModalProps {
 }
 
 type ExportFormat = 'png' | 'jpeg' | 'webp';
+type SocialPlatformId =
+  | 'instagram'
+  | 'facebook'
+  | 'youtube'
+  | 'tiktok'
+  | 'x'
+  | 'telegram'
+  | 'whatsapp'
+  | 'threads'
+  | 'website';
+type SocialIconStyle = 'filled' | 'outline' | 'brand' | 'icon';
+type SocialDisplayMode = 'both' | 'name' | 'icons';
+
+interface ShareSocialPrefs {
+  handle: string;
+  platforms: SocialPlatformId[];
+  iconStyle: SocialIconStyle;
+  displayMode: SocialDisplayMode;
+}
+
+const SHARE_SOCIAL_STORAGE_KEY = 'iqro_share_social_prefs_v1';
+const IQRO_LOGO_SRC = '/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg';
+const BISMILLAH_HEADER_AR = 'بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ';
+
+const DEFAULT_SOCIAL_PREFS: ShareSocialPrefs = {
+  handle: '@iqroquran1',
+  platforms: ['instagram', 'facebook', 'youtube', 'tiktok', 'threads', 'whatsapp'],
+  iconStyle: 'filled',
+  displayMode: 'both',
+};
+
+const SOCIAL_PLATFORMS: Array<{
+  id: SocialPlatformId;
+  label: string;
+  brandColor: string;
+}> = [
+  { id: 'instagram', label: 'Instagram', brandColor: '#E1306C' },
+  { id: 'facebook', label: 'Facebook', brandColor: '#1877F2' },
+  { id: 'youtube', label: 'YouTube', brandColor: '#FF0000' },
+  { id: 'tiktok', label: 'TikTok', brandColor: '#111111' },
+  { id: 'x', label: 'X', brandColor: '#111827' },
+  { id: 'telegram', label: 'Telegram', brandColor: '#26A5E4' },
+  { id: 'whatsapp', label: 'WhatsApp', brandColor: '#25D366' },
+  { id: 'threads', label: 'Threads', brandColor: '#111827' },
+  { id: 'website', label: 'Website', brandColor: '#146c43' },
+];
+
+const VALID_PLATFORM_IDS = new Set<string>(SOCIAL_PLATFORMS.map((p) => p.id));
+
+function loadShareSocialPrefs(): ShareSocialPrefs {
+  if (typeof window === 'undefined') return DEFAULT_SOCIAL_PREFS;
+  try {
+    const raw = window.localStorage.getItem(SHARE_SOCIAL_STORAGE_KEY);
+    if (!raw) return DEFAULT_SOCIAL_PREFS;
+    const parsed = JSON.parse(raw) as Partial<ShareSocialPrefs>;
+    const platforms = Array.isArray(parsed.platforms)
+      ? parsed.platforms.filter((id): id is SocialPlatformId => VALID_PLATFORM_IDS.has(id))
+      : DEFAULT_SOCIAL_PREFS.platforms;
+    const iconStyle: SocialIconStyle =
+      parsed.iconStyle === 'filled' ||
+      parsed.iconStyle === 'outline' ||
+      parsed.iconStyle === 'brand' ||
+      parsed.iconStyle === 'icon'
+        ? parsed.iconStyle
+        : DEFAULT_SOCIAL_PREFS.iconStyle;
+    const displayMode: SocialDisplayMode =
+      parsed.displayMode === 'both' ||
+      parsed.displayMode === 'name' ||
+      parsed.displayMode === 'icons'
+        ? parsed.displayMode
+        : DEFAULT_SOCIAL_PREFS.displayMode;
+    return {
+      handle: typeof parsed.handle === 'string' ? parsed.handle : DEFAULT_SOCIAL_PREFS.handle,
+      platforms,
+      iconStyle,
+      displayMode,
+    };
+  } catch {
+    return DEFAULT_SOCIAL_PREFS;
+  }
+}
+
+function saveShareSocialPrefs(prefs: ShareSocialPrefs): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(SHARE_SOCIAL_STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function loadImageSafe(src: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+function isColorDark(hex: string): boolean {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6 && clean.length !== 3) return false;
+  const full =
+    clean.length === 3
+      ? clean
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : clean;
+  const r = parseInt(full.slice(0, 2), 16);
+  const g = parseInt(full.slice(2, 4), 16);
+  const b = parseInt(full.slice(4, 6), 16);
+  const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+  return luma < 140;
+}
+
+function drawSocialGlyph(
+  ctx: CanvasRenderingContext2D,
+  platform: SocialPlatformId,
+  cx: number,
+  cy: number,
+  s: number,
+  color: string
+) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = Math.max(1.5, s * 0.14);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  switch (platform) {
+    case 'instagram': {
+      const r = s * 0.42;
+      const box = s * 0.86;
+      ctx.beginPath();
+      ctx.roundRect(-box / 2, -box / 2, box, box, s * 0.24);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.52, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(s * 0.22, -s * 0.22, s * 0.06, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'facebook': {
+      ctx.font = `800 ${Math.round(s * 0.92)}px "Poppins", Arial, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('f', s * 0.02, s * 0.04);
+      break;
+    }
+    case 'youtube': {
+      const w = s * 0.96;
+      const h = s * 0.68;
+      ctx.beginPath();
+      ctx.roundRect(-w / 2, -h / 2, w, h, s * 0.18);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.14, -s * 0.17);
+      ctx.lineTo(s * 0.2, 0);
+      ctx.lineTo(-s * 0.14, s * 0.17);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    }
+    case 'tiktok': {
+      ctx.beginPath();
+      ctx.arc(-s * 0.14, s * 0.2, s * 0.18, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(s * 0.04, s * 0.2);
+      ctx.lineTo(s * 0.04, -s * 0.36);
+      ctx.quadraticCurveTo(s * 0.08, -s * 0.14, s * 0.32, -s * 0.1);
+      ctx.stroke();
+      break;
+    }
+    case 'x': {
+      const d = s * 0.34;
+      ctx.beginPath();
+      ctx.moveTo(-d, -d);
+      ctx.lineTo(d, d);
+      ctx.moveTo(d, -d);
+      ctx.lineTo(-d, d);
+      ctx.stroke();
+      break;
+    }
+    case 'telegram': {
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.38, s * 0.02);
+      ctx.lineTo(s * 0.38, -s * 0.32);
+      ctx.lineTo(s * 0.14, s * 0.36);
+      ctx.lineTo(-s * 0.06, s * 0.12);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.06, s * 0.12);
+      ctx.lineTo(s * 0.38, -s * 0.32);
+      ctx.stroke();
+      break;
+    }
+    case 'whatsapp': {
+      ctx.beginPath();
+      ctx.arc(0, -s * 0.03, s * 0.38, 0.35 * Math.PI, 2.15 * Math.PI);
+      ctx.lineTo(-s * 0.36, s * 0.38);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, -s * 0.03, s * 0.12, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'threads': {
+      ctx.font = `700 ${Math.round(s * 0.88)}px "Poppins", Arial, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('@', 0, s * 0.02);
+      break;
+    }
+    case 'website': {
+      const r = s * 0.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 0.48, r, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-r, 0);
+      ctx.lineTo(r, 0);
+      ctx.stroke();
+      break;
+    }
+  }
+  ctx.restore();
+}
+
+function drawSocialBadge(
+  ctx: CanvasRenderingContext2D,
+  platform: SocialPlatformId,
+  cx: number,
+  cy: number,
+  radius: number,
+  style: SocialIconStyle,
+  accentColor: string,
+  canvasIsDark: boolean
+) {
+  const meta = SOCIAL_PLATFORMS.find((p) => p.id === platform);
+  const brand = meta?.brandColor || '#146c43';
+  const glyphSize = radius * 1.15;
+
+  if (style === 'icon') {
+    drawSocialGlyph(ctx, platform, cx, cy, glyphSize * 1.05, accentColor);
+    return;
+  }
+
+  if (style === 'outline') {
+    ctx.save();
+    ctx.strokeStyle = accentColor;
+    ctx.lineWidth = Math.max(1.8, radius * 0.1);
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    drawSocialGlyph(ctx, platform, cx, cy, glyphSize, accentColor);
+    return;
+  }
+
+  if (style === 'brand') {
+    ctx.save();
+    ctx.fillStyle = brand;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    drawSocialGlyph(ctx, platform, cx, cy, glyphSize, '#ffffff');
+    return;
+  }
+
+  // 'filled'
+  const fg = canvasIsDark ? '#0f172a' : '#ffffff';
+  ctx.save();
+  ctx.fillStyle = accentColor;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  drawSocialGlyph(ctx, platform, cx, cy, glyphSize, fg);
+}
+
+const SocialChipIcon: React.FC<{ id: SocialPlatformId; active?: boolean }> = ({ id }) => {
+  switch (id) {
+    case 'instagram':
+      return (
+        <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2">
+          <rect x="3" y="3" width="18" height="18" rx="5" />
+          <circle cx="12" cy="12" r="4" />
+          <circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
+        </svg>
+      );
+    case 'facebook':
+      return (
+        <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="currentColor">
+          <path d="M13.5 21v-8h2.7l.4-3h-3.1V8.1c0-.9.3-1.5 1.6-1.5h1.6V3.9c-.3 0-1.3-.1-2.4-.1-2.4 0-4 1.4-4 4.1V10H7.5v3h2.8v8h3.2z" />
+        </svg>
+      );
+    case 'youtube':
+      return (
+        <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2">
+          <rect x="2.5" y="5.5" width="19" height="13" rx="3.5" />
+          <path d="M10 9l5.5 3L10 15V9z" fill="currentColor" stroke="none" />
+        </svg>
+      );
+    case 'tiktok':
+      return (
+        <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M14 4v11.5a3.5 3.5 0 1 1-3-3.46" />
+          <path d="M14 4c.8 2.8 2.6 4.2 5 4.5" />
+        </svg>
+      );
+    case 'x':
+      return (
+        <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+          <path d="M5 5l14 14M19 5L5 19" />
+        </svg>
+      );
+    case 'telegram':
+      return (
+        <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+          <path d="M21 4L3 11.5l6.5 2L18 7l-6.5 7.5L13 21l8-17z" />
+        </svg>
+      );
+    case 'whatsapp':
+      return (
+        <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+          <path d="M20.5 11.8a8.5 8.5 0 0 1-12.6 7.5L3.5 20.5l1.3-4.2A8.5 8.5 0 1 1 20.5 11.8z" />
+          <path d="M9.5 9.2c.2-.3.5-.3.8-.1l1.1 1c.2.2.2.5 0 .7l-.5.5c.5.9 1.3 1.7 2.2 2.2l.5-.5c.2-.2.5-.2.7 0l1 1.1c.2.3.2.6-.1.8-.8.6-1.9.7-2.8.2-1.8-1-3.3-2.5-4.3-4.3-.5-.9-.4-2 .2-2.6z" fill="currentColor" stroke="none" />
+        </svg>
+      );
+    case 'threads':
+      return (
+        <span className="text-[12px] font-bold leading-none">@</span>
+      );
+    case 'website':
+      return (
+        <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2">
+          <circle cx="12" cy="12" r="9" />
+          <ellipse cx="12" cy="12" rx="4" ry="9" />
+          <path d="M3 12h18" />
+        </svg>
+      );
+  }
+};
 
 function wrapTextLines(
   ctx: CanvasRenderingContext2D,
@@ -101,21 +458,43 @@ export const MushafShareModal: React.FC<MushafShareModalProps> = ({
   const [ratioId, setRatioId] = useState(SHARE_ASPECT_RATIOS[0].id);
   const [format, setFormat] = useState<ExportFormat>('png');
   const [includeTranslationInImage, setIncludeTranslationInImage] = useState(true);
+  const [socialPrefs, setSocialPrefs] = useState<ShareSocialPrefs>(() => loadShareSocialPrefs());
   const [copied, setCopied] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [rendering, setRendering] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const logoImgRef = useRef<HTMLImageElement | null | undefined>(undefined);
+
+  useEffect(() => {
+    saveShareSocialPrefs(socialPrefs);
+  }, [socialPrefs]);
+
+  const toggleSocialPlatform = (id: SocialPlatformId) => {
+    setSocialPrefs((prev) => {
+      const exists = prev.platforms.includes(id);
+      return {
+        ...prev,
+        platforms: exists
+          ? prev.platforms.filter((p) => p !== id)
+          : [...prev.platforms, id],
+      };
+    });
+  };
+
+  const trimmedHandle = socialPrefs.handle.trim();
 
   const appUrl =
     typeof window !== 'undefined' && window.location.origin
       ? window.location.origin
-      : 'https://iqroalquran.vercel.app';
+      : 'https://iqroquran.online';
 
   const bg = SHARE_BACKGROUNDS.find((b) => b.id === bgId) || SHARE_BACKGROUNDS[0];
   const ratio = SHARE_ASPECT_RATIOS.find((r) => r.id === ratioId) || SHARE_ASPECT_RATIOS[0];
 
   const shareText = verse
-    ? `${verse.surahName} · ${ui.ayahPrefix} ${verse.ayahNumber}\n\n${verse.arabic}\n\n"${verse.translation}"\n\nshare via IQRO QURAN\n${appUrl}`
+    ? `${verse.surahName} · ${ui.ayahPrefix} ${verse.ayahNumber}\n\n${verse.arabic}\n\n"${verse.translation}"\n\nshare via IQRO QURAN${
+        trimmedHandle ? `\n${ui.socialFollowPrefix} ${trimmedHandle}` : ''
+      }\n${appUrl}`
     : '';
 
   useEffect(() => {
@@ -131,6 +510,9 @@ export const MushafShareModal: React.FC<MushafShareModalProps> = ({
           // Proceed anyway
         }
       }
+      if (logoImgRef.current === undefined) {
+        logoImgRef.current = await loadImageSafe(IQRO_LOGO_SRC);
+      }
       if (cancelled) return;
 
       const canvas = canvasRef.current || document.createElement('canvas');
@@ -142,7 +524,8 @@ export const MushafShareModal: React.FC<MushafShareModalProps> = ({
       const W = ratio.width;
       const H = ratio.height;
       const minDim = Math.min(W, H);
-      const pad = Math.round(minDim * 0.085);
+      const pad = Math.round(minDim * 0.082);
+      const canvasIsDark = isColorDark(bg.topColor);
 
       const grad = ctx.createLinearGradient(0, 0, W, H);
       grad.addColorStop(0, bg.topColor);
@@ -150,6 +533,7 @@ export const MushafShareModal: React.FC<MushafShareModalProps> = ({
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, W, H);
 
+      // Double ornamental frame
       ctx.strokeStyle = bg.borderColor;
       ctx.lineWidth = Math.max(3, Math.round(minDim * 0.004));
       const inset = Math.round(minDim * 0.035);
@@ -172,59 +556,138 @@ export const MushafShareModal: React.FC<MushafShareModalProps> = ({
         ctx.fill();
       }
 
-      const headerFontSize = Math.round(minDim * 0.036);
+      // Top-right circular IQRO QURAN logo (medium size)
+      const logoSize = Math.round(minDim * 0.088);
+      const logoCx = W - inset2 - Math.round(minDim * 0.032) - logoSize / 2;
+      const logoCy = inset2 + Math.round(minDim * 0.032) + logoSize / 2;
+      if (logoImgRef.current) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(logoCx, logoCy, logoSize / 2, 0, Math.PI * 2);
+        ctx.closePath();
+        ctx.clip();
+        ctx.drawImage(
+          logoImgRef.current,
+          logoCx - logoSize / 2,
+          logoCy - logoSize / 2,
+          logoSize,
+          logoSize
+        );
+        ctx.restore();
+        ctx.save();
+        ctx.strokeStyle = bg.borderColor;
+        ctx.lineWidth = Math.max(2, Math.round(minDim * 0.0028));
+        ctx.beginPath();
+        ctx.arc(logoCx, logoCy, logoSize / 2 + 1.5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Top-center calligraphic Bismillah adapting to background color
+      const bismillahSize = Math.round(minDim * 0.044);
+      const headerY = Math.max(pad + bismillahSize * 0.52, logoCy);
+      ctx.save();
+      ctx.direction = 'rtl';
       ctx.fillStyle = bg.accentColor;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.font = `700 ${headerFontSize}px "Poppins", Arial, sans-serif`;
-      const headerY = pad + headerFontSize * 0.6;
-      ctx.fillText(
-        `QS. ${verse.surahName}  •  ${ui.ayahPrefix} ${verse.ayahNumber}`,
-        W / 2,
-        headerY
-      );
+      ctx.font = `400 ${bismillahSize}px "Amiri Quran", "Scheherazade New", "Noto Naskh Arabic", serif`;
+      ctx.fillText(BISMILLAH_HEADER_AR, W / 2, headerY);
+      ctx.restore();
 
-      const divY = headerY + headerFontSize * 1.1;
+      const divY = Math.max(headerY + bismillahSize * 0.95, logoCy + logoSize / 2 + Math.round(minDim * 0.025));
       ctx.strokeStyle = bg.borderColor;
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(W * 0.35, divY);
-      ctx.lineTo(W * 0.65, divY);
+      ctx.moveTo(W * 0.34, divY);
+      ctx.lineTo(W * 0.66, divY);
       ctx.stroke();
 
-      const footerFontSize = Math.round(minDim * 0.025);
-      const linkFontSize = Math.round(minDim * 0.02);
-      const footerBottomY = H - pad;
+      // Footer calculations (social icons + follow text replacing URL)
+      const showIconsRow =
+        socialPrefs.displayMode !== 'name' && socialPrefs.platforms.length > 0;
+      const showFollowText =
+        socialPrefs.displayMode !== 'icons' && trimmedHandle.length > 0;
+      const footerBottomY = H - pad + Math.round(minDim * 0.01);
+      const followFontSize = Math.max(15, Math.round(minDim * 0.024));
+      const brandFontSize = Math.max(15, Math.round(minDim * 0.021));
+      const iconR = Math.max(11, Math.round(minDim * 0.019));
+      const iconGap = Math.max(8, Math.round(minDim * 0.014));
+
+      let cursorFooterY = footerBottomY;
+
+      if (showFollowText) {
+        const followLine = `${ui.socialFollowPrefix} ${trimmedHandle}`;
+        ctx.save();
+        ctx.direction = 'ltr';
+        ctx.fillStyle = bg.textColor;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.font = `600 ${followFontSize}px "Poppins", Arial, sans-serif`;
+        ctx.fillText(followLine, W / 2, cursorFooterY);
+        ctx.restore();
+        cursorFooterY -= followFontSize * 1.45;
+      }
+
+      if (showIconsRow) {
+        const count = socialPrefs.platforms.length;
+        const maxRowW = W - pad * 2.2;
+        const fittedR = Math.min(
+          iconR,
+          Math.max(8, Math.floor((maxRowW - iconGap * (count - 1)) / (count * 2)))
+        );
+        const totalRowW = count * fittedR * 2 + (count - 1) * iconGap;
+        const rowCy = cursorFooterY - fittedR;
+        let startX = (W - totalRowW) / 2 + fittedR;
+        for (const pid of socialPrefs.platforms) {
+          drawSocialBadge(
+            ctx,
+            pid,
+            startX,
+            rowCy,
+            fittedR,
+            socialPrefs.iconStyle,
+            bg.accentColor,
+            canvasIsDark
+          );
+          startX += fittedR * 2 + iconGap;
+        }
+        cursorFooterY = rowCy - fittedR - Math.round(minDim * 0.02);
+      }
+
+      // Subtle share signature above icons/follow line
+      ctx.save();
+      ctx.direction = 'ltr';
       ctx.fillStyle = bg.mutedColor;
-      ctx.font = `400 ${linkFontSize}px "Poppins", Arial, sans-serif`;
-      ctx.fillText(appUrl.replace(/^https?:\/\//, ''), W / 2, footerBottomY - linkFontSize * 0.3);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.font = `600 ${brandFontSize}px "Poppins", Arial, sans-serif`;
+      ctx.fillText('share via IQRO QURAN', W / 2, cursorFooterY);
+      ctx.restore();
+      cursorFooterY -= brandFontSize * 1.45;
 
-      ctx.fillStyle = bg.accentColor;
-      ctx.font = `700 ${footerFontSize}px "Poppins", Arial, sans-serif`;
-      ctx.fillText(
-        'share via IQRO QURAN',
-        W / 2,
-        footerBottomY - linkFontSize * 1.4 - footerFontSize * 0.55
-      );
-
-      const footerTopY = footerBottomY - linkFontSize * 1.6 - footerFontSize * 1.8;
+      const footerTopY = cursorFooterY - Math.round(minDim * 0.01);
       ctx.strokeStyle = bg.borderColor;
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(W * 0.35, footerTopY);
-      ctx.lineTo(W * 0.65, footerTopY);
+      ctx.moveTo(W * 0.34, footerTopY);
+      ctx.lineTo(W * 0.66, footerTopY);
       ctx.stroke();
 
-      const contentTop = divY + Math.round(minDim * 0.04);
-      const contentBottom = footerTopY - Math.round(minDim * 0.04);
-      const availableH = Math.max(120, contentBottom - contentTop);
+      // Main content: Arabic verse + Translation + Surah/Ayah label BELOW translation
+      const contentTop = divY + Math.round(minDim * 0.036);
+      const contentBottom = footerTopY - Math.round(minDim * 0.034);
+      const availableH = Math.max(140, contentBottom - contentTop);
       const maxTextW = W - pad * 2.2;
 
+      const surahRefFontSize = Math.max(16, Math.round(minDim * 0.028));
+      const surahRefText = `QS. ${verse.surahName}  •  ${ui.ayahPrefix} ${verse.ayahNumber}`;
+      const transSize = Math.max(16, Math.round(minDim * 0.026));
+
       let arabicSize = Math.round(minDim * 0.068);
-      const minArabicSize = Math.round(minDim * 0.032);
+      const minArabicSize = Math.round(minDim * 0.03);
       let arabicLines: string[] = [];
       let transLines: string[] = [];
-      const transSize = Math.max(16, Math.round(minDim * 0.026));
 
       while (arabicSize >= minArabicSize) {
         ctx.direction = 'rtl';
@@ -233,48 +696,77 @@ export const MushafShareModal: React.FC<MushafShareModalProps> = ({
 
         ctx.direction = 'ltr';
         if (includeTranslationInImage && verse.translation) {
-          ctx.font = `400 ${transSize}px "Poppins", Arial, sans-serif`;
+          ctx.font = `italic 400 ${transSize}px "Poppins", Arial, sans-serif`;
           transLines = wrapTextLines(ctx, `"${verse.translation}"`, maxTextW * 0.94);
         } else {
           transLines = [];
         }
 
-        const arabicBlockH = arabicLines.length * arabicSize * 1.95;
-        const gapH = transLines.length > 0 ? Math.round(minDim * 0.035) : 0;
-        const transBlockH = transLines.length * transSize * 1.5;
+        const arabicBlockH = arabicLines.length * arabicSize * 1.92;
+        const transGapH = transLines.length > 0 ? Math.round(minDim * 0.03) : 0;
+        const transBlockH = transLines.length * transSize * 1.48;
+        const refGapH = Math.round(minDim * 0.028);
+        const refBlockH = surahRefFontSize * 1.3;
 
-        if (arabicBlockH + gapH + transBlockH <= availableH * 0.96) {
+        if (arabicBlockH + transGapH + transBlockH + refGapH + refBlockH <= availableH * 0.96) {
           break;
         }
         arabicSize -= 3;
       }
 
-      const arabicLineH = arabicSize * 1.95;
-      const transLineH = transSize * 1.5;
-      const gapH = transLines.length > 0 ? Math.round(minDim * 0.035) : 0;
+      const arabicLineH = arabicSize * 1.92;
+      const transLineH = transSize * 1.48;
+      const transGapH = transLines.length > 0 ? Math.round(minDim * 0.03) : 0;
+      const refGapH = Math.round(minDim * 0.028);
+      const refBlockH = surahRefFontSize * 1.3;
       const totalBlockH =
-        arabicLines.length * arabicLineH + gapH + transLines.length * transLineH;
-      let cursorY = contentTop + (availableH - totalBlockH) / 2 + arabicLineH * 0.55;
+        arabicLines.length * arabicLineH +
+        transGapH +
+        transLines.length * transLineH +
+        refGapH +
+        refBlockH;
 
+      let cursorY = contentTop + (availableH - totalBlockH) / 2 + arabicLineH * 0.52;
+
+      ctx.save();
       ctx.direction = 'rtl';
       ctx.fillStyle = bg.textColor;
       ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
       ctx.font = `400 ${arabicSize}px "Amiri Quran", "Scheherazade New", "Noto Naskh Arabic", serif`;
       for (const ln of arabicLines) {
         ctx.fillText(ln, W / 2, cursorY);
         cursorY += arabicLineH;
       }
+      ctx.restore();
 
       if (transLines.length > 0) {
-        cursorY += gapH - arabicLineH * 0.35;
+        cursorY += transGapH - arabicLineH * 0.34;
+        ctx.save();
         ctx.direction = 'ltr';
         ctx.fillStyle = bg.mutedColor;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
         ctx.font = `italic 400 ${transSize}px "Poppins", Arial, sans-serif`;
         for (const ln of transLines) {
           ctx.fillText(ln, W / 2, cursorY);
           cursorY += transLineH;
         }
+        ctx.restore();
+        cursorY += refGapH - transLineH * 0.25;
+      } else {
+        cursorY += refGapH - arabicLineH * 0.25;
       }
+
+      // Surah name & Ayah number BELOW translation text
+      ctx.save();
+      ctx.direction = 'ltr';
+      ctx.fillStyle = bg.accentColor;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = `700 ${surahRefFontSize}px "Poppins", Arial, sans-serif`;
+      ctx.fillText(surahRefText, W / 2, cursorY + surahRefFontSize * 0.35);
+      ctx.restore();
 
       const mime = format === 'jpeg' ? 'image/jpeg' : format === 'webp' ? 'image/webp' : 'image/png';
       const dataUrl = canvas.toDataURL(mime, 0.94);
@@ -288,7 +780,19 @@ export const MushafShareModal: React.FC<MushafShareModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, verse, tab, bg, ratio, format, includeTranslationInImage, appUrl, ui.ayahPrefix]);
+  }, [
+    isOpen,
+    verse,
+    tab,
+    bg,
+    ratio,
+    format,
+    includeTranslationInImage,
+    ui.ayahPrefix,
+    ui.socialFollowPrefix,
+    socialPrefs,
+    trimmedHandle,
+  ]);
 
   if (!isOpen || !verse) return null;
 
@@ -466,31 +970,154 @@ export const MushafShareModal: React.FC<MushafShareModalProps> = ({
                 </div>
               </div>
 
+              {/* Aspect Ratio Dropdown */}
               <div className="space-y-1.5">
-                <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                <label
+                  htmlFor="share-aspect-ratio-select"
+                  className="block text-xs font-semibold text-slate-600 dark:text-slate-300"
+                >
                   {ui.shareAspectRatioHeading}
+                </label>
+                <div className="relative">
+                  <select
+                    id="share-aspect-ratio-select"
+                    value={ratioId}
+                    onChange={(e) => setRatioId(e.target.value)}
+                    className="w-full appearance-none pl-3.5 pr-10 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-semibold text-slate-800 dark:text-slate-100 outline-none focus:border-[#146c43] focus:ring-2 focus:ring-[#146c43]/20 cursor-pointer transition-colors"
+                  >
+                    {SHARE_ASPECT_RATIOS.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {getShareAspectLabel(r.id, ui)} ({r.ratioText})
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown
+                    size={16}
+                    className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-500"
+                  />
+                </div>
+              </div>
+
+              {/* Social Media Account Editor (directly below AR dropdown) */}
+              <div className="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/50 space-y-3">
+                <p className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                  {ui.socialAccountHeading}
                 </p>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                  {SHARE_ASPECT_RATIOS.map((r) => {
-                    const active = r.id === ratioId;
-                    return (
-                      <button
-                        key={r.id}
-                        type="button"
-                        onClick={() => setRatioId(r.id)}
-                        className={`px-2.5 py-2 rounded-xl border text-center transition-all ${
-                          active
-                            ? 'bg-[#e8f3ec] border-[#146c43] text-[#146c43] dark:bg-emerald-900/40 dark:text-emerald-300 font-bold'
-                            : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-[#146c43]/60'
-                        }`}
-                      >
-                        <span className="block text-[11px] leading-tight">
-                          {getShareAspectLabel(r.id, ui)}
-                        </span>
-                        <span className="block text-[10px] opacity-75 tabular-nums">({r.ratioText})</span>
-                      </button>
-                    );
-                  })}
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="share-social-handle"
+                    className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300"
+                  >
+                    {ui.socialAccountNameLabel}
+                  </label>
+                  <input
+                    id="share-social-handle"
+                    type="text"
+                    value={socialPrefs.handle}
+                    onChange={(e) =>
+                      setSocialPrefs((prev) => ({ ...prev, handle: e.target.value }))
+                    }
+                    placeholder={ui.socialAccountNamePlaceholder}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-white outline-none focus:border-[#146c43] focus:ring-2 focus:ring-[#146c43]/20"
+                  />
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {ui.socialAccountNameHint}
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                    {ui.socialIconsHeading}
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {SOCIAL_PLATFORMS.map((p) => {
+                      const active = socialPrefs.platforms.includes(p.id);
+                      const label = p.id === 'website' ? ui.socialWebsiteChip : p.label;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => toggleSocialPlatform(p.id)}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-[11px] font-semibold transition-all ${
+                            active
+                              ? 'bg-[#e8f3ec] border-[#146c43] text-[#146c43] dark:bg-emerald-900/40 dark:text-emerald-200'
+                              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-[#146c43]/50'
+                          }`}
+                        >
+                          <SocialChipIcon id={p.id} active={active} />
+                          <span>{label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                    {ui.socialIconStyleHeading}
+                  </p>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                    {(
+                      [
+                        { id: 'filled', label: ui.socialStyleFilled },
+                        { id: 'outline', label: ui.socialStyleOutline },
+                        { id: 'brand', label: ui.socialStyleBrand },
+                        { id: 'icon', label: ui.socialStyleIconOnly },
+                      ] as const
+                    ).map((st) => {
+                      const active = socialPrefs.iconStyle === st.id;
+                      return (
+                        <button
+                          key={st.id}
+                          type="button"
+                          onClick={() =>
+                            setSocialPrefs((prev) => ({ ...prev, iconStyle: st.id }))
+                          }
+                          className={`px-2 py-1.5 rounded-xl border text-[11px] font-semibold text-center transition-all ${
+                            active
+                              ? 'bg-[#146c43] border-[#146c43] text-white'
+                              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-[#146c43]/50'
+                          }`}
+                        >
+                          {st.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                    {ui.socialDisplayHeading}
+                  </p>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        { id: 'both', label: ui.socialDisplayNameIcons },
+                        { id: 'name', label: ui.socialDisplayNameOnly },
+                        { id: 'icons', label: ui.socialDisplayIconsOnly },
+                      ] as const
+                    ).map((dm) => {
+                      const active = socialPrefs.displayMode === dm.id;
+                      return (
+                        <button
+                          key={dm.id}
+                          type="button"
+                          onClick={() =>
+                            setSocialPrefs((prev) => ({ ...prev, displayMode: dm.id }))
+                          }
+                          className={`px-2 py-1.5 rounded-full border text-[10.5px] leading-tight font-semibold text-center transition-all ${
+                            active
+                              ? 'bg-[#e8f3ec] border-[#146c43] text-[#146c43] dark:bg-emerald-900/40 dark:text-emerald-200'
+                              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-[#146c43]/50'
+                          }`}
+                        >
+                          {dm.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 
@@ -661,6 +1288,8 @@ interface AyahDetailModalProps {
   onToggleBookmark: () => void;
   onNavigateAyah: (nextAyahInSurah: number) => void;
   onShare: (payload: MushafShareVersePayload) => void;
+  arabicLoading?: boolean;
+  onRetryArabic?: () => void;
 }
 
 export const AyahDetailModal: React.FC<AyahDetailModalProps> = ({
@@ -682,6 +1311,8 @@ export const AyahDetailModal: React.FC<AyahDetailModalProps> = ({
   onToggleBookmark,
   onNavigateAyah,
   onShare,
+  arabicLoading = false,
+  onRetryArabic,
 }) => {
   const ui = getMushafUI(languageCode);
   const selectedTafsirMeta =
@@ -843,9 +1474,10 @@ export const AyahDetailModal: React.FC<AyahDetailModalProps> = ({
     if (tafsirText) return;
     setTafsirLoading(true);
 
+    const lang = (languageCode || 'en').toLowerCase().split('-')[0];
     try {
-      if (tafsirSource === 'jalalayn') {
-        const edition = languageCode?.toLowerCase().startsWith('ar') ? 'ar.jalalayn' : 'id.jalalayn';
+      if (tafsirSource === 'jalalayn' && (lang === 'ar' || lang === 'id' || lang === 'ms')) {
+        const edition = lang === 'ar' ? 'ar.jalalayn' : 'id.jalalayn';
         const res = await fetchTafsir(ayah.surahNumber, edition);
         const ayahs = Array.isArray(res?.ayahs) ? res.ayahs : [];
         const found = ayahs.find((a: { numberInSurah?: number; text?: string }) => a.numberInSurah === ayah.ayahNumberInSurah);
@@ -856,14 +1488,20 @@ export const AyahDetailModal: React.FC<AyahDetailModalProps> = ({
           return;
         }
       } else {
-        const langKey = getDefaultTafsirLanguageKey(tafsirSource, languageCode || 'id');
-        if (langKey) {
-          const res = await fetchTafsirEnc(langKey, ayah.surahNumber);
+        const exactKey =
+          (tafsirSource !== 'jalalayn' ? getExactTafsirLanguageKey(tafsirSource, lang) : null) ||
+          getExactTafsirLanguageKey('mokhtasar', lang) ||
+          getExactTafsirLanguageKey('saadi', lang);
+        if (exactKey) {
+          const res = await fetchTafsirEnc(exactKey, ayah.surahNumber);
           const entry = res?.entries?.find(
             (e) => ayah.ayahNumberInSurah >= e.fromAyah && ayah.ayahNumberInSurah <= e.toAyah
           );
           if (entry?.text) {
-            setTafsirSourceUsed(selectedTafsirMeta.label);
+            const label = exactKey.includes('saadi')
+              ? 'Tafsir Al-Saadi'
+              : 'Tafsir Al-Mukhtasar';
+            setTafsirSourceUsed(label);
             setTafsirText(stripHtmlToParagraphs(entry.text).join('\n\n'));
             setTafsirLoading(false);
             return;
@@ -1075,17 +1713,43 @@ export const AyahDetailModal: React.FC<AyahDetailModalProps> = ({
               isHighlighted ? 'bg-amber-50 dark:bg-amber-950/30' : ''
             }`}
           >
-            <p
-              dir="rtl"
-              lang="ar"
-              className={`${arabicFontClass} text-right leading-[2.35] text-slate-900 dark:text-white break-words`}
-              style={{ fontSize: `${Math.max(26, Math.min(46, arabicFontSizePx))}px` }}
-            >
-              {scriptMode === 'tajwid' ? renderTajwidArabic(ayah.arabic) : ayah.arabic}{' '}
-              <span className="mushaf-ayah-marker">
-                {toArabicNumerals(ayah.ayahNumberInSurah)}
-              </span>
-            </p>
+            {ayah.arabic ? (
+              <p
+                dir="rtl"
+                lang="ar"
+                className={`${arabicFontClass} text-right leading-[2.35] text-slate-900 dark:text-white break-words`}
+                style={{ fontSize: `${Math.max(26, Math.min(46, arabicFontSizePx))}px` }}
+              >
+                {scriptMode === 'tajwid' ? renderTajwidArabic(ayah.arabic) : ayah.arabic}{' '}
+                <span className="mushaf-ayah-marker">
+                  {toArabicNumerals(ayah.ayahNumberInSurah)}
+                </span>
+              </p>
+            ) : arabicLoading ? (
+              <div className="space-y-2 py-2 animate-pulse" dir="rtl" aria-label={ui.loadingTranslation}>
+                <div className="h-6 bg-slate-200 dark:bg-slate-700 rounded-lg w-5/6" />
+                <div className="h-6 bg-slate-200 dark:bg-slate-700 rounded-lg w-2/3" />
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-3 py-2 px-3 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-800/50">
+                <p className="text-xs font-medium text-amber-800 dark:text-amber-200">
+                  {languageCode?.toLowerCase().startsWith('id')
+                    ? 'Teks Arab belum termuat.'
+                    : languageCode?.toLowerCase().startsWith('ar')
+                    ? 'لم يتم تحميل النص العربي.'
+                    : 'Arabic text not loaded yet.'}
+                </p>
+                {onRetryArabic && (
+                  <button
+                    type="button"
+                    onClick={onRetryArabic}
+                    className="px-3 py-1 rounded-full bg-[#146c43] text-white text-xs font-semibold hover:bg-[#105736] shrink-0"
+                  >
+                    {ui.retryBtn}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           {ayah.latin && (

@@ -38,6 +38,7 @@ interface RtlHighlightedAyahProps {
   verseText: string;
   isPlaying: boolean;
   progress: number;
+  activeWordIndex?: number;
   ayahNumberInSurah: number;
   ayahCircleAriaLabel: string;
   fontSize: number;
@@ -50,6 +51,7 @@ export const RtlHighlightedAyah: React.FC<RtlHighlightedAyahProps> = ({
   verseText,
   isPlaying,
   progress,
+  activeWordIndex,
   ayahNumberInSurah,
   ayahCircleAriaLabel,
   fontSize,
@@ -93,7 +95,10 @@ export const RtlHighlightedAyah: React.FC<RtlHighlightedAyahProps> = ({
   const tokens = verseText.trim().split(/(\s+)/);
   const words = tokens.filter((tok) => tok.trim().length > 0);
   const totalWords = Math.max(1, words.length);
-  const activeWordIdx = Math.min(totalWords - 1, Math.floor(clampedProgress * totalWords));
+  const activeWordIdx =
+    typeof activeWordIndex === 'number' && Number.isFinite(activeWordIndex)
+      ? Math.max(0, Math.min(totalWords - 1, Math.floor(activeWordIndex)))
+      : Math.min(totalWords - 1, Math.floor(clampedProgress * totalWords));
 
   let currentWordCounter = -1;
   const fillWidth = Math.max(4, Math.round(clampedProgress * 100));

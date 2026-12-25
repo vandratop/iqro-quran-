@@ -17,7 +17,9 @@ import {
 } from '../../utils/mushafSettings';
 import { formatHonorifics } from '../../utils/honorifics';
 import { getMushafUI } from '../../utils/mushafI18n';
+import { BISMILLAH_DISPLAY_AR, stripLeadingBismillah } from '../../utils/quranText';
 import { useTheme } from '../../contexts/ThemeContext';
+import { SurahOrnamentBanner } from './SurahOrnamentBanner';
 
 interface MushafFullPagesViewProps {
   mode: 'arabic' | 'translation';
@@ -27,12 +29,11 @@ interface MushafFullPagesViewProps {
   translationLabel?: string;
   settings: MushafSettingsState;
   activePlayingAyahNumber?: number | null;
-  onAyahClick: (ayah: QuranPageAyah, translationText?: string) => void;
+  onAyahClick: (ayah: QuranPageAyah, translationText?: string, arabicMissing?: boolean) => void;
   languageCode?: string;
 }
 
-const BISMILLAH_PREFIX = 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ';
-const BISMILLAH_CLEAN = 'بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ';
+// Bismillah display & Unicode-safe stripping live in utils/quranText.ts
 
 function groupAyahsBySurah(ayahs: QuranPageAyah[]) {
   const groups: Array<{ surah: QuranPageAyah['surah']; ayahs: QuranPageAyah[] }> = [];
@@ -70,6 +71,7 @@ export const MushafFullPagesView: React.FC<MushafFullPagesViewProps> = ({
   const [visibleCount, setVisibleCount] = useState(6);
   const [loadedPages, setLoadedPages] = useState<Record<number, QuranPageResponse>>({});
   const [arabicLookup, setArabicLookup] = useState<Record<number, QuranPageAyah>>({});
+  const [arabicFailedPages, setArabicFailedPages] = useState<Record<number, boolean>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -77,6 +79,7 @@ export const MushafFullPagesView: React.FC<MushafFullPagesViewProps> = ({
     setVisibleCount(6);
     setLoadedPages({});
     setArabicLookup({});
+    setArabicFailedPages({});
   }, [scopeType, scopeNumber, mode, translationEdition]);
 
   const pagesToFetch = allPages.slice(0, visibleCount);
@@ -120,6 +123,17 @@ export const MushafFullPagesView: React.FC<MushafFullPagesViewProps> = ({
             }
             return next;
           });
+          setArabicFailedPages((prev) => {
+            const next = { ...prev };
+            for (const r of results) {
+              if (r.arRes?.ayahs?.length) {
+                delete next[r.pageNum];
+              } else {
+                next[r.pageNum] = true;
+              }
+            }
+            return next;
+          });
         }
       })
       .catch((err) => {
@@ -152,7 +166,7 @@ export const MushafFullPagesView: React.FC<MushafFullPagesViewProps> = ({
         };
 
   return (
-    <div className="w-full max-w-3xl mx-auto space-y-6 pb-12">
+    <div className="w-full max-w-3xl lg:max-w-4xl 2xl:max-w-5xl mx-auto space-y-5 pb-12">
       {/* Subtle scope summary line */}
       <div className="flex items-center justify-between gap-2 px-1 text-xs font-medium text-slate-500 dark:text-slate-400">
         <span>
@@ -206,7 +220,7 @@ export const MushafFullPagesView: React.FC<MushafFullPagesViewProps> = ({
           <article
             key={`page-${pageNum}-${mode}`}
             aria-label={`${ui.pageLabel} ${pageNum}`}
-            className={`rounded-[22px] sm:rounded-[26px] border px-4 sm:px-8 py-5 sm:py-7 space-y-5 transition-colors ${
+            className={`rounded-[20px] sm:rounded-[26px] border px-3.5 sm:px-7 md:px-9 py-4 sm:py-6 space-y-3.5 transition-colors ${
               isDarkGlobal
                 ? 'bg-slate-900 border-slate-700 text-slate-100'
                 : isSepia
@@ -245,29 +259,33 @@ export const MushafFullPagesView: React.FC<MushafFullPagesViewProps> = ({
               const surahLatinTitle =
                 SURAH_META_MAP[group.surah.number]?.latinName || group.surah.englishName;
 
+              const isClassicFatihah = pageNum === 1 && group.surah.number === 1;
+              const isClassicBaqarah = pageNum === 2 && group.surah.number === 2;
+
               return (
-                <div key={`${pageNum}-${group.surah.number}`} className="space-y-4">
+                <div key={`${pageNum}-${group.surah.number}`} className="space-y-2">
                   {startsAtBeginning && mode === 'arabic' && (
                     <>
-                      <div className="mushaf-surah-banner rounded-xl py-2 px-4 text-center">
-                        <span
-                          dir="rtl"
-                          lang="ar"
-                          className="font-mushaf-amiri text-[24px] sm:text-[28px] leading-snug text-[#0f3d28] dark:text-emerald-200"
-                        >
-                          {surahArabicTitle}
-                        </span>
-                      </div>
+                      <SurahOrnamentBanner
+                        arabicTitle={surahArabicTitle}
+                        accentColor={isDarkGlobal ? '#15803d' : isSepia ? '#14532d' : '#0f6e44'}
+                        className="mt-1 mb-1"
+                      />
                       {group.surah.number !== 1 && group.surah.number !== 9 && (
                         <p
                           dir="rtl"
                           lang="ar"
-                          className={`${fontClass} text-center text-[24px] sm:text-[28px] leading-[1.8] ${
-                            isDarkGlobal ? 'text-slate-100' : isSepia ? 'text-[#2b2116]' : ''
+                          className={`${fontClass} text-center leading-[1.6] ${
+                            isClassicBaqarah ? 'opacity-60' : 'opacity-90'
+                          } ${
+                            isDarkGlobal ? 'text-slate-200' : isSepia ? 'text-[#3c2f20]' : ''
                           }`}
-                          style={!isDarkGlobal && !isSepia ? { color: softTheme.ink } : undefined}
+                          style={{
+                            fontSize: `${Math.max(20, Math.min(30, arabicPx - 4))}px`,
+                            ...(!isDarkGlobal && !isSepia ? { color: softTheme.ink } : undefined),
+                          }}
                         >
-                          {BISMILLAH_CLEAN}
+                          {BISMILLAH_DISPLAY_AR}
                         </p>
                       )}
                     </>
@@ -290,24 +308,28 @@ export const MushafFullPagesView: React.FC<MushafFullPagesViewProps> = ({
                     <p
                       dir="rtl"
                       lang="ar"
-                      className={`${fontClass} text-justify [text-align-last:center] leading-[2.4] sm:leading-[2.55] ${
+                      className={`${fontClass} text-center ${
+                        isClassicFatihah || isClassicBaqarah
+                          ? 'leading-[2.25] sm:leading-[2.4] max-w-[600px] mx-auto'
+                          : 'leading-[2.15] sm:leading-[2.3]'
+                      } ${
                         isDarkGlobal ? 'text-slate-100' : isSepia ? 'text-[#241a10]' : ''
                       }`}
                       style={{
-                        fontSize: `${arabicPx}px`,
+                        fontSize: `${
+                          isClassicFatihah
+                            ? Math.max(24, Math.min(44, arabicPx + 2))
+                            : arabicPx
+                        }px`,
                         ...(!isDarkGlobal && !isSepia ? { color: softTheme.ink } : undefined),
                       }}
                     >
                       {group.ayahs.map((ayah) => {
-                        let verseText = ayah.text;
-                        if (
-                          ayah.numberInSurah === 1 &&
-                          group.surah.number !== 1 &&
-                          group.surah.number !== 9 &&
-                          verseText.startsWith(BISMILLAH_PREFIX)
-                        ) {
-                          verseText = verseText.slice(BISMILLAH_PREFIX.length).trim();
-                        }
+                        const verseText = stripLeadingBismillah(
+                          ayah.text,
+                          group.surah.number,
+                          ayah.numberInSurah
+                        );
                         const isActive = activePlayingAyahNumber === ayah.number;
                         return (
                           <React.Fragment key={ayah.number}>
@@ -321,9 +343,9 @@ export const MushafFullPagesView: React.FC<MushafFullPagesViewProps> = ({
                                   onAyahClick(ayah);
                                 }
                               }}
-                              className={`rounded-lg px-0.5 cursor-pointer transition-colors ${
+                              className={`rounded cursor-pointer transition-colors ${
                                 isActive
-                                  ? 'bg-emerald-200/80 dark:bg-emerald-800/50 ring-1 ring-[#146c43]/40'
+                                  ? 'bg-emerald-200/80 dark:bg-emerald-800/50'
                                   : 'hover:bg-black/5 dark:hover:bg-emerald-900/30'
                               }`}
                             >
@@ -344,17 +366,47 @@ export const MushafFullPagesView: React.FC<MushafFullPagesViewProps> = ({
                       {group.ayahs.map((ayah) => {
                         const formatted = formatHonorifics(ayah.text);
                         const isActive = activePlayingAyahNumber === ayah.number;
-                        const arabicAyahObj = arabicLookup[ayah.number] || ayah;
+                        const matchedArabic = arabicLookup[ayah.number];
+                        // Bug C safeguard: NEVER pass translation text inside `ayah.text` when Arabic lookup is missing
+                        const safeArabicPayload: QuranPageAyah = matchedArabic || {
+                          ...ayah,
+                          text: '',
+                        };
+                        const isArabicMissing = !matchedArabic;
+                        const pageArabicFailed = Boolean(arabicFailedPages[pageNum]);
+
+                        const handleRetryArabicPage = (e: React.MouseEvent) => {
+                          e.stopPropagation();
+                          void fetchQuranPage(pageNum, 'quran-uthmani')
+                            .then((arRes) => {
+                              if (arRes?.ayahs?.length) {
+                                setArabicLookup((prev) => {
+                                  const next = { ...prev };
+                                  for (const a of arRes.ayahs) next[a.number] = a;
+                                  return next;
+                                });
+                                setArabicFailedPages((prev) => {
+                                  const next = { ...prev };
+                                  delete next[pageNum];
+                                  return next;
+                                });
+                              }
+                            })
+                            .catch(() => {
+                              setArabicFailedPages((prev) => ({ ...prev, [pageNum]: true }));
+                            });
+                        };
+
                         return (
                           <div
                             key={ayah.number}
                             role="button"
                             tabIndex={0}
-                            onClick={() => onAyahClick(arabicAyahObj, ayah.text)}
+                            onClick={() => onAyahClick(safeArabicPayload, ayah.text, isArabicMissing)}
                             onKeyDown={(e) => {
                               if (e.key === 'Enter' || e.key === ' ') {
                                 e.preventDefault();
-                                onAyahClick(arabicAyahObj, ayah.text);
+                                onAyahClick(safeArabicPayload, ayah.text, isArabicMissing);
                               }
                             }}
                             className={`flex items-start gap-3 p-3 rounded-xl cursor-pointer transition-colors border ${
@@ -369,14 +421,25 @@ export const MushafFullPagesView: React.FC<MushafFullPagesViewProps> = ({
                             >
                               {group.surah.number}:{ayah.numberInSurah}
                             </span>
-                            <p
-                              className={`leading-relaxed flex-1 ${
-                                isDarkGlobal ? 'text-slate-200' : isSepia ? 'text-[#2b2116]' : ''
-                              }`}
-                              style={!isDarkGlobal && !isSepia ? { color: softTheme.ink } : undefined}
-                            >
-                              {formatted}
-                            </p>
+                            <div className="flex-1 space-y-1.5">
+                              <p
+                                className={`leading-relaxed ${
+                                  isDarkGlobal ? 'text-slate-200' : isSepia ? 'text-[#2b2116]' : ''
+                                }`}
+                                style={!isDarkGlobal && !isSepia ? { color: softTheme.ink } : undefined}
+                              >
+                                {formatted}
+                              </p>
+                              {isArabicMissing && pageArabicFailed && (
+                                <button
+                                  type="button"
+                                  onClick={handleRetryArabicPage}
+                                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300 underline hover:opacity-80"
+                                >
+                                  {ui.retryBtn} (Teks Arab)
+                                </button>
+                              )}
+                            </div>
                           </div>
                         );
                       })}
@@ -416,6 +479,13 @@ export const MushafFullPagesView: React.FC<MushafFullPagesViewProps> = ({
           </button>
         </div>
       )}
+
+      {/* Subtle edition & source credibility caption */}
+      <p className="text-center text-[10px] sm:text-[11px] text-slate-500/85 dark:text-slate-400/85 px-2">
+        {mode === 'arabic'
+          ? `Teks: ${loadedPages[pagesToFetch[0]]?._sourceLabel || 'Uthmani'} · Audio: Mp3Quran.net`
+          : `Teks: Uthmani · Terjemahan: ${loadedPages[pagesToFetch[0]]?._sourceLabel || resolvedTranslationLabel} · Audio: Mp3Quran.net`}
+      </p>
     </div>
   );
 };

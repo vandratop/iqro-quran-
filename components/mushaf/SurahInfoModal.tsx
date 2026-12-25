@@ -12,7 +12,7 @@ import {
   fetchTafsirEnc,
   QuranComChapterInfo,
 } from '../../services/quranService';
-import { getDefaultTafsirLanguageKey } from '../../data/tafsirCatalog';
+import { getExactTafsirLanguageKey } from '../../data/tafsirCatalog';
 import { MushafTafsirId, stripHtmlToParagraphs } from '../../utils/mushafSettings';
 import { getMushafUI } from '../../utils/mushafI18n';
 
@@ -61,9 +61,10 @@ export const SurahInfoModal: React.FC<SurahInfoModalProps> = ({
     setOpenAccordion(null);
 
     const loadTafsirSnippet = async (): Promise<{ text: string; resourceName: string } | null> => {
+      const lang = (languageCode || 'en').toLowerCase().split('-')[0];
       try {
-        if (tafsirSource === 'jalalayn') {
-          const edition = languageCode?.toLowerCase().startsWith('ar') ? 'ar.jalalayn' : 'id.jalalayn';
+        if (tafsirSource === 'jalalayn' && (lang === 'ar' || lang === 'id' || lang === 'ms')) {
+          const edition = lang === 'ar' ? 'ar.jalalayn' : 'id.jalalayn';
           const res = await fetchTafsir(surahNumber, edition);
           const ayahs = Array.isArray(res?.ayahs) ? res.ayahs : [];
           const found = ayahs.find((a: { numberInSurah?: number; text?: string }) => a.numberInSurah === activeAyahInSurah);
@@ -71,14 +72,20 @@ export const SurahInfoModal: React.FC<SurahInfoModalProps> = ({
             return { text: found.text, resourceName: selectedTafsirMeta.label };
           }
         } else {
-          const langKey = getDefaultTafsirLanguageKey(tafsirSource, languageCode || 'id');
-          if (langKey) {
-            const res = await fetchTafsirEnc(langKey, surahNumber);
+          const exactKey =
+            (tafsirSource !== 'jalalayn' ? getExactTafsirLanguageKey(tafsirSource, lang) : null) ||
+            getExactTafsirLanguageKey('mokhtasar', lang) ||
+            getExactTafsirLanguageKey('saadi', lang);
+          if (exactKey) {
+            const res = await fetchTafsirEnc(exactKey, surahNumber);
             const entry = res?.entries?.find(
               (e) => activeAyahInSurah >= e.fromAyah && activeAyahInSurah <= e.toAyah
             );
             if (entry?.text) {
-              return { text: entry.text, resourceName: selectedTafsirMeta.label };
+              const label = exactKey.includes('saadi')
+                ? 'Tafsir Al-Saadi'
+                : 'Tafsir Al-Mukhtasar';
+              return { text: entry.text, resourceName: label };
             }
           }
         }

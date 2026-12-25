@@ -57,7 +57,7 @@ export const FloatingMurotalPlayer: React.FC<FloatingMurotalPlayerProps> = ({
   const pct = Math.max(0, Math.min(100, Math.round(progress * 100)));
 
   return (
-    <div className="fixed bottom-[88px] md:bottom-6 left-1/2 -translate-x-1/2 z-[60] w-[calc(100%-24px)] max-w-[420px] animate-fade-in">
+    <div className="fixed bottom-[88px] md:bottom-6 left-3 sm:left-5 md:left-60 lg:left-[272px] z-[60] w-[calc(100%-24px)] max-w-[390px] animate-fade-in">
       {menuOpen && (
         <div className="mb-2 p-2.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-1">

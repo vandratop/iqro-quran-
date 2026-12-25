@@ -15,7 +15,9 @@ import {
   renderTajwidArabic,
 } from '../../utils/mushafSettings';
 import { getMushafUI } from '../../utils/mushafI18n';
+import { BISMILLAH_DISPLAY_AR, stripLeadingBismillah } from '../../utils/quranText';
 import { useTheme } from '../../contexts/ThemeContext';
+import { SurahOrnamentBanner } from './SurahOrnamentBanner';
 
 interface MushafFlipbookViewProps {
   currentPage: number;
@@ -25,9 +27,6 @@ interface MushafFlipbookViewProps {
   onAyahClick: (ayah: QuranPageAyah) => void;
   languageCode?: string;
 }
-
-const BISMILLAH_PREFIX = 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ';
-const BISMILLAH_CLEAN = 'بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ';
 
 function groupAyahsBySurah(ayahs: QuranPageAyah[]): Array<{
   surah: QuranPageAyah['surah'];
@@ -87,7 +86,6 @@ export const MushafFlipbookView: React.FC<MushafFlipbookViewProps> = ({
       .then((res) => {
         if (!cancelled) {
           setPageData(res);
-          // Warm adjacent pages in cache for instant flip feel
           if (currentPage < 604) void fetchQuranPage(currentPage + 1, 'quran-uthmani').catch(() => undefined);
           if (currentPage > 1) void fetchQuranPage(currentPage - 1, 'quran-uthmani').catch(() => undefined);
         }
@@ -106,8 +104,6 @@ export const MushafFlipbookView: React.FC<MushafFlipbookViewProps> = ({
     };
   }, [currentPage, ui.retryBtn]);
 
-  // True Arabic Mushaf RTL reading order: spine on RIGHT, Al-Fatihah (1) -> An-Nas (604)
-  // NEXT peels left edge toward right; PREV unfolds right back toward left.
   const triggerFlip = useCallback(
     (direction: 'next' | 'prev') => {
       const targetPage = direction === 'next' ? currentPage + 1 : currentPage - 1;
@@ -129,8 +125,6 @@ export const MushafFlipbookView: React.FC<MushafFlipbookViewProps> = ({
     [currentPage, onPageChange, pageData, settings.pageFlipSound]
   );
 
-  // Touch swipe detection (supports top, middle, and bottom zones of the page)
-  // RTL Mushaf: swipe right (dx > 0) -> next page; swipe left (dx < 0) -> previous page
   const handleTouchStart = (e: React.TouchEvent) => {
     const touch = e.touches[0];
     if (!touch) return;
@@ -156,7 +150,6 @@ export const MushafFlipbookView: React.FC<MushafFlipbookViewProps> = ({
     }
   };
 
-  // Keyboard arrow support (RTL Mushaf: ArrowLeft = next, ArrowRight = previous)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (
@@ -174,7 +167,9 @@ export const MushafFlipbookView: React.FC<MushafFlipbookViewProps> = ({
   }, [triggerFlip]);
 
   const fontClass = getMushafFontClass(settings.fontFamily);
-  const arabicPx = Math.max(24, Math.min(44, getArabicFontPxFromLevel(settings.arabicFontSizeLevel) - 2));
+  const rawArabicPx = getArabicFontPxFromLevel(settings.arabicFontSizeLevel);
+  // Keep font scaling crisp and balanced across mobile, tablet, desktop & SmartTV
+  const arabicPx = Math.max(22, Math.min(46, rawArabicPx - 2));
   const isSepia = settings.readingTheme === 'sepia' && !isDarkGlobal;
 
   const pageSurfaceStyle: React.CSSProperties | undefined =
@@ -186,6 +181,8 @@ export const MushafFlipbookView: React.FC<MushafFlipbookViewProps> = ({
           color: softTheme.ink,
         };
 
+  const bannerAccent = isDarkGlobal ? '#15803d' : isSepia ? '#14532d' : '#0f6e44';
+
   const renderPageContent = (data: QuranPageResponse, interactive = true) => {
     const groups = groupAyahsBySurah(data.ayahs || []);
     const firstAyah = data.ayahs?.[0];
@@ -195,9 +192,11 @@ export const MushafFlipbookView: React.FC<MushafFlipbookViewProps> = ({
       firstSurahMeta?.latinName || firstAyah?.surah.englishName || ''
     ).toUpperCase();
 
+    const isOpeningClassicPage = data.number === 1 || data.number === 2;
+
     return (
       <div
-        className={`relative rounded-[20px] sm:rounded-[26px] overflow-hidden flex flex-col justify-between min-h-[62dvh] sm:min-h-[70dvh] px-4 sm:px-8 py-5 sm:py-7 border transition-colors ${
+        className={`relative rounded-[20px] sm:rounded-[26px] overflow-hidden flex flex-col px-3.5 sm:px-7 md:px-9 py-4 sm:py-6 border transition-colors ${
           isDarkGlobal
             ? 'bg-slate-900 border-slate-700 text-slate-100'
             : isSepia
@@ -208,13 +207,13 @@ export const MushafFlipbookView: React.FC<MushafFlipbookViewProps> = ({
       >
         {/* RTL printed-book spine shadow always grounded on the right edge */}
         <div
-          className="pointer-events-none absolute inset-y-0 right-0 w-7 mushaf-spine-shadow-right"
+          className="pointer-events-none absolute inset-y-0 right-0 w-6 mushaf-spine-shadow-right"
           aria-hidden="true"
         />
 
         {/* Top Page Meta Strip */}
         <div
-          className="flex items-center justify-between gap-2 pb-3 mb-3 border-b text-[11px] sm:text-xs font-semibold tracking-wider uppercase"
+          className="flex items-center justify-between gap-2 pb-2.5 mb-3 border-b text-[10.5px] sm:text-xs font-semibold tracking-wider uppercase"
           style={
             !isDarkGlobal && !isSepia
               ? { borderColor: softTheme.border, color: softTheme.muted }
@@ -235,50 +234,61 @@ export const MushafFlipbookView: React.FC<MushafFlipbookViewProps> = ({
           </span>
         </div>
 
-        {/* Arabic-Only Body (Mushaf Print Flow) */}
-        <div className="flex-1 flex flex-col justify-center space-y-5 my-2">
+        {/* Arabic-Only Body (Mushaf Print Flow with natural compact spacing) */}
+        <div
+          className={`flex flex-col ${
+            isOpeningClassicPage ? 'justify-center py-2 sm:py-4' : 'justify-start'
+          } space-y-3.5`}
+        >
           {groups.map((group) => {
             const startsAtBeginning = group.ayahs[0]?.numberInSurah === 1;
             const showBasmalah =
               startsAtBeginning && group.surah.number !== 1 && group.surah.number !== 9;
+            const isClassicFatihah = data.number === 1 && group.surah.number === 1;
+            const isClassicBaqarah = data.number === 2 && group.surah.number === 2;
             const surahArabicTitle =
               SURAH_META_MAP[group.surah.number]?.arabicName || group.surah.name;
 
             return (
-              <div key={`${data.number}-${group.surah.number}`} className="space-y-4">
+              <div key={`${data.number}-${group.surah.number}`} className="space-y-2">
                 {startsAtBeginning && (
-                  <div className="mushaf-surah-banner rounded-xl py-2 px-4 text-center">
-                    <span
-                      dir="rtl"
-                      lang="ar"
-                      className="font-mushaf-amiri text-[24px] sm:text-[28px] leading-snug text-[#0f3d28] dark:text-emerald-200"
-                    >
-                      {surahArabicTitle}
-                    </span>
-                  </div>
+                  <SurahOrnamentBanner
+                    arabicTitle={surahArabicTitle}
+                    accentColor={bannerAccent}
+                    className={isOpeningClassicPage ? 'mb-2' : 'mt-1 mb-1'}
+                  />
                 )}
 
                 {showBasmalah && (
                   <p
                     dir="rtl"
                     lang="ar"
-                    className={`${fontClass} text-center text-[24px] sm:text-[28px] leading-[1.8] ${
+                    className={`${fontClass} text-center leading-[1.6] ${
+                      isClassicBaqarah ? 'opacity-60' : 'opacity-90'
+                    } ${
                       isDarkGlobal
-                        ? 'text-slate-100'
+                        ? 'text-slate-200'
                         : isSepia
-                        ? 'text-[#2b2116]'
+                        ? 'text-[#3c2f20]'
                         : ''
                     }`}
-                    style={!isDarkGlobal && !isSepia ? { color: softTheme.ink } : undefined}
+                    style={{
+                      fontSize: `${Math.max(20, Math.min(30, arabicPx - 4))}px`,
+                      ...(!isDarkGlobal && !isSepia ? { color: softTheme.ink } : undefined),
+                    }}
                   >
-                    {BISMILLAH_CLEAN}
+                    {BISMILLAH_DISPLAY_AR}
                   </p>
                 )}
 
                 <p
                   dir="rtl"
                   lang="ar"
-                  className={`${fontClass} text-justify [text-align-last:center] leading-[2.35] sm:leading-[2.5] ${
+                  className={`${fontClass} text-center ${
+                    isClassicFatihah || isClassicBaqarah
+                      ? 'leading-[2.25] sm:leading-[2.4] max-w-[600px] mx-auto'
+                      : 'leading-[2.15] sm:leading-[2.3]'
+                  } ${
                     isDarkGlobal
                       ? 'text-slate-100'
                       : isSepia
@@ -286,20 +296,20 @@ export const MushafFlipbookView: React.FC<MushafFlipbookViewProps> = ({
                       : ''
                   }`}
                   style={{
-                    fontSize: `${arabicPx}px`,
+                    fontSize: `${
+                      isClassicFatihah
+                        ? Math.max(24, Math.min(44, arabicPx + 2))
+                        : arabicPx
+                    }px`,
                     ...(!isDarkGlobal && !isSepia ? { color: softTheme.ink } : undefined),
                   }}
                 >
                   {group.ayahs.map((ayah) => {
-                    let verseText = ayah.text;
-                    if (
-                      ayah.numberInSurah === 1 &&
-                      group.surah.number !== 1 &&
-                      group.surah.number !== 9 &&
-                      verseText.startsWith(BISMILLAH_PREFIX)
-                    ) {
-                      verseText = verseText.slice(BISMILLAH_PREFIX.length).trim();
-                    }
+                    const verseText = stripLeadingBismillah(
+                      ayah.text,
+                      group.surah.number,
+                      ayah.numberInSurah
+                    );
                     const isActive = activePlayingAyahNumber === ayah.number;
                     return (
                       <React.Fragment key={ayah.number}>
@@ -317,9 +327,9 @@ export const MushafFlipbookView: React.FC<MushafFlipbookViewProps> = ({
                               onAyahClick(ayah);
                             }
                           }}
-                          className={`rounded-lg px-0.5 transition-colors cursor-pointer ${
+                          className={`rounded transition-colors cursor-pointer ${
                             isActive
-                              ? 'bg-emerald-200/80 dark:bg-emerald-800/50 ring-1 ring-[#146c43]/40'
+                              ? 'bg-emerald-200/80 dark:bg-emerald-800/50'
                               : 'hover:bg-black/5 dark:hover:bg-emerald-900/30'
                           }`}
                         >
@@ -342,9 +352,9 @@ export const MushafFlipbookView: React.FC<MushafFlipbookViewProps> = ({
           })}
         </div>
 
-        {/* Bottom Page Number Footer */}
+        {/* Minimal Page Footer inside page card */}
         <div
-          className="pt-3 mt-3 border-t flex items-center justify-between gap-2 text-[11px] font-medium"
+          className="pt-2.5 mt-4 border-t flex items-center justify-between gap-2 text-[11px] font-medium"
           style={
             !isDarkGlobal && !isSepia
               ? { borderColor: softTheme.border, color: softTheme.muted }
@@ -358,7 +368,7 @@ export const MushafFlipbookView: React.FC<MushafFlipbookViewProps> = ({
             className="px-2.5 py-0.5 rounded-full bg-black/5 dark:bg-slate-800 font-bold tabular-nums shrink-0"
             style={!isDarkGlobal && !isSepia ? { color: softTheme.accent } : undefined}
           >
-            {data.number} / 604
+            {data.number}
           </span>
         </div>
       </div>
@@ -366,7 +376,7 @@ export const MushafFlipbookView: React.FC<MushafFlipbookViewProps> = ({
   };
 
   return (
-    <div className="w-full max-w-3xl mx-auto space-y-4">
+    <div className="w-full max-w-3xl lg:max-w-4xl 2xl:max-w-5xl mx-auto space-y-3.5">
       {/* Book Stage */}
       <div
         className="mushaf-book-stage relative select-none"
@@ -410,7 +420,7 @@ export const MushafFlipbookView: React.FC<MushafFlipbookViewProps> = ({
         {/* Active Page */}
         {loading && !pageData ? (
           <div
-            className="min-h-[60dvh] rounded-[24px] bg-[#fbfcf9] dark:bg-slate-900 border border-[#d9e5dd] dark:border-slate-700 flex flex-col items-center justify-center gap-3 p-8"
+            className="min-h-[48dvh] rounded-[24px] bg-[#fbfcf9] dark:bg-slate-900 border border-[#d9e5dd] dark:border-slate-700 flex flex-col items-center justify-center gap-3 p-8"
             style={pageSurfaceStyle}
           >
             <Loader2 className="animate-spin text-[#146c43]" size={40} />
@@ -419,7 +429,7 @@ export const MushafFlipbookView: React.FC<MushafFlipbookViewProps> = ({
             </p>
           </div>
         ) : error ? (
-          <div className="min-h-[45dvh] rounded-[24px] bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-900 p-8 flex flex-col items-center justify-center text-center gap-3">
+          <div className="min-h-[38dvh] rounded-[24px] bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-900 p-8 flex flex-col items-center justify-center text-center gap-3">
             <p className="text-sm font-semibold text-rose-700 dark:text-rose-400">{error}</p>
             <button
               type="button"
@@ -438,33 +448,31 @@ export const MushafFlipbookView: React.FC<MushafFlipbookViewProps> = ({
         )}
       </div>
 
-      {/* Flipbook RTL Page Turn Controls Bar: Next on LEFT, Previous on RIGHT */}
-      <div className="flex items-center justify-between gap-3 px-2">
+      {/* Clean Flipbook Footer: Next on LEFT, Previous on RIGHT (no Page X of 604 or An-Nas <- Al-Fatihah text) */}
+      <div className="flex items-center justify-between gap-3 px-1">
         <button
           type="button"
           onClick={() => triggerFlip('next')}
           disabled={currentPage >= 604}
-          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-[#146c43] text-white text-sm font-semibold hover:bg-[#105736] disabled:opacity-40 transition-all shadow-sm"
+          className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#146c43] text-white text-sm font-semibold hover:bg-[#105736] disabled:opacity-40 transition-all shadow-sm"
         >
           <ChevronLeft size={17} /> {ui.nextPage}
         </button>
-
-        <div className="text-center">
-          <p className="text-xs font-bold text-[#146c43] dark:text-emerald-400 tabular-nums">
-            {ui.pageOfTotal.replace('{page}', String(currentPage))}
-          </p>
-          <p className="text-[11px] text-slate-400">An-Nās ← Al-Fātihah</p>
-        </div>
 
         <button
           type="button"
           onClick={() => triggerFlip('prev')}
           disabled={currentPage <= 1}
-          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full border border-[#d9e5dd] dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-semibold text-slate-800 dark:text-slate-100 hover:border-[#146c43] disabled:opacity-40 transition-all shadow-sm"
+          className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full border border-[#d9e5dd] dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-semibold text-slate-800 dark:text-slate-100 hover:border-[#146c43] disabled:opacity-40 transition-all shadow-sm"
         >
           {ui.previousPage} <ChevronRight size={17} />
         </button>
       </div>
+
+      {/* Subtle edition & source credibility caption */}
+      <p className="text-center text-[10px] sm:text-[11px] text-slate-500/85 dark:text-slate-400/85 px-2">
+        {pageData?._sourceLabel || 'Uthmani'} · Audio: Mp3Quran.net
+      </p>
     </div>
   );
 };

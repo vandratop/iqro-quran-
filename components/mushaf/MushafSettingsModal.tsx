@@ -3,6 +3,7 @@ import {
   X,
   ChevronRight,
   ChevronDown,
+  ChevronUp,
   Sun,
   Moon,
   BookOpen,
@@ -12,6 +13,7 @@ import {
   Check,
   Palette,
 } from 'lucide-react';
+import { TAJWID_8_RULES } from './TajwidInfoModal';
 import {
   MUSHAF_FONT_OPTIONS,
   MUSHAF_TAFSIR_OPTIONS,
@@ -66,6 +68,7 @@ export const MushafSettingsModal: React.FC<MushafSettingsModalProps> = ({
   const [activeTab, setActiveTab] = useState<SettingsTab>('arab');
   const [isQoriPickerOpen, setIsQoriPickerOpen] = useState(false);
   const [isTafsirPickerOpen, setIsTafsirPickerOpen] = useState(false);
+  const [isTajwidGuideOpen, setIsTajwidGuideOpen] = useState(false);
 
   if (!isOpen) return null;
 
@@ -321,11 +324,56 @@ export const MushafSettingsModal: React.FC<MushafSettingsModalProps> = ({
                     {ui.scriptTajwid}
                   </button>
                 </div>
-                {settings.scriptMode === 'tajwid' && (
-                  <p className="text-xs text-slate-500 dark:text-slate-400 px-1">
-                    {ui.tajwidHint}
-                  </p>
-                )}
+                {/* Inline 8-Color Tajwid Guide Panel (exact Screenshot 3 design) */}
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/60 overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => setIsTajwidGuideOpen((v) => !v)}
+                    aria-expanded={isTajwidGuideOpen}
+                    className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-xs sm:text-[13px] font-bold text-slate-900 dark:text-white whitespace-nowrap">
+                        {ui.tajwidColorsHeading}
+                      </span>
+                      <span className="inline-flex items-center gap-1 shrink-0" aria-hidden="true">
+                        {TAJWID_8_RULES.map((rule) => (
+                          <span
+                            key={rule.id}
+                            className="w-2.5 h-2.5 rounded-full"
+                            style={{ backgroundColor: rule.hex }}
+                          />
+                        ))}
+                      </span>
+                    </div>
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400 shrink-0">
+                      {isTajwidGuideOpen ? ui.tajwidHideLabel : ui.tajwidShowLabel}
+                      {isTajwidGuideOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                    </span>
+                  </button>
+
+                  {isTajwidGuideOpen && (
+                    <div className="px-4 py-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+                      {TAJWID_8_RULES.map((rule) => (
+                        <div key={rule.id} className="flex items-start gap-2.5">
+                          <span
+                            className="w-3 h-3 rounded-full shrink-0 mt-1"
+                            style={{ backgroundColor: rule.hex }}
+                            aria-hidden="true"
+                          />
+                          <div className="min-w-0">
+                            <p className="text-[13px] font-semibold text-slate-900 dark:text-white leading-snug">
+                              {ui[rule.titleKey]}
+                            </p>
+                            <p className="text-[11.5px] text-slate-500 dark:text-slate-400 leading-snug">
+                              {ui[rule.descKey]}
+                            </p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
 
               <div className="flex items-center justify-between gap-4">
