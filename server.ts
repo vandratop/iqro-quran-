@@ -116,7 +116,7 @@ async function startServer() {
   const ALLOWED_APP_ORIGINS = [
     "https://ais-dev-ta2o5ktyg7fohr4re762dm-121152400361.asia-east1.run.app",
     "https://ais-pre-ta2o5ktyg7fohr4re762dm-121152400361.asia-east1.run.app",
-    "https://iqroalquran.vercel.app",
+    "https://iqroquran.online",
   ];
   const ALLOWED_APP_ORIGINS_STR = ALLOWED_APP_ORIGINS.join(" ");
 
@@ -141,7 +141,7 @@ async function startServer() {
       "Content-Security-Policy",
       [
         `frame-ancestors 'self' https://*.pinet.com https://*.minepi.com https://aistudio.google.com https://*.google.com https://*.googleusercontent.com ${ALLOWED_APP_ORIGINS_STR}`,
-        `connect-src 'self' ws: wss: https://socialchain.app https://sdk.minepi.com https://*.minepi.com https://*.pinet.com https://*.googleapis.com https://googleapis.com https://apis.google.com https://accounts.google.com https://www.google.com https://www.googletagmanager.com https://www.google-analytics.com https://*.google-analytics.com https://*.gstatic.com https://*.firebaseapp.com https://*.firebaseio.com https://*.firebase.com https://*.firebasestorage.app https://firebasestorage.googleapis.com ${ALLOWED_APP_ORIGINS_STR} https://api.alquran.cloud https://cdn.islamic.network https://everyayah.com https://www.mp3quran.net https://mp3quran.net https://*.mp3quran.net https://win.holol.com https://esm.sh https://raw.githubusercontent.com https://github.com https://fonts.googleapis.com https://fonts.gstatic.com`,
+        `connect-src 'self' ws: wss: https://socialchain.app https://sdk.minepi.com https://*.minepi.com https://*.pinet.com https://*.googleapis.com https://googleapis.com https://apis.google.com https://accounts.google.com https://www.google.com https://www.googletagmanager.com https://www.google-analytics.com https://*.google-analytics.com https://*.gstatic.com https://*.firebaseapp.com https://*.firebaseio.com https://*.firebase.com https://*.firebasestorage.app https://firebasestorage.googleapis.com ${ALLOWED_APP_ORIGINS_STR} https://api.alquran.cloud https://api.quran.com https://quranenc.com https://d.quranenc.com https://cdn.islamic.network https://everyayah.com https://api.mp3quran.net https://www.mp3quran.net https://mp3quran.net https://*.mp3quran.net https://win.holol.com https://esm.sh https://raw.githubusercontent.com https://github.com https://fonts.googleapis.com https://fonts.gstatic.com`,
       ].join("; ")
     );
     if (
@@ -195,8 +195,8 @@ async function startServer() {
   app.post("/api/gemini/embed-search", handleEmbedSearchRequest);
   app.post("/api/gemini/chat", handleChatRequest);
 
-  // Quran audio, AlQuran Cloud & Tafsir Enc proxy (unified ESM handler)
-  app.all(/^\/api\/(?:quran-audio|alquran|tafsir-enc)(?:\/.*)?$/, (req, res, next) => {
+  // Quran Foundation OAuth2, audio, AlQuran Cloud & QuranEnc proxy (unified ESM handler)
+  app.all(/^\/api\/(?:quran|quran-audio|alquran|tafsir-enc)(?:\/.*)?$/, (req, res, next) => {
     quranHandler(req, res).catch(next);
   });
 

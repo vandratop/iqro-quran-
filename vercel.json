@@ -9,7 +9,7 @@
         },
         {
           "key": "Content-Security-Policy",
-          "value": "frame-ancestors 'self' https://*.pinet.com https://*.minepi.com https://aistudio.google.com https://*.google.com https://*.googleusercontent.com https://iqroalquran.vercel.app; connect-src 'self' ws: wss: https://socialchain.app https://sdk.minepi.com https://*.minepi.com https://*.pinet.com https://*.googleapis.com https://googleapis.com https://apis.google.com https://accounts.google.com https://www.google.com https://www.googletagmanager.com https://www.google-analytics.com https://*.google-analytics.com https://*.gstatic.com https://*.firebaseapp.com https://*.firebaseio.com https://*.firebase.com https://*.firebasestorage.app https://firebasestorage.googleapis.com https://iqroalquran.vercel.app https://api.alquran.cloud https://api.quran.com https://d.quranenc.com https://cdn.islamic.network https://everyayah.com https://www.mp3quran.net https://mp3quran.net https://*.mp3quran.net https://win.holol.com https://esm.sh https://raw.githubusercontent.com https://github.com https://fonts.googleapis.com https://fonts.gstatic.com"
+          "value": "frame-ancestors 'self' https://*.pinet.com https://*.minepi.com https://aistudio.google.com https://*.google.com https://*.googleusercontent.com https://iqroquran.online; connect-src 'self' ws: wss: https://socialchain.app https://sdk.minepi.com https://*.minepi.com https://*.pinet.com https://*.googleapis.com https://googleapis.com https://apis.google.com https://accounts.google.com https://www.google.com https://www.googletagmanager.com https://www.google-analytics.com https://*.google-analytics.com https://*.gstatic.com https://*.firebaseapp.com https://*.firebaseio.com https://*.firebase.com https://*.firebasestorage.app https://firebasestorage.googleapis.com https://iqroquran.online https://api.alquran.cloud https://api.quran.com https://quranenc.com https://d.quranenc.com https://cdn.islamic.network https://everyayah.com https://api.mp3quran.net https://www.mp3quran.net https://mp3quran.net https://*.mp3quran.net https://win.holol.com https://esm.sh https://raw.githubusercontent.com https://github.com https://fonts.googleapis.com https://fonts.gstatic.com"
         }
       ]
     },
@@ -134,6 +134,14 @@
     {
       "source": "/api/tafsir-enc/:key/:surah",
       "destination": "/api/quran?encKey=:key&encSurah=:surah"
+    },
+    {
+      "source": "/api/quran/foundation/:path*",
+      "destination": "/api/quran?qfPath=:path*"
+    },
+    {
+      "source": "/api/quran/status",
+      "destination": "/api/quran?route=status"
     },
     {
       "source": "/api/quran-audio/:ayahNum",
