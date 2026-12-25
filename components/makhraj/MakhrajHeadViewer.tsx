@@ -1051,12 +1051,12 @@ const MakhrajHeadViewer: React.FC<MakhrajHeadViewerProps> = ({
       <div
         className={`relative w-full bg-[#162d35] overflow-hidden select-none transition-all duration-200 ${
           isCompactFloating
-            ? 'h-[192px] sm:h-[228px] lg:h-auto lg:aspect-[16/9] lg:max-h-[56vh] lg:min-h-[300px]'
+            ? 'h-[28vh] min-h-[152px] max-h-[200px] sm:h-[30vh] sm:max-h-[235px] lg:h-auto lg:aspect-[16/9] lg:max-h-[56vh] lg:min-h-[300px]'
             : renderMode === 'both'
-            ? 'min-h-[360px] md:min-h-[310px] lg:min-h-[370px]'
+            ? 'min-h-[320px] md:min-h-[300px] lg:min-h-[360px]'
             : renderMode === '2d'
-            ? 'aspect-[16/9] min-h-[260px] sm:min-h-[320px] max-h-[44vh] lg:max-h-[58vh]'
-            : 'aspect-[16/9] min-h-[210px] sm:min-h-[280px] max-h-[42vh] sm:max-h-[48vh] lg:max-h-[56vh] 2xl:max-h-[600px]'
+            ? 'aspect-[16/9] min-h-[220px] sm:min-h-[280px] max-h-[36vh] lg:max-h-[56vh]'
+            : 'aspect-[16/9] min-h-[200px] sm:min-h-[260px] max-h-[36vh] sm:max-h-[44vh] lg:max-h-[56vh] 2xl:max-h-[600px]'
         }`}
       >
         {renderMode === 'both' && webglAvailable ? (
