@@ -395,10 +395,10 @@ const Dashboard: React.FC = () => {
         <div className="font-semibold text-slate-700 dark:text-slate-200 text-center sm:text-start">
           © 2026 IQRO Quran Digital ·{' '}
           <a
-            href="mailto:taufikteer@gmail.com"
+            href="mailto:time.to@iqroquran.online"
             className="text-emerald-700 dark:text-emerald-400 hover:underline font-bold"
           >
-            taufikteer@gmail.com
+            time.to@iqroquran.online
           </a>
         </div>
         <nav aria-label="Legal links" className="flex flex-wrap items-center justify-center gap-4">

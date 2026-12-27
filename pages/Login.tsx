@@ -29,7 +29,13 @@ import { useTranslation, languages, TranslationKeys } from '../contexts/Language
 import { usePiAuth } from '../contexts/PiAuthContext';
 import { useFirebase } from '../contexts/FirebaseContext';
 import { useUserAccount } from '../contexts/UserAccountContext';
-import { AccountApiError } from '../services/accountAuthService';
+import {
+  createUserWithEmailAndPassword,
+  sendEmailVerification,
+  signOut as firebaseSignOut,
+} from 'firebase/auth';
+import { auth as firebaseAuth } from '../services/firebase';
+import { AccountApiError, getInMemoryUserToken } from '../services/accountAuthService';
 import {
   queueRegistrationEmail,
   REGISTRATION_EMAIL_SENDER,
@@ -497,6 +503,27 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
         password2: regPassword2,
       });
 
+      let firebaseIdToken: string | null = null;
+      try {
+        const userCredential = await createUserWithEmailAndPassword(
+          firebaseAuth,
+          trimmedEmail,
+          regPassword1
+        );
+        try {
+          await sendEmailVerification(userCredential.user, {
+            url: 'https://www.iqroquran.online/',
+          });
+        } catch (verifyErr) {
+          console.warn('[Register] sendEmailVerification skipped (non-blocking):', verifyErr);
+        }
+        firebaseIdToken = await userCredential.user.getIdToken().catch(() => null);
+        // Keep session clean until the user verifies their email address
+        await firebaseSignOut(firebaseAuth).catch(() => undefined);
+      } catch (fbErr) {
+        console.warn('[Register] Firebase Auth email user sync skipped (non-blocking):', fbErr);
+      }
+
       const emailSubject = t('regEmailSubject' as TranslationKeys);
       const emailBody = t('regEmailBody' as TranslationKeys)
         .replace(/\{\{username\}\}/g, trimmedUser)
@@ -511,8 +538,37 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
         body: emailBody,
       });
 
+      try {
+        const bearerToken = getInMemoryUserToken() || firebaseIdToken;
+        await fetch('/api/send-welcome-email', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(bearerToken ? { Authorization: `Bearer ${bearerToken}` } : {}),
+          },
+          body: JSON.stringify({
+            username: trimmedUser,
+            email: trimmedEmail,
+            role: 'Siswa / Santri',
+            language: currentLanguage,
+            locale: currentLanguage,
+          }),
+        });
+      } catch (mailErr) {
+        console.warn('[Register] Welcome email request failed (non-blocking):', mailErr);
+      }
+
       triggerHaptic('success');
-      completeSignIn();
+      setLoginUsername(trimmedUser);
+      setLoginPassword('');
+      setRegUsername('');
+      setRegEmail('');
+      setRegPassword1('');
+      setRegPassword2('');
+      setAuthMode('login');
+      setAuthSuccess(
+        'Pendaftaran berhasil. Silakan cek kotak masuk (atau folder Spam) email Anda untuk tautan verifikasi dan rincian akun.'
+      );
     } catch (err) {
       setAuthError(mapAccountError(err));
     } finally {

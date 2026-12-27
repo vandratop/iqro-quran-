@@ -85,7 +85,8 @@ import {
 import { renderElementToPdf } from '../services/progressReportService';
 import {
     getWorkspaceAccessToken,
-    googleWorkspaceSignIn,
+    hasWorkspaceFeatureScope,
+    requestWorkspaceFeatureAccess,
 } from '../services/googleWorkspaceAuth';
 import {
     findOrCreateDriveFolder,
@@ -1094,8 +1095,8 @@ const SetoranBerhadiah: React.FC = () => {
         setIsUploadingDrivePdf(true);
         try {
             let token = getWorkspaceAccessToken();
-            if (!token) {
-                const authRes = await googleWorkspaceSignIn();
+            if (!token || !hasWorkspaceFeatureScope('drive')) {
+                const authRes = await requestWorkspaceFeatureAccess('drive', undefined, '/setoran-berhadiah');
                 token = authRes.accessToken;
             }
             const safeSurah = selectedRecapSurah.surahName.replace(/[^a-zA-Z0-9_-]+/g, '_');

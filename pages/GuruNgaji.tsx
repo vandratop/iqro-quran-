@@ -39,12 +39,17 @@ import {
   ClassifiedWorkspaceApiError,
   classifyWorkspaceApiError,
   getWorkspaceAccessToken,
+  getWorkspaceAuthErrorCode,
   googleWorkspaceLogout,
+  googleWorkspaceRedirectSignIn,
   googleWorkspaceSignIn,
+  hasWorkspaceFeatureScope,
   initGoogleWorkspaceAuth,
   invalidateWorkspaceAccessToken,
   isWorkspaceAuthCancelled,
+  requestWorkspaceFeatureAccess,
   sanitizeWorkspaceAuthMessage,
+  WorkspaceFeature,
 } from '../services/googleWorkspaceAuth';
 import {
   deleteGuruNgajiRecord,
@@ -214,6 +219,9 @@ const GuruNgaji: React.FC = () => {
   const [statusError, setStatusError] = useState<string | null>(null);
   const [statusErrorMeta, setStatusErrorMeta] = useState<ClassifiedWorkspaceApiError | null>(null);
   const [statusSuccess, setStatusSuccess] = useState<string | null>(null);
+  const [authErrorCode, setAuthErrorCode] = useState<string | null>(null);
+  const [failedAuthFeature, setFailedAuthFeature] = useState<WorkspaceFeature | null>(null);
+  const [grantedFeatureVersion, setGrantedFeatureVersion] = useState(0);
   const [savedRecords, setSavedRecords] = useState<GuruNgajiRecord[]>([]);
   const [savedRecordsSource, setSavedRecordsSource] = useState<'firestore' | 'local'>('local');
   const [savedRecordsLoading, setSavedRecordsLoading] = useState(false);
@@ -604,22 +612,25 @@ const GuruNgaji: React.FC = () => {
     [accessToken, handleApiError]
   );
 
-  // Automatically fetch initial data once per tab after authentication (prevents infinite empty/403 retry loops)
+  // Automatically fetch initial data once per tab only after that feature's incremental scope is granted
   useEffect(() => {
     if (!accessToken || needsAuth) return;
     if (attemptedTabsRef.current.has(activeTab)) return;
 
-    if (activeTab === 'classroom' && !coursesLoading) {
+    if (activeTab === 'classroom' && hasWorkspaceFeatureScope('classroom') && !coursesLoading) {
       attemptedTabsRef.current.add('classroom');
       void loadCourses(accessToken);
-    } else if (activeTab === 'forms' && !formsLoading) {
+    } else if (activeTab === 'forms' && hasWorkspaceFeatureScope('forms') && !formsLoading) {
       attemptedTabsRef.current.add('forms');
       void loadDriveForms(accessToken);
-    } else if ((activeTab === 'calendar' || activeTab === 'meet') && !calendarLoading) {
+    } else if (
+      (activeTab === 'calendar' || activeTab === 'meet') &&
+      hasWorkspaceFeatureScope('calendar') &&
+      !calendarLoading
+    ) {
       attemptedTabsRef.current.add('calendar');
-      attemptedTabsRef.current.add('meet');
       void loadCalendarWorkspace(accessToken);
-    } else if (activeTab === 'slides' && !slidesLoading) {
+    } else if (activeTab === 'slides' && hasWorkspaceFeatureScope('slides') && !slidesLoading) {
       attemptedTabsRef.current.add('slides');
       void loadDrivePresentations(accessToken);
     }
@@ -627,6 +638,7 @@ const GuruNgaji: React.FC = () => {
     accessToken,
     needsAuth,
     activeTab,
+    grantedFeatureVersion,
     coursesLoading,
     formsLoading,
     calendarLoading,
@@ -643,26 +655,141 @@ const GuruNgaji: React.FC = () => {
     }
   }, [selectedCourseId, accessToken, needsAuth, loadCourseDetails]);
 
+  const activeTabFeature: WorkspaceFeature | null =
+    activeTab === 'classroom' ||
+    activeTab === 'meet' ||
+    activeTab === 'forms' ||
+    activeTab === 'calendar' ||
+    activeTab === 'slides' ||
+    activeTab === 'drive'
+      ? activeTab
+      : null;
+
+  const isActiveTabFeatureAuthorized =
+    !activeTabFeature || activeTabFeature === 'drive'
+      ? true
+      : hasWorkspaceFeatureScope(activeTabFeature);
+
+  const featureDisplayName = (feature: WorkspaceFeature): string => {
+    switch (feature) {
+      case 'classroom':
+        return 'Google Classroom';
+      case 'meet':
+        return 'Google Meet';
+      case 'forms':
+        return 'Google Forms';
+      case 'calendar':
+        return 'Google Calendar';
+      case 'slides':
+        return 'Google Slides';
+      case 'drive':
+        return 'Google Drive';
+    }
+  };
+
   const handleGoogleLogin = async () => {
     if (isLoggingIn) return;
     setIsLoggingIn(true);
     setStatusError(null);
+    setStatusErrorMeta(null);
+    setAuthErrorCode(null);
+    setFailedAuthFeature(null);
     setStatusSuccess(null);
     try {
+      // Request ONLY basic scopes (openid, email, profile) with clean root URL
       const { user, accessToken: freshToken } = await googleWorkspaceSignIn(activeEmail, {
-        forceConsent: true,
+        scopeMode: 'basic',
+        returnRoute: '/guru-ngaji',
       });
       attemptedTabsRef.current.clear();
       setWorkspaceUser(user);
       setAccessToken(freshToken);
       setNeedsAuth(false);
+      setStatusSuccess(
+        'Akun Google berhasil terhubung. Klik tab fitur (Classroom, Meet, Forms, Calendar, Slides, atau Drive) untuk memberi izin sesuai kebutuhan.'
+      );
     } catch (err) {
+      const code = getWorkspaceAuthErrorCode(err);
+      setAuthErrorCode(code || null);
+      setFailedAuthFeature(null);
       if (isWorkspaceAuthCancelled(err)) {
-        setStatusError(null);
+        setStatusError(
+          'Popup login Google ditutup sebelum selesai. Silakan klik "Masuk dengan Google" untuk mencoba lagi.'
+        );
       } else {
-        setStatusError(sanitizeWorkspaceAuthMessage(err, tr('wsAuthFailed')) || tr('wsAuthFailed'));
+        setStatusError(
+          sanitizeWorkspaceAuthMessage(
+            err,
+            'Gagal menghubungkan akun Google. Pastikan popup diizinkan atau gunakan tombol login redirect di bawah.'
+          ) ||
+            'Gagal menghubungkan akun Google. Pastikan popup diizinkan atau gunakan tombol login redirect di bawah.'
+        );
       }
     } finally {
+      setIsLoggingIn(false);
+    }
+  };
+
+  const handleConnectFeature = async (feature: WorkspaceFeature) => {
+    if (isLoggingIn) return;
+    setIsLoggingIn(true);
+    setStatusError(null);
+    setStatusErrorMeta(null);
+    setAuthErrorCode(null);
+    setFailedAuthFeature(null);
+    setStatusSuccess(null);
+    try {
+      const { user, accessToken: freshToken } = await requestWorkspaceFeatureAccess(
+        feature,
+        activeEmail,
+        '/guru-ngaji'
+      );
+      attemptedTabsRef.current.delete(feature);
+      setWorkspaceUser(user);
+      setAccessToken(freshToken);
+      setNeedsAuth(false);
+      setGrantedFeatureVersion((v) => v + 1);
+      setStatusSuccess(`Izin ${featureDisplayName(feature)} berhasil dihubungkan.`);
+    } catch (err) {
+      const code = getWorkspaceAuthErrorCode(err);
+      setAuthErrorCode(code || null);
+      setFailedAuthFeature(feature);
+      if (isWorkspaceAuthCancelled(err)) {
+        setStatusError(
+          `Popup otorisasi ${featureDisplayName(feature)} ditutup sebelum selesai. Silakan coba lagi.`
+        );
+      } else {
+        setStatusError(
+          sanitizeWorkspaceAuthMessage(
+            err,
+            `Gagal menghubungkan ${featureDisplayName(feature)}. Silakan izinkan popup atau coba login redirect.`
+          ) ||
+            `Gagal menghubungkan ${featureDisplayName(feature)}. Silakan izinkan popup atau coba login redirect.`
+        );
+      }
+    } finally {
+      setIsLoggingIn(false);
+    }
+  };
+
+  const handleRedirectFallback = async (feature?: WorkspaceFeature) => {
+    setIsLoggingIn(true);
+    setStatusError(null);
+    setAuthErrorCode(null);
+    setFailedAuthFeature(null);
+    try {
+      await googleWorkspaceRedirectSignIn(activeEmail, {
+        scopeMode: feature ? undefined : 'basic',
+        feature,
+        returnRoute: '/guru-ngaji',
+      });
+    } catch (err) {
+      setStatusError(
+        sanitizeWorkspaceAuthMessage(
+          err,
+          'Gagal membuka halaman login Google. Silakan coba lagi.'
+        ) || 'Gagal membuka halaman login Google. Silakan coba lagi.'
+      );
       setIsLoggingIn(false);
     }
   };
@@ -1605,6 +1732,7 @@ const GuruNgaji: React.FC = () => {
               onClick={() => {
                 setStatusError(null);
                 setStatusErrorMeta(null);
+                setAuthErrorCode(null);
               }}
               aria-label={tr('close')}
               className="p-1.5 rounded-lg hover:bg-amber-100 dark:hover:bg-amber-900/40 shrink-0"
@@ -1612,6 +1740,36 @@ const GuruNgaji: React.FC = () => {
               <X size={16} />
             </button>
           </div>
+          {(authErrorCode === 'auth/popup-blocked' ||
+            authErrorCode === 'auth/internal-error' ||
+            authErrorCode === 'auth/popup-closed-by-user') && (
+            <div className="flex flex-wrap items-center gap-2 pl-7">
+              <button
+                type="button"
+                disabled={isLoggingIn}
+                onClick={() => void handleRedirectFallback(failedAuthFeature ?? undefined)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-dark hover:bg-opacity-90 text-white text-xs font-bold transition min-h-[34px] disabled:opacity-60"
+              >
+                <RefreshCw size={13} className={isLoggingIn ? 'animate-spin' : ''} />
+                <span>Coba Login Google (Redirect)</span>
+              </button>
+            </div>
+          )}
+          {statusErrorMeta?.kind === 'insufficient_scope' &&
+            activeTabFeature &&
+            activeTabFeature !== 'drive' && (
+              <div className="flex flex-wrap items-center gap-2 pl-7">
+                <button
+                  type="button"
+                  disabled={isLoggingIn}
+                  onClick={() => void handleConnectFeature(activeTabFeature)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-dark hover:bg-opacity-90 text-white text-xs font-bold transition min-h-[34px] disabled:opacity-60"
+                >
+                  <ShieldCheck size={13} />
+                  <span>Izinkan {featureDisplayName(activeTabFeature)}</span>
+                </button>
+              </div>
+            )}
           {statusErrorMeta?.enableUrl && (
             <div className="flex flex-wrap items-center gap-2 pl-7">
               <a
@@ -1804,7 +1962,45 @@ const GuruNgaji: React.FC = () => {
             </div>
           )}
 
-          {!needsAuth && accessToken && (
+          {!needsAuth &&
+            accessToken &&
+            activeTabFeature &&
+            activeTabFeature !== 'drive' &&
+            !isActiveTabFeatureAuthorized && (
+              <div className="bg-white dark:bg-dark-blue-card rounded-3xl border border-slate-200 dark:border-slate-700 overflow-hidden shadow-sm">
+                <div className="p-6 sm:p-9 text-center space-y-4">
+                  <div className="mx-auto w-12 h-12 rounded-2xl bg-emerald-dark/10 dark:bg-emerald-light/15 text-emerald-dark dark:text-emerald-light flex items-center justify-center">
+                    <ShieldCheck size={24} />
+                  </div>
+                  <div className="space-y-1.5 max-w-lg mx-auto">
+                    <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
+                      Hubungkan {featureDisplayName(activeTabFeature)}
+                    </h2>
+                    <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                      Demi kenyamanan dan menghindari layar kosong saat login, izin Google Workspace diminta bertahap hanya saat Anda membuka fitur ini.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                    <GoogleSignInButton
+                      label={`Izinkan ${featureDisplayName(activeTabFeature)}`}
+                      loading={isLoggingIn}
+                      onClick={() => void handleConnectFeature(activeTabFeature)}
+                    />
+                    <button
+                      type="button"
+                      disabled={isLoggingIn}
+                      onClick={() => void handleRedirectFallback(activeTabFeature)}
+                      className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-dark-blue-card text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-semibold transition min-h-[46px] disabled:opacity-60"
+                    >
+                      <RefreshCw size={15} />
+                      <span>Gunakan Redirect</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+          {!needsAuth && accessToken && isActiveTabFeatureAuthorized && (
             <>
               {/* TAB 1: GOOGLE CLASSROOM */}
               {activeTab === 'classroom' && (
