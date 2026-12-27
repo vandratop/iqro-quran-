@@ -2,6 +2,7 @@ import {
   GoogleAuthProvider,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   User,
 } from 'firebase/auth';
 import { auth } from './firebase';
@@ -39,11 +40,140 @@ export const CORE_WORKSPACE_SCOPES: readonly string[] = [
   'https://www.googleapis.com/auth/classroom.courses',
 ];
 
+export type WorkspaceFeature =
+  | 'classroom'
+  | 'meet'
+  | 'forms'
+  | 'calendar'
+  | 'slides'
+  | 'drive';
+
+// Minimal incremental scopes requested ONLY when a teacher clicks the corresponding feature
+export const WORKSPACE_FEATURE_SCOPES: Record<WorkspaceFeature, readonly string[]> = {
+  classroom: [
+    'https://www.googleapis.com/auth/classroom.courses',
+    'https://www.googleapis.com/auth/classroom.announcements',
+    'https://www.googleapis.com/auth/classroom.coursework.students',
+    'https://www.googleapis.com/auth/classroom.rosters',
+    'https://www.googleapis.com/auth/classroom.student-submissions.students.readonly',
+    'https://www.googleapis.com/auth/classroom.profile.emails',
+    'https://www.googleapis.com/auth/classroom.profile.photos',
+  ],
+  meet: [
+    'https://www.googleapis.com/auth/meetings.space.created',
+    'https://www.googleapis.com/auth/meetings.space.settings',
+  ],
+  forms: [
+    'https://www.googleapis.com/auth/forms.body',
+    'https://www.googleapis.com/auth/forms.responses.readonly',
+    'https://www.googleapis.com/auth/drive.readonly',
+  ],
+  calendar: [
+    'https://www.googleapis.com/auth/calendar.readonly',
+    'https://www.googleapis.com/auth/calendar.events',
+  ],
+  slides: [
+    'https://www.googleapis.com/auth/presentations',
+    'https://www.googleapis.com/auth/drive.file',
+    'https://www.googleapis.com/auth/drive.readonly',
+  ],
+  drive: [
+    'https://www.googleapis.com/auth/drive.file',
+    'https://www.googleapis.com/auth/drive.readonly',
+  ],
+};
+
 export const AUTHORIZED_APP_URLS: readonly string[] = [
   'https://ais-dev-ta2o5ktyg7fohr4re762dm-121152400361.asia-east1.run.app',
   'https://ais-pre-ta2o5ktyg7fohr4re762dm-121152400361.asia-east1.run.app',
   'https://iqroquran.online',
+  'https://www.iqroquran.online',
 ];
+
+export const RETURN_ROUTE_STORAGE_KEY = 'iqro_return_route';
+export const GOOGLE_REDIRECT_PENDING_KEY = 'iqro_google_redirect_pending_v1';
+export const PENDING_WORKSPACE_FEATURE_KEY = 'iqro_pending_ws_feature';
+
+const VALID_WORKSPACE_FEATURES = new Set<WorkspaceFeature>([
+  'classroom',
+  'meet',
+  'forms',
+  'calendar',
+  'slides',
+  'drive',
+]);
+
+export const consumePendingWorkspaceFeature = (): WorkspaceFeature | null => {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = sessionStorage.getItem(PENDING_WORKSPACE_FEATURE_KEY);
+    if (raw) {
+      sessionStorage.removeItem(PENDING_WORKSPACE_FEATURE_KEY);
+    }
+    if (raw && VALID_WORKSPACE_FEATURES.has(raw as WorkspaceFeature)) {
+      return raw as WorkspaceFeature;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return null;
+};
+
+// In-memory tracker for incrementally authorized Workspace features (never persisted in storage)
+const grantedFeatures = new Set<WorkspaceFeature>();
+
+export const hasWorkspaceFeatureScope = (feature: WorkspaceFeature): boolean =>
+  grantedFeatures.has(feature);
+
+export const markWorkspaceFeatureGranted = (feature: WorkspaceFeature): void => {
+  grantedFeatures.add(feature);
+};
+
+export const clearGrantedWorkspaceFeatures = (): void => {
+  grantedFeatures.clear();
+};
+
+function prepareRootAuthUrl(returnRoute?: string): string | null {
+  if (typeof window === 'undefined') return null;
+  const originalHref = window.location.href;
+  const currentHash = window.location.hash || '';
+  const safeRoute =
+    returnRoute && returnRoute.startsWith('/') && !returnRoute.startsWith('//')
+      ? returnRoute
+      : currentHash.startsWith('#/')
+      ? currentHash.slice(1)
+      : '';
+
+  if (safeRoute) {
+    try {
+      sessionStorage.setItem(RETURN_ROUTE_STORAGE_KEY, safeRoute);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  // Temporarily strip hash route (e.g. /#/guru-ngaji) so Firebase /__/auth/handler
+  // receives clean root origin URL (https://www.iqroquran.online/) as redirectUrl.
+  if (currentHash) {
+    try {
+      window.history.replaceState(null, '', `${window.location.origin}/`);
+    } catch {
+      // Ignore history API errors
+    }
+    return originalHref;
+  }
+  return null;
+}
+
+function restoreAuthUrl(originalHref: string | null): void {
+  if (typeof window === 'undefined' || !originalHref) return;
+  try {
+    window.history.replaceState(null, '', originalHref);
+    sessionStorage.removeItem(RETURN_ROUTE_STORAGE_KEY);
+  } catch {
+    // Ignore history/storage errors
+  }
+}
 
 const CANCELLED_AUTH_CODES = new Set([
   'auth/popup-closed-by-user',
@@ -228,20 +358,36 @@ export const setWorkspaceAccessToken = (
   });
 };
 
-const createGoogleProvider = (
+const createBasicGoogleProvider = (
   loginHintOverride?: string | null,
-  scopeMode: 'full' | 'core' | 'basic' = 'full',
   forceConsent = false
 ): GoogleAuthProvider => {
   const provider = new GoogleAuthProvider();
+  provider.addScope('openid');
   provider.addScope('email');
   provider.addScope('profile');
-  const scopesToAdd =
-    scopeMode === 'full'
-      ? WORKSPACE_SCOPES
-      : scopeMode === 'core'
-      ? CORE_WORKSPACE_SCOPES
-      : [];
+
+  const activeHint =
+    (typeof loginHintOverride === 'string' && loginHintOverride.trim()) ||
+    workspaceLoginHint ||
+    auth.currentUser?.email ||
+    auth.currentUser?.providerData?.[0]?.email ||
+    null;
+
+  provider.setCustomParameters({
+    prompt: forceConsent ? 'select_account consent' : 'select_account',
+    ...(activeHint ? { login_hint: activeHint } : {}),
+  });
+  return provider;
+};
+
+const createFeatureGoogleProvider = (
+  feature: WorkspaceFeature,
+  loginHintOverride?: string | null,
+  forceConsent = true
+): GoogleAuthProvider => {
+  const provider = createBasicGoogleProvider(loginHintOverride, forceConsent);
+  const scopesToAdd = WORKSPACE_FEATURE_SCOPES[feature];
   for (const scope of scopesToAdd) {
     provider.addScope(scope);
   }
@@ -298,41 +444,107 @@ export const initGoogleWorkspaceAuth = (
   };
 };
 
+export interface WorkspaceSignInOptions {
+  forceConsent?: boolean;
+  scopeMode?: 'basic' | 'core' | 'full';
+  feature?: WorkspaceFeature;
+  returnRoute?: string;
+}
+
+const mapWorkspaceAuthError = (err: unknown): WorkspaceAuthError => {
+  if (err instanceof WorkspaceAuthError) return err;
+  const code = getWorkspaceAuthErrorCode(err);
+  if (CANCELLED_AUTH_CODES.has(code) || isWorkspaceAuthCancelled(err)) {
+    return new WorkspaceAuthError(
+      code || 'auth/popup-closed-by-user',
+      'Popup login Google ditutup sebelum selesai. Silakan klik Masuk dengan Google untuk mencoba lagi.',
+      true
+    );
+  }
+  if (code === 'auth/unauthorized-domain') {
+    return new WorkspaceAuthError(
+      code,
+      'Domain aplikasi ini belum terdaftar di Authorized Domains Firebase Authentication.',
+      false,
+      true
+    );
+  }
+  if (code === 'auth/popup-blocked') {
+    return new WorkspaceAuthError(
+      code,
+      'Popup login Google diblokir oleh browser. Mohon izinkan popup untuk situs ini lalu coba lagi, atau gunakan tombol login redirect di bawah.',
+      false,
+      false
+    );
+  }
+  if (code === 'auth/network-request-failed') {
+    return new WorkspaceAuthError(
+      code,
+      'Koneksi internet terputus saat menghubungkan akun Google. Periksa jaringan Anda lalu coba lagi.',
+      false,
+      false
+    );
+  }
+  if (code === 'auth/internal-error') {
+    return new WorkspaceAuthError(
+      code,
+      'Popup login Google tidak dapat diselesaikan di browser ini. Izinkan popup atau gunakan tombol login redirect di bawah.',
+      false,
+      false
+    );
+  }
+  if (
+    code === 'auth/access-denied' ||
+    code === 'auth/operation-not-allowed' ||
+    code === 'auth/admin-restricted-operation'
+  ) {
+    return new WorkspaceAuthError(
+      code,
+      'Izin akses Google Workspace tidak disetujui untuk akun ini. Silakan coba lagi dan setujui izin yang diperlukan.',
+      false,
+      true
+    );
+  }
+  return new WorkspaceAuthError(
+    code || 'auth/unknown',
+    'Gagal menghubungkan akun Google. Silakan coba lagi.',
+    false,
+    false
+  );
+};
+
 export const googleWorkspaceSignIn = async (
   loginHint?: string | null,
-  options?: { forceConsent?: boolean }
+  options?: WorkspaceSignInOptions
 ): Promise<{ user: User; accessToken: string }> => {
   if (isSigningIn) {
-    throw new WorkspaceAuthError('auth/cancelled-popup-request', 'Sign-in cancelled.', true);
+    throw new WorkspaceAuthError(
+      'auth/cancelled-popup-request',
+      'Proses login Google sedang berlangsung.',
+      true
+    );
   }
+  const originalHref = prepareRootAuthUrl(options?.returnRoute);
   try {
     isSigningIn = true;
-    const forceConsent = Boolean(options?.forceConsent);
-    const provider = createGoogleProvider(loginHint, 'full', forceConsent);
-    let result;
-    try {
-      result = await signInWithPopup(auth, provider);
-    } catch (primaryErr) {
-      const code = getWorkspaceAuthErrorCode(primaryErr);
-      if (
-        code === 'auth/access-denied' ||
-        code === 'auth/admin-restricted-operation'
-      ) {
-        // Fallback cleanly to core Workspace scopes (Drive, Calendar, Classroom courses) instead of scopeless login
-        const coreProvider = createGoogleProvider(loginHint, 'core', forceConsent);
-        result = await signInWithPopup(auth, coreProvider);
-      } else {
-        throw primaryErr;
-      }
-    }
+    const feature = options?.feature;
+    // Main Google login strictly uses basic scopes (openid, email, profile) only.
+    // Sensitive Workspace scopes are ONLY requested via requestWorkspaceFeatureAccess(feature).
+    const provider = feature
+      ? createFeatureGoogleProvider(feature, loginHint, options?.forceConsent ?? true)
+      : createBasicGoogleProvider(loginHint, Boolean(options?.forceConsent));
+    const result = await signInWithPopup(auth, provider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) {
       throw new WorkspaceAuthError(
         'auth/missing-access-token',
-        'Google Workspace permission was not granted.',
+        'Token akses Google belum diterima. Silakan coba login ulang dan setujui izin yang diminta.',
         false,
         true
       );
+    }
+    if (feature) {
+      grantedFeatures.add(feature);
     }
     setWorkspaceAccessToken(
       credential.accessToken,
@@ -340,61 +552,46 @@ export const googleWorkspaceSignIn = async (
     );
     return { user: result.user, accessToken: credential.accessToken };
   } catch (err: any) {
-    if (err instanceof WorkspaceAuthError) {
-      throw err;
-    }
-    const code = getWorkspaceAuthErrorCode(err);
-    if (CANCELLED_AUTH_CODES.has(code) || isWorkspaceAuthCancelled(err)) {
-      throw new WorkspaceAuthError(code || 'auth/popup-closed-by-user', 'Sign-in cancelled.', true);
-    }
-    if (code === 'auth/unauthorized-domain') {
-      throw new WorkspaceAuthError(
-        code,
-        'Domain authorization is still being configured for Google sign-in.',
-        false,
-        true
-      );
-    }
-    if (code === 'auth/popup-blocked') {
-      throw new WorkspaceAuthError(
-        code,
-        'Google Sign-In popup was blocked by your browser. Please allow popups and try again.',
-        false,
-        false
-      );
-    }
-    if (code === 'auth/network-request-failed') {
-      throw new WorkspaceAuthError(
-        code,
-        'Network connection interrupted during Google sign-in. Please check your connection and try again.',
-        false,
-        false
-      );
-    }
-    if (code === 'auth/internal-error') {
-      throw new WorkspaceAuthError(
-        code,
-        'Google sign-in popup could not complete on this browser. Please allow popups and try again.',
-        false,
-        false
-      );
-    }
-    if (
-      code === 'auth/access-denied' ||
-      code === 'auth/operation-not-allowed' ||
-      code === 'auth/admin-restricted-operation'
-    ) {
-      throw new WorkspaceAuthError(
-        code,
-        'Google Workspace access was not approved for this account.',
-        false,
-        true
-      );
-    }
-    throw new WorkspaceAuthError(code || 'auth/unknown', '', false, false);
+    throw mapWorkspaceAuthError(err);
   } finally {
+    restoreAuthUrl(originalHref);
     isSigningIn = false;
   }
+};
+
+export const requestWorkspaceFeatureAccess = async (
+  feature: WorkspaceFeature,
+  loginHint?: string | null,
+  returnRoute = '/guru-ngaji'
+): Promise<{ user: User; accessToken: string }> => {
+  return googleWorkspaceSignIn(loginHint, {
+    feature,
+    forceConsent: true,
+    returnRoute,
+  });
+};
+
+export const googleWorkspaceRedirectSignIn = async (
+  loginHint?: string | null,
+  options?: WorkspaceSignInOptions
+): Promise<void> => {
+  const feature = options?.feature;
+  const provider = feature
+    ? createFeatureGoogleProvider(feature, loginHint, options?.forceConsent ?? true)
+    : createBasicGoogleProvider(loginHint, Boolean(options?.forceConsent));
+  // Strip hash route and remember where to return BEFORE redirecting
+  prepareRootAuthUrl(options?.returnRoute || '/guru-ngaji');
+  try {
+    sessionStorage.setItem(GOOGLE_REDIRECT_PENDING_KEY, '1');
+    if (feature) {
+      sessionStorage.setItem(PENDING_WORKSPACE_FEATURE_KEY, feature);
+    } else {
+      sessionStorage.removeItem(PENDING_WORKSPACE_FEATURE_KEY);
+    }
+  } catch {
+    // Ignore storage error
+  }
+  await signInWithRedirect(auth, provider);
 };
 
 export const getWorkspaceAccessToken = (): string | null => cachedAccessToken;
@@ -402,10 +599,12 @@ export const getWorkspaceAccessToken = (): string | null => cachedAccessToken;
 export const getCurrentWorkspaceUser = (): User | null => auth.currentUser;
 
 export const invalidateWorkspaceAccessToken = (): void => {
+  clearGrantedWorkspaceFeatures();
   setWorkspaceAccessToken(null);
 };
 
 export const googleWorkspaceLogout = async (): Promise<void> => {
+  clearGrantedWorkspaceFeatures();
   setWorkspaceAccessToken(null);
   setWorkspaceLoginHint(null);
   await auth.signOut();
