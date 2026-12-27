@@ -28,7 +28,7 @@ import {
   classifyWorkspaceApiError,
   getCurrentWorkspaceUser,
   getWorkspaceAccessToken,
-  googleWorkspaceSignIn,
+  requestWorkspaceFeatureAccess,
   initGoogleWorkspaceAuth,
   invalidateWorkspaceAccessToken,
   isWorkspaceAuthCancelled,
@@ -312,9 +312,11 @@ const GoogleDriveSyncPanel: React.FC<GoogleDriveSyncPanelProps> = ({
     setPanelError(null);
     setPanelSuccess(null);
     try {
-      const { user, accessToken } = await googleWorkspaceSignIn(signedInEmail, {
-        forceConsent: true,
-      });
+      const { user, accessToken } = await requestWorkspaceFeatureAccess(
+        'drive',
+        signedInEmail,
+        '/guru-ngaji'
+      );
       setLocalUser(user);
       setLocalToken(accessToken);
       await loadInventory(accessToken);
