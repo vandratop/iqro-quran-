@@ -205,6 +205,28 @@ const AppRoutes: React.FC = () => {
     setIsLoggedIn(true);
   }, []);
 
+  const { firebaseUser } = useFirebase();
+  useEffect(() => {
+    if (!firebaseUser) return;
+    let returnRoute: string | null = null;
+    try {
+      returnRoute = sessionStorage.getItem('iqro_return_route');
+      if (returnRoute) {
+        sessionStorage.removeItem('iqro_return_route');
+      }
+    } catch {
+      return;
+    }
+    if (
+      returnRoute &&
+      returnRoute.startsWith('/') &&
+      !returnRoute.startsWith('//') &&
+      location.pathname !== returnRoute
+    ) {
+      navigate(returnRoute, { replace: true });
+    }
+  }, [firebaseUser, location.pathname, navigate]);
+
   const handleLogin = () => {
     try {
       localStorage.setItem('isLoggedIn', 'true');

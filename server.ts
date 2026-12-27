@@ -83,6 +83,7 @@ async function startServer() {
     { default: healthHandler },
     { default: piHandler },
     { default: quranHandler },
+    { default: sendWelcomeEmailHandler },
   ] = await Promise.all([
     import("./server/accountAuth.js"),
     import("./api/_accountCore.js"),
@@ -90,6 +91,7 @@ async function startServer() {
     import("./api/health.js"),
     import("./api/pi.js"),
     import("./api/quran.js"),
+    import("./api/send-welcome-email.js"),
   ]);
 
   const {
@@ -117,6 +119,7 @@ async function startServer() {
     "https://ais-dev-ta2o5ktyg7fohr4re762dm-121152400361.asia-east1.run.app",
     "https://ais-pre-ta2o5ktyg7fohr4re762dm-121152400361.asia-east1.run.app",
     "https://iqroquran.online",
+    "https://www.iqroquran.online",
   ];
   const ALLOWED_APP_ORIGINS_STR = ALLOWED_APP_ORIGINS.join(" ");
 
@@ -180,6 +183,11 @@ async function startServer() {
 
   // User accounts, Google sign-in directory sync, password reset, and private "iqro sign-in" admin routes
   registerAccountAndAdminRoutes(app, SESSION_SECRET);
+
+  // Welcome email via Resend API (shared with Vercel serverless handler in api/send-welcome-email.ts)
+  app.post("/api/send-welcome-email", (req, res, next) => {
+    sendWelcomeEmailHandler(req, res).catch(next);
+  });
 
   // Pi Network Authentication & Payments (unified ESM handler)
   app.all(/^\/api\/pi(\/.*)?$/, (req, res, next) => {
