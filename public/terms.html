@@ -23,9 +23,10 @@
       --surface-muted: #f4f1ea;
       --text: #0f172a;
       --text-muted: #475569;
-      --border: rgba(15, 23, 42, 0.1);
+      --border: rgba(15, 23, 42, 0.11);
       --emerald: #036666;
       --emerald-soft: #e6f4f1;
+      --shadow-menu: 0 20px 44px -14px rgba(3, 102, 102, 0.25), 0 4px 14px rgba(15, 23, 42, 0.08);
     }
     html.dark {
       --bg: #0b1120;
@@ -33,136 +34,217 @@
       --surface-muted: #1b2842;
       --text: #f8fafc;
       --text-muted: #cbd5e1;
-      --border: rgba(248, 250, 252, 0.12);
+      --border: rgba(248, 250, 252, 0.14);
       --emerald: #10b981;
-      --emerald-soft: rgba(16, 185, 129, 0.14);
+      --emerald-soft: rgba(16, 185, 129, 0.16);
+      --shadow-menu: 0 22px 48px -12px rgba(0, 0, 0, 0.65);
     }
     *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      max-width: 100%;
+      overflow-x: clip;
+    }
     body {
       margin: 0;
-      font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
       background: var(--bg);
       color: var(--text);
       line-height: 1.7;
       transition: background-color 0.25s ease, color 0.25s ease;
+      -webkit-text-size-adjust: 100%;
     }
     .wrap {
-      max-width: 860px;
+      width: 100%;
+      max-width: 880px;
       margin: 0 auto;
-      padding: 28px 20px 64px;
+      padding: 18px 16px 56px;
     }
     .nav {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      padding-bottom: 18px;
-      margin-bottom: 26px;
+      gap: 12px 16px;
+      padding-bottom: 16px;
+      margin-bottom: 24px;
       border-bottom: 1px solid var(--border);
     }
     .brand {
+      order: 1;
       display: inline-flex;
       align-items: center;
-      gap: 10px;
+      gap: 9px;
       font-weight: 800;
-      font-size: 1.05rem;
+      font-size: 0.98rem;
       color: var(--emerald);
       text-decoration: none;
+      min-width: 0;
+      flex-shrink: 1;
+    }
+    .brand span {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .brand-avatar {
-      width: 30px;
-      height: 30px;
+      width: 32px;
+      height: 32px;
       border-radius: 50%;
       object-fit: cover;
       border: 1.5px solid #d4af37;
+      flex-shrink: 0;
     }
-    .nav-right {
+    .actions {
+      order: 2;
+      margin-inline-start: auto;
       display: flex;
       align-items: center;
-      flex-wrap: wrap;
-      gap: 14px;
+      gap: 8px;
+      flex-shrink: 0;
     }
     .nav-links {
+      order: 3;
+      width: 100%;
       display: flex;
-      gap: 16px;
+      gap: 8px 16px;
       flex-wrap: wrap;
-      font-size: 0.92rem;
+      font-size: 0.9rem;
       align-items: center;
     }
     .nav-links a {
       color: var(--text-muted);
       text-decoration: none;
       font-weight: 600;
+      padding: 4px 0;
+      transition: color 0.15s ease;
     }
     .nav-links a:hover { color: var(--emerald); text-decoration: underline; }
-    .actions {
-      display: flex;
-      align-items: center;
-      gap: 8px;
+    .lang-wrap {
+      position: relative;
+      max-width: 100%;
     }
-    .lang-wrap { position: relative; }
     .icon-btn {
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: 6px;
-      min-height: 38px;
-      padding: 0 11px;
-      border-radius: 10px;
+      min-height: 40px;
+      min-width: 40px;
+      padding: 0 12px;
+      border-radius: 12px;
       border: 1px solid var(--border);
       background: var(--surface);
       color: var(--text);
       font-weight: 700;
       font-size: 0.82rem;
       cursor: pointer;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+      transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+      -webkit-tap-highlight-color: transparent;
     }
-    .icon-btn:hover { border-color: var(--emerald); }
+    .icon-btn:hover,
+    .icon-btn:focus-visible {
+      border-color: var(--emerald);
+      outline: none;
+      box-shadow: 0 0 0 3px var(--emerald-soft);
+    }
+    .lang-btn {
+      padding: 0 11px 0 12px;
+      color: var(--emerald);
+      border-color: rgba(3, 102, 102, 0.28);
+    }
+    html.dark .lang-btn {
+      border-color: rgba(16, 185, 129, 0.35);
+    }
+    .lang-chevron {
+      opacity: 0.7;
+      transition: transform 0.2s ease;
+    }
+    .lang-btn[aria-expanded="true"] .lang-chevron {
+      transform: rotate(180deg);
+    }
+    @keyframes menuIn {
+      from { opacity: 0; transform: translateY(-6px) scale(0.98); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
     .lang-menu {
       position: absolute;
       top: calc(100% + 8px);
-      right: 0;
-      width: 235px;
-      max-height: 320px;
+      inset-inline-end: 0;
+      width: min(268px, calc(100vw - 24px));
+      max-width: calc(100vw - 24px);
+      max-height: min(380px, 65vh);
       overflow-y: auto;
+      overscroll-behavior: contain;
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 14px;
-      box-shadow: 0 16px 36px -12px rgba(0,0,0,0.3);
-      padding: 6px;
+      border-radius: 16px;
+      box-shadow: var(--shadow-menu);
+      padding: 0 6px 8px;
       display: none;
-      z-index: 60;
+      z-index: 120;
+      box-sizing: border-box;
     }
-    html[dir="rtl"] .lang-menu { right: auto; left: 0; }
-    .lang-menu.open { display: block; }
+    .lang-menu.open {
+      display: block;
+      animation: menuIn 0.16s ease-out;
+    }
+    .lang-menu-header {
+      position: sticky;
+      top: 0;
+      background: var(--surface);
+      padding: 10px 10px 8px;
+      margin: 0 -6px 4px;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.72rem;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--emerald);
+    }
     .lang-opt {
       width: 100%;
       border: 0;
       background: transparent;
       color: var(--text);
       text-align: start;
-      padding: 8px 10px;
-      border-radius: 9px;
-      font-size: 0.84rem;
+      min-height: 42px;
+      padding: 9px 11px;
+      border-radius: 10px;
+      font-size: 0.87rem;
       cursor: pointer;
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 10px;
+      transition: background-color 0.15s ease, color 0.15s ease;
     }
-    .lang-opt:hover, .lang-opt.active {
+    .lang-opt:hover,
+    .lang-opt:focus-visible,
+    .lang-opt.active {
       background: var(--emerald-soft);
       color: var(--emerald);
       font-weight: 700;
+      outline: none;
+    }
+    .lang-opt-code {
+      opacity: 0.65;
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      flex-shrink: 0;
     }
     .card {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 20px;
-      padding: 32px 28px;
+      padding: 26px 20px;
+      box-shadow: 0 8px 28px -18px rgba(15, 23, 42, 0.25);
     }
-    h1 { margin: 0 0 10px; font-size: 1.9rem; color: var(--emerald); }
-    h2 { margin: 26px 0 8px; font-size: 1.15rem; color: var(--text); }
-    p { margin: 0 0 12px; color: var(--text-muted); }
-    .meta { font-size: 0.86rem; color: var(--text-muted); opacity: 0.85; margin-bottom: 22px; }
+    h1 { margin: 0 0 10px; font-size: 1.65rem; line-height: 1.25; color: var(--emerald); }
+    h2 { margin: 24px 0 8px; font-size: 1.12rem; line-height: 1.35; color: var(--text); }
+    p { margin: 0 0 12px; color: var(--text-muted); word-break: break-word; }
+    .meta { font-size: 0.86rem; color: var(--text-muted); opacity: 0.85; margin-bottom: 20px; }
     .contact-row {
       margin-top: 26px;
       padding-top: 18px;
@@ -171,16 +253,41 @@
     .contact-btn {
       display: inline-flex;
       align-items: center;
+      flex-wrap: wrap;
       gap: 8px;
-      padding: 10px 18px;
+      max-width: 100%;
+      padding: 11px 16px;
       border-radius: 12px;
       background: var(--emerald-soft);
       color: var(--emerald);
       font-weight: 700;
-      font-size: 0.94rem;
+      font-size: 0.92rem;
       text-decoration: none;
+      word-break: break-word;
     }
-    .contact-btn:hover { opacity: 0.88; text-decoration: underline; }
+    .contact-btn:hover { opacity: 0.9; text-decoration: underline; }
+    @media (min-width: 640px) {
+      .wrap { padding: 28px 24px 64px; }
+      .brand { font-size: 1.06rem; }
+      .card { padding: 34px 30px; }
+      h1 { font-size: 1.9rem; }
+      .icon-btn { min-height: 38px; }
+      .lang-opt { min-height: 38px; font-size: 0.84rem; }
+    }
+    @media (min-width: 720px) {
+      .nav { flex-wrap: nowrap; }
+      .nav-links {
+        order: 2;
+        width: auto;
+        margin-inline-start: auto;
+        margin-inline-end: 6px;
+        gap: 18px;
+      }
+      .actions {
+        order: 3;
+        margin-inline-start: 0;
+      }
+    }
   </style>
 </head>
 <body>
@@ -190,48 +297,44 @@
         <img src="/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg" alt="IQRO QURAN" class="brand-avatar" onerror="this.style.display='none'" />
         <span>IQRO QURAN DIGITAL</span>
       </a>
-      <div class="nav-right">
-        <nav class="nav-links">
-          <a href="/" data-i18n="ppHome">Home</a>
-          <a href="/privacy.html" data-i18n="lpFooterPrivacy">Privacy Policy</a>
-          <a href="/" data-i18n="lpNavOpenApp">Open App</a>
-        </nav>
-        <div class="actions">
-          <div class="lang-wrap">
-            <button type="button" id="langBtn" class="icon-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Language &amp; Translation Settings">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                <circle cx="12" cy="12" r="3"></circle>
-                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-              </svg>
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                <path d="m5 8 6 6"></path>
-                <path d="m4 14 6-6 2-3"></path>
-                <path d="M2 5h12"></path>
-                <path d="M7 2h1"></path>
-                <path d="m22 22-5-10-5 10"></path>
-                <path d="M14 18h6"></path>
-              </svg>
-              <span id="langCodeLabel">EN</span>
-            </button>
-            <div id="langMenu" class="lang-menu" role="listbox" aria-label="25 Languages"></div>
-          </div>
-          <button type="button" id="themeBtn" class="icon-btn" aria-label="Toggle Light or Dark Theme">
-            <svg id="themeIconSun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:none" aria-hidden="true">
-              <circle cx="12" cy="12" r="5"></circle>
-              <line x1="12" y1="1" x2="12" y2="3"></line>
-              <line x1="12" y1="21" x2="12" y2="23"></line>
-              <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
-              <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
-              <line x1="1" y1="12" x2="3" y2="12"></line>
-              <line x1="21" y1="12" x2="23" y2="12"></line>
-              <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
-              <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+      <nav class="nav-links" aria-label="Legal navigation">
+        <a href="/" data-i18n="ppHome">Home</a>
+        <a href="/privacy.html" data-i18n="lpFooterPrivacy">Privacy Policy</a>
+        <a href="/" data-i18n="lpNavOpenApp">Open App</a>
+      </nav>
+      <div class="actions">
+        <div class="lang-wrap">
+          <button type="button" id="langBtn" class="icon-btn lang-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Language &amp; Translation Settings">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <circle cx="12" cy="12" r="10"></circle>
+              <path d="M2 12h20"></path>
+              <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
             </svg>
-            <svg id="themeIconMoon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+            <span id="langCodeLabel">EN</span>
+            <svg class="lang-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+              <path d="m6 9 6 6 6-6"></path>
             </svg>
           </button>
+          <div id="langMenu" class="lang-menu" role="listbox" aria-label="Select Language">
+            <div class="lang-menu-header">Language · Bahasa</div>
+          </div>
         </div>
+        <button type="button" id="themeBtn" class="icon-btn" aria-label="Toggle Light or Dark Theme">
+          <svg id="themeIconSun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:none" aria-hidden="true">
+            <circle cx="12" cy="12" r="5"></circle>
+            <line x1="12" y1="1" x2="12" y2="3"></line>
+            <line x1="12" y1="21" x2="12" y2="23"></line>
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+            <line x1="1" y1="12" x2="3" y2="12"></line>
+            <line x1="21" y1="12" x2="23" y2="12"></line>
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+          </svg>
+          <svg id="themeIconMoon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
       </div>
     </header>
 
@@ -263,12 +366,12 @@
       <p data-i18n="tsS7Desc">We reserve the right to update, expand, or modify features (including Mushaf Flip RTL, color-coded Tajwid guide, 5 soft reading themes, 8-ratio verse/reflection image sharing, AI analysis, Google Workspace mentoring tools, and voluntary donation links) to improve educational quality. Continued use constitutes acceptance of these updates.</p>
 
       <div class="contact-row">
-        <a href="mailto:taufikteer@gmail.com" class="contact-btn">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <a href="mailto:time.to@iqroquran.online" class="contact-btn">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="flex-shrink:0;">
             <rect width="20" height="16" x="2" y="4" rx="2"></rect>
             <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path>
           </svg>
-          <span><span data-i18n="lpContactUs">Contact Us</span>: taufikteer@gmail.com</span>
+          <span><span data-i18n="lpContactUs">Contact Us</span>: time.to@iqroquran.online</span>
         </a>
       </div>
     </main>
@@ -338,7 +441,9 @@
         });
 
         document.querySelectorAll('.lang-opt').forEach((btn) => {
-          btn.classList.toggle('active', btn.getAttribute('data-code') === currentLang);
+          const active = btn.getAttribute('data-code') === currentLang;
+          btn.classList.toggle('active', active);
+          btn.setAttribute('aria-selected', String(active));
         });
 
         if (persist) {
@@ -351,16 +456,19 @@
 
       const langMenu = document.getElementById('langMenu');
       const langBtn = document.getElementById('langBtn');
+      function closeMenu() {
+        langMenu.classList.remove('open');
+        langBtn.setAttribute('aria-expanded', 'false');
+      }
       LANGUAGES.forEach((lang) => {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'lang-opt';
         btn.setAttribute('data-code', lang.code);
         btn.setAttribute('role', 'option');
-        btn.innerHTML = '<span>' + lang.name + '</span><span style="opacity:0.65;font-size:0.75rem;text-transform:uppercase">' + lang.code + '</span>';
+        btn.innerHTML = '<span>' + lang.name + '</span><span class="lang-opt-code">' + lang.code + '</span>';
         btn.addEventListener('click', () => {
-          langMenu.classList.remove('open');
-          langBtn.setAttribute('aria-expanded', 'false');
+          closeMenu();
           applyLanguage(lang.code, true);
         });
         langMenu.appendChild(btn);
@@ -373,8 +481,12 @@
       });
       document.addEventListener('click', (e) => {
         if (!e.target.closest('.lang-wrap')) {
-          langMenu.classList.remove('open');
-          langBtn.setAttribute('aria-expanded', 'false');
+          closeMenu();
+        }
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          closeMenu();
         }
       });
 
