@@ -735,6 +735,33 @@ export function extractBearerToken(req: IncomingMessage): string | undefined {
   return header.slice('Bearer '.length).trim();
 }
 
+export async function verifyAuthorizedEmailCaller(
+  req: AccountRequest,
+  sessionSecret = getSharedSessionSecret()
+): Promise<{ email: string; uid: string } | null> {
+  const bearer = extractBearerToken(req);
+  if (!bearer) return null;
+
+  const session = verifyUserSessionToken(bearer, sessionSecret);
+  if (session) {
+    const store = loadStore();
+    const user = store.users.find((u) => u.id === session.sub);
+    if (user && user.email) {
+      return { email: user.emailLower || user.email.toLowerCase(), uid: user.id };
+    }
+  }
+
+  try {
+    const claims = await verifyFirebaseIdToken(bearer);
+    if (claims?.email) {
+      return { email: claims.email.toLowerCase(), uid: claims.sub };
+    }
+  } catch {
+    // Token is neither a valid app session token nor a valid Firebase ID token
+  }
+  return null;
+}
+
 async function fetchGooglePublicCerts(): Promise<Record<string, string>> {
   const now = Date.now();
   if (googleCertsCache && googleCertsCache.expiresAt > now) {
