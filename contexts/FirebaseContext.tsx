@@ -20,10 +20,12 @@ import {
 } from '../services/firebaseSyncService';
 import type { IqroUserRole } from '../services/accountAuthService';
 import {
+  consumePendingWorkspaceFeature,
   invalidateWorkspaceAccessToken,
+  markWorkspaceFeatureGranted,
+  RETURN_ROUTE_STORAGE_KEY,
   setWorkspaceAccessToken,
   setWorkspaceLoginHint,
-  WORKSPACE_SCOPES,
 } from '../services/googleWorkspaceAuth';
 import { IQRO_SCORES_EVENT } from '../utils/iqroScores';
 import { getSingletonContext } from '../utils/singletonContext';
@@ -140,7 +142,11 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             // Ignore storage error
           }
           const credential = GoogleAuthProvider.credentialFromResult(result);
+          const pendingFeature = consumePendingWorkspaceFeature();
           if (credential?.accessToken) {
+            if (pendingFeature) {
+              markWorkspaceFeatureGranted(pendingFeature);
+            }
             setWorkspaceAccessToken(
               credential.accessToken,
               result.user.email || result.user.providerData?.[0]?.email || null
@@ -282,48 +288,41 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     isSigningInRef.current = true;
     setIsSigningIn(true);
     setCloudSyncError(null);
+    let originalHref: string | null = null;
     try {
-      const buildProvider = (includeWorkspace: boolean) => {
+      // Save current hash route and strip hash so Firebase /__/auth/handler receives clean root URL
+      if (typeof window !== 'undefined' && window.location.hash) {
+        originalHref = window.location.href;
+        const hashRoute = window.location.hash.startsWith('#/')
+          ? window.location.hash.slice(1)
+          : '/';
+        try {
+          sessionStorage.setItem(RETURN_ROUTE_STORAGE_KEY, hashRoute);
+        } catch {
+          // Ignore storage error
+        }
+        try {
+          window.history.replaceState(null, '', `${window.location.origin}/`);
+        } catch {
+          // Ignore history error
+        }
+      }
+
+      const buildBasicProvider = () => {
         const provider = new GoogleAuthProvider();
+        provider.addScope('openid');
         provider.addScope('email');
         provider.addScope('profile');
-        if (includeWorkspace) {
-          for (const scope of WORKSPACE_SCOPES) {
-            provider.addScope(scope);
-          }
-        }
-        provider.setCustomParameters({
-          prompt: 'select_account',
-          ...(includeWorkspace ? { include_granted_scopes: 'true' } : {}),
-        });
+        provider.setCustomParameters({ prompt: 'select_account' });
         return provider;
       };
 
       let result;
       try {
-        result = await signInWithPopup(auth, buildProvider(true));
+        result = await signInWithPopup(auth, buildBasicProvider());
       } catch (primaryErr: any) {
         const primaryCode = typeof primaryErr?.code === 'string' ? primaryErr.code : '';
         if (
-          primaryCode === 'auth/access-denied' ||
-          primaryCode === 'auth/admin-restricted-operation'
-        ) {
-          try {
-            result = await signInWithPopup(auth, buildProvider(false));
-          } catch (secondaryErr: any) {
-            const secCode = typeof secondaryErr?.code === 'string' ? secondaryErr.code : '';
-            if (secCode === 'auth/popup-blocked' || secCode === 'auth/internal-error') {
-              try {
-                sessionStorage.setItem(GOOGLE_REDIRECT_PENDING_KEY, '1');
-              } catch {
-                // Ignore storage error
-              }
-              await signInWithRedirect(auth, buildProvider(false));
-              return { user: null, errorCode: 'auth/redirect-initiated' };
-            }
-            throw secondaryErr;
-          }
-        } else if (
           primaryCode === 'auth/popup-blocked' ||
           primaryCode === 'auth/internal-error'
         ) {
@@ -332,10 +331,18 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           } catch {
             // Ignore storage error
           }
-          await signInWithRedirect(auth, buildProvider(true));
+          await signInWithRedirect(auth, buildBasicProvider());
           return { user: null, errorCode: 'auth/redirect-initiated' };
-        } else {
-          throw primaryErr;
+        }
+        throw primaryErr;
+      }
+
+      if (originalHref && typeof window !== 'undefined') {
+        try {
+          window.history.replaceState(null, '', originalHref);
+          sessionStorage.removeItem(RETURN_ROUTE_STORAGE_KEY);
+        } catch {
+          // Ignore history/storage error
         }
       }
 
@@ -389,6 +396,13 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
       return { user: null, errorCode: code, errorMessage: message };
     } finally {
+      if (originalHref && typeof window !== 'undefined' && !window.location.hash) {
+        try {
+          window.history.replaceState(null, '', originalHref);
+        } catch {
+          // Ignore history error
+        }
+      }
       isSigningInRef.current = false;
       setIsSigningIn(false);
     }

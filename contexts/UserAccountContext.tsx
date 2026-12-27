@@ -122,6 +122,13 @@ export const UserAccountProvider: React.FC<{ children: React.ReactNode }> = ({
       return;
     }
 
+    const isGoogleProvider = firebaseUser.providerData.some(
+      (p) => p.providerId === 'google.com'
+    );
+    if (!isGoogleProvider && !firebaseUser.emailVerified) {
+      return;
+    }
+
     let cancelled = false;
     const syncGoogle = async () => {
       const user = await syncFirebaseUserInternal(firebaseUser);
