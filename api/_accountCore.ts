@@ -2142,3 +2142,759 @@ export async function handleAdminDevGuruNgajiRecords(
     });
   }
 }
+
+// --- Verified Profile Biodata Sync & Teacher Shared Links APIs ---
+
+export const VALID_SHARED_LINK_KINDS = [
+  'classroom',
+  'meet',
+  'forms',
+  'calendar',
+  'slides',
+  'drive',
+] as const;
+
+export type SharedLinkKind = (typeof VALID_SHARED_LINK_KINDS)[number];
+
+const SAFE_DOC_ID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
+
+export function canManageSharedLinksRole(
+  role?: string | null,
+  status?: string | null
+): boolean {
+  if ((status || 'active') !== 'active') return false;
+  return role === 'guru_admin' || role === 'kepala_sekolah' || role === 'admin';
+}
+
+export function validateHttpsLinkUrl(raw: unknown): { ok: boolean; value: string } {
+  if (typeof raw !== 'string') return { ok: true, value: '' };
+  const trimmed = raw.trim();
+  if (!trimmed) return { ok: true, value: '' };
+  if (trimmed.length > 1000 || !/^https:\/\/.+/i.test(trimmed)) {
+    return { ok: false, value: '' };
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return { ok: false, value: '' };
+    return { ok: true, value: trimmed };
+  } catch {
+    return { ok: false, value: '' };
+  }
+}
+
+export interface ValidatedSharedLinkInput {
+  linkId: string;
+  isUpdate: boolean;
+  kind: SharedLinkKind;
+  title: string;
+  description: string;
+  externalUrl: string;
+  classCode: string;
+  scheduleLabel: string;
+  eventDate: string;
+  startTime: string;
+  endTime: string;
+}
+
+export function validateSharedLinkPayload(
+  body: Record<string, unknown>
+): { ok: true; data: ValidatedSharedLinkInput } | { ok: false; code: string; error: string } {
+  const rawKind = typeof body.kind === 'string' ? body.kind.trim() : '';
+  if (!VALID_SHARED_LINK_KINDS.includes(rawKind as SharedLinkKind)) {
+    return { ok: false, code: 'INVALID_KIND', error: 'Invalid shared link category.' };
+  }
+  const title = typeof body.title === 'string' ? body.title.trim().slice(0, 200) : '';
+  if (!title) {
+    return { ok: false, code: 'TITLE_REQUIRED', error: 'Link title is required.' };
+  }
+  const urlCheck = validateHttpsLinkUrl(body.externalUrl);
+  if (!urlCheck.ok) {
+    return {
+      ok: false,
+      code: 'INVALID_HTTPS_URL',
+      error: 'URL must start with https:// and be valid.',
+    };
+  }
+  const rawLinkId = typeof body.linkId === 'string' ? body.linkId.trim() : '';
+  const isUpdate = Boolean(rawLinkId && SAFE_DOC_ID_REGEX.test(rawLinkId));
+  const linkId = isUpdate
+    ? rawLinkId
+    : `${rawKind}_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+
+  return {
+    ok: true,
+    data: {
+      linkId,
+      isUpdate,
+      kind: rawKind as SharedLinkKind,
+      title,
+      description:
+        typeof body.description === 'string' ? body.description.trim().slice(0, 600) : '',
+      externalUrl: urlCheck.value,
+      classCode: typeof body.classCode === 'string' ? body.classCode.trim().slice(0, 64) : '',
+      scheduleLabel:
+        typeof body.scheduleLabel === 'string' ? body.scheduleLabel.trim().slice(0, 120) : '',
+      eventDate: typeof body.eventDate === 'string' ? body.eventDate.trim().slice(0, 20) : '',
+      startTime: typeof body.startTime === 'string' ? body.startTime.trim().slice(0, 10) : '',
+      endTime: typeof body.endTime === 'string' ? body.endTime.trim().slice(0, 10) : '',
+    },
+  };
+}
+
+const SAFE_PHOTO_DATA_URL_REGEX = /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+const ALLOWED_PLACE_TYPES = new Set(['Private', 'TPA', 'School', 'University']);
+const ALLOWED_SCHEDULE_DAYS = new Set([
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+  'Sunday',
+]);
+
+function sanitizeBackendPhotoUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (trimmed.length <= 120000 && SAFE_PHOTO_DATA_URL_REGEX.test(trimmed)) {
+    return trimmed;
+  }
+  const photoCheck = validateHttpsLinkUrl(trimmed);
+  return photoCheck.ok ? photoCheck.value.slice(0, 500) : '';
+}
+
+function sanitizeBackendExperiences(
+  raw: unknown
+): Array<{ placeType: 'Private' | 'TPA' | 'School' | 'University'; institution: string }> {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .slice(0, 20)
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .map((item) => {
+      const pt = String(item.placeType || 'Private');
+      const placeType = (ALLOWED_PLACE_TYPES.has(pt) ? pt : 'Private') as
+        | 'Private'
+        | 'TPA'
+        | 'School'
+        | 'University';
+      const institution = String(item.institution || '').trim().slice(0, 160);
+      return { placeType, institution };
+    })
+    .filter((item) => item.institution.length > 0);
+}
+
+function sanitizeBackendSchedules(
+  raw: unknown
+): Array<{ mode: 'Online' | 'Offline'; day: string; timeSlot: string }> {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .slice(0, 20)
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .map((item) => {
+      const mode: 'Online' | 'Offline' = item.mode === 'Offline' ? 'Offline' : 'Online';
+      const rawDay = String(item.day || 'Monday');
+      const day = ALLOWED_SCHEDULE_DAYS.has(rawDay) ? rawDay : 'Monday';
+      const timeSlot = String(item.timeSlot || '18:30 - 20:00').trim().slice(0, 40);
+      return { mode, day, timeSlot };
+    });
+}
+
+export function normalizeProfileSyncPayload(
+  body: Record<string, unknown>,
+  account: {
+    uid: string;
+    username: string;
+    email: string;
+    displayName?: string;
+    role?: string;
+    status?: string;
+  },
+  existingExists: boolean
+):
+  | { ok: true; data: Record<string, unknown> }
+  | { ok: false; code: string; error: string } {
+  const rawUsername =
+    typeof body.username === 'string' && body.username.trim()
+      ? body.username.trim()
+      : account.username;
+  const username = rawUsername
+    .replace(/^@+/, '')
+    .replace(/[^a-zA-Z0-9._-]/g, '')
+    .slice(0, 36);
+  if (username.length < 3) {
+    return {
+      ok: false,
+      code: 'INVALID_USERNAME',
+      error: 'Username must be at least 3 valid characters.',
+    };
+  }
+  const rawGender = typeof body.gender === 'string' ? body.gender.trim() : '';
+  const gender =
+    rawGender === 'Laki-laki' ||
+    rawGender === 'Perempuan' ||
+    rawGender === 'male' ||
+    rawGender === 'female'
+      ? rawGender
+      : '';
+  const displayName = (
+    typeof body.displayName === 'string' && body.displayName.trim()
+      ? body.displayName.trim()
+      : account.displayName || username
+  ).slice(0, 120);
+  const photoURL = sanitizeBackendPhotoUrl(body.photoURL);
+  const city = typeof body.city === 'string' ? body.city.trim().slice(0, 100) : '';
+  const country = typeof body.country === 'string' ? body.country.trim().slice(0, 100) : '';
+  const whatsapp =
+    typeof body.whatsapp === 'string'
+      ? body.whatsapp.trim().replace(/[^0-9+\-\s()]/g, '').slice(0, 32)
+      : '';
+
+  const optionalTeacherFields: Record<string, unknown> = {};
+  if ('lastEducation' in body) {
+    optionalTeacherFields.lastEducation =
+      typeof body.lastEducation === 'string' ? body.lastEducation.trim().slice(0, 200) : '';
+  }
+  if ('hasCertificate' in body) {
+    const cert = String(body.hasCertificate || '');
+    optionalTeacherFields.hasCertificate = cert === 'yes' || cert === 'no' ? cert : '';
+  }
+  if ('certificateInstitution' in body) {
+    optionalTeacherFields.certificateInstitution =
+      typeof body.certificateInstitution === 'string'
+        ? body.certificateInstitution.trim().slice(0, 200)
+        : '';
+  }
+  if ('teachingExperiences' in body) {
+    optionalTeacherFields.teachingExperiences = sanitizeBackendExperiences(
+      body.teachingExperiences
+    );
+  }
+  if ('teachingMode' in body) {
+    const mode = String(body.teachingMode || '');
+    optionalTeacherFields.teachingMode =
+      mode === 'online' || mode === 'offline' || mode === 'both' ? mode : '';
+  }
+  if ('teachingSchedules' in body) {
+    optionalTeacherFields.teachingSchedules = sanitizeBackendSchedules(body.teachingSchedules);
+  }
+
+  if (existingExists) {
+    // Immutable identity & role fields are strictly excluded on update
+    return {
+      ok: true,
+      data: {
+        username,
+        displayName,
+        photoURL,
+        gender,
+        city,
+        country,
+        whatsapp,
+        ...optionalTeacherFields,
+      },
+    };
+  }
+
+  const requestedRole = typeof body.role === 'string' ? body.role.trim().toLowerCase() : 'siswa';
+  const wantsTeacher = requestedRole === 'guru' || requestedRole === 'guru_admin';
+  const waDigits = whatsapp.replace(/\D/g, '');
+  if (wantsTeacher && (waDigits.length < 8 || waDigits.length > 20)) {
+    return {
+      ok: false,
+      code: 'WHATSAPP_REQUIRED',
+      error: 'A valid WhatsApp number (8–20 digits) is required for Teacher accounts.',
+    };
+  }
+
+  // Self-registered teachers ALWAYS start with status 'pending'; never allow self-escalation to active teacher/admin
+  const safeRole = wantsTeacher ? 'guru_admin' : 'siswa';
+  const safeStatus = wantsTeacher ? 'pending' : 'active';
+
+  return {
+    ok: true,
+    data: {
+      uid: account.uid,
+      username,
+      email: account.email.trim().slice(0, 160),
+      displayName,
+      photoURL,
+      gender,
+      city,
+      country,
+      whatsapp,
+      role: safeRole,
+      status: safeStatus,
+      ...optionalTeacherFields,
+    },
+  };
+}
+
+interface AuthenticatedCallerContext {
+  account: StoredUserAccount;
+  effectiveUid: string;
+  ownedUids: Set<string>;
+  store: AccountStoreData;
+}
+
+async function verifyAuthenticatedAccountCaller(
+  req: AccountRequest,
+  sessionSecret: string
+): Promise<AuthenticatedCallerContext | null> {
+  const bearer = extractBearerToken(req);
+  if (!bearer) return null;
+
+  const store = await hydrateStoreFromFirestoreAdmin();
+
+  const session = verifyUserSessionToken(bearer, sessionSecret);
+  if (session) {
+    const account = store.users.find((u) => u.id === session.sub);
+    if (!account || account.status === 'suspended') return null;
+    if (typeof session.sv === 'number' && session.sv !== (account.sessionVersion || 1)) {
+      return null;
+    }
+    const effectiveUid = getEffectiveUid(account);
+    const ownedUids = new Set<string>([effectiveUid, account.id]);
+    if (account.firebaseUid) ownedUids.add(account.firebaseUid);
+    return { account, effectiveUid, ownedUids, store };
+  }
+
+  try {
+    const claims = await verifyFirebaseIdToken(bearer);
+    const emailLower = claims.email.toLowerCase();
+    const account = store.users.find(
+      (u) =>
+        u.firebaseUid === claims.sub ||
+        u.id === claims.sub ||
+        (Boolean(claims.email_verified) && u.emailLower === emailLower)
+    );
+    if (!account || account.status === 'suspended') return null;
+    const effectiveUid = getEffectiveUid(account);
+    const ownedUids = new Set<string>([effectiveUid, account.id, claims.sub]);
+    if (account.firebaseUid) ownedUids.add(account.firebaseUid);
+    return { account, effectiveUid, ownedUids, store };
+  } catch {
+    return null;
+  }
+}
+
+export async function handleAuthSyncProfile(
+  req: AccountRequest,
+  res: ServerResponse,
+  sessionSecret = getSharedSessionSecret()
+): Promise<void> {
+  if (req.method !== 'POST') {
+    sendAccountJson(res, 405, { error: 'Method not allowed.' });
+    return;
+  }
+  if (!checkRateLimit(req, 'auth', 30, 15 * 60 * 1000)) {
+    sendAccountJson(res, 429, {
+      code: 'TOO_MANY_ATTEMPTS',
+      error: 'Too many attempts. Please wait a few minutes and try again.',
+    });
+    return;
+  }
+
+  const caller = await verifyAuthenticatedAccountCaller(req, sessionSecret);
+  if (!caller) {
+    sendAccountJson(res, 401, {
+      code: 'UNAUTHORIZED',
+      error: 'Authentication required to sync profile.',
+    });
+    return;
+  }
+
+  const db = await getAdminDb();
+  if (!db) {
+    sendAccountJson(res, 503, {
+      code: 'FIRESTORE_ADMIN_UNAVAILABLE',
+      error: 'Cloud Firestore Admin service is temporarily unavailable.',
+    });
+    return;
+  }
+
+  const body = await readAccountJsonBody(req);
+  let targetUid = caller.effectiveUid;
+
+  // Optionally link a verified Firebase Auth ID token belonging to the exact same email
+  if (typeof body.firebaseIdToken === 'string' && body.firebaseIdToken.trim()) {
+    try {
+      const fbClaims = await verifyFirebaseIdToken(body.firebaseIdToken.trim());
+      if (fbClaims.email.toLowerCase() === caller.account.emailLower && SAFE_DOC_ID_REGEX.test(fbClaims.sub)) {
+        targetUid = fbClaims.sub;
+        if (caller.account.firebaseUid !== fbClaims.sub) {
+          caller.account.firebaseUid = fbClaims.sub;
+          caller.account.updatedAt = new Date().toISOString();
+          saveStore(caller.store);
+          await syncUserToFirestoreAdmin(caller.account);
+        }
+      }
+    } catch {
+      // Ignore invalid optional link token and keep caller.effectiveUid
+    }
+  }
+
+  if (!SAFE_DOC_ID_REGEX.test(targetUid)) {
+    sendAccountJson(res, 400, { code: 'INVALID_UID', error: 'Invalid user identifier.' });
+    return;
+  }
+
+  try {
+    const docRef = db.collection('users').doc(targetUid);
+    const existingSnap = await withFirestoreTimeout(docRef.get(), 5000);
+    const existingExists = Boolean(existingSnap && existingSnap.exists);
+
+    const normalized = normalizeProfileSyncPayload(
+      body,
+      {
+        uid: targetUid,
+        username: caller.account.username,
+        email: caller.account.email,
+        displayName: caller.account.displayName,
+        role: caller.account.role,
+        status: caller.account.status,
+      },
+      existingExists
+    );
+    if (normalized.ok === false) {
+      sendAccountJson(res, 400, { code: normalized.code, error: normalized.error });
+      return;
+    }
+
+    const ts = await getServerTimestampValue();
+    if (existingExists) {
+      await withFirestoreTimeout(
+        docRef.update({
+          ...normalized.data,
+          updatedAt: ts,
+        }),
+        5000
+      );
+    } else {
+      await withFirestoreTimeout(
+        docRef.set({
+          ...normalized.data,
+          createdAt: ts,
+          updatedAt: ts,
+        }),
+        5000
+      );
+    }
+
+    sendAccountJson(res, 200, {
+      success: true,
+      uid: targetUid,
+      profile: normalized.data,
+    });
+  } catch (err) {
+    console.warn('[auth/sync-profile] Failed to persist profile:', err);
+    sendAccountJson(res, 500, {
+      code: 'PROFILE_SYNC_FAILED',
+      error: 'Unable to save profile biodata to Cloud Firestore.',
+    });
+  }
+}
+
+function serializeAdminTimestamp(val: unknown): string {
+  if (val && typeof val === 'object' && typeof (val as { toDate?: () => Date }).toDate === 'function') {
+    try {
+      return (val as { toDate: () => Date }).toDate().toISOString();
+    } catch {
+      // ignore
+    }
+  }
+  if (typeof val === 'string' && val.trim()) return val;
+  return new Date().toISOString();
+}
+
+export async function handleAuthSharedLinks(
+  req: AccountRequest,
+  res: ServerResponse,
+  sessionSecret = getSharedSessionSecret()
+): Promise<void> {
+  if (req.method !== 'GET' && req.method !== 'POST' && req.method !== 'DELETE') {
+    sendAccountJson(res, 405, { error: 'Method not allowed.' });
+    return;
+  }
+  if (!checkRateLimit(req, 'shared-links', 60, 15 * 60 * 1000)) {
+    sendAccountJson(res, 429, {
+      code: 'TOO_MANY_ATTEMPTS',
+      error: 'Too many requests. Please wait a moment and try again.',
+    });
+    return;
+  }
+
+  const caller = await verifyAuthenticatedAccountCaller(req, sessionSecret);
+  if (!caller) {
+    sendAccountJson(res, 401, {
+      code: 'UNAUTHORIZED',
+      error: 'Authentication required.',
+    });
+    return;
+  }
+
+  const db = await getAdminDb();
+  if (!db) {
+    sendAccountJson(res, 503, {
+      code: 'FIRESTORE_ADMIN_UNAVAILABLE',
+      error: 'Cloud Firestore Admin service is temporarily unavailable.',
+    });
+    return;
+  }
+
+  const url = new URL(req.url || '/api/auth/shared-links', 'http://localhost');
+
+  if (req.method === 'GET') {
+    const requestedTeacherUid = (url.searchParams.get('teacherUid') || caller.effectiveUid).trim();
+    if (!SAFE_DOC_ID_REGEX.test(requestedTeacherUid)) {
+      sendAccountJson(res, 400, { code: 'INVALID_TEACHER_UID', error: 'Invalid teacher ID.' });
+      return;
+    }
+
+    const isOwnerTeacher =
+      caller.ownedUids.has(requestedTeacherUid) &&
+      canManageSharedLinksRole(caller.account.role, caller.account.status);
+
+    let isActiveStudentOfTeacher = caller.store.relationships.some(
+      (r) =>
+        r.status === 'active' &&
+        (r.teacherUid === requestedTeacherUid || r.teacherId === requestedTeacherUid) &&
+        caller.ownedUids.has(r.studentUid || r.studentId)
+    );
+
+    if (!isOwnerTeacher && !isActiveStudentOfTeacher) {
+      for (const sUid of caller.ownedUids) {
+        if (!SAFE_DOC_ID_REGEX.test(sUid)) continue;
+        const relSnap = await withFirestoreTimeout(
+          db.collection('teachers').doc(requestedTeacherUid).collection('students').doc(sUid).get(),
+          4000
+        );
+        if (relSnap && relSnap.exists && relSnap.data()?.status === 'active') {
+          isActiveStudentOfTeacher = true;
+          break;
+        }
+      }
+    }
+
+    if (!isOwnerTeacher && !isActiveStudentOfTeacher) {
+      sendAccountJson(res, 403, {
+        code: 'PERMISSION_DENIED',
+        error: 'You do not have permission to view these shared links.',
+      });
+      return;
+    }
+
+    try {
+      const snap = await withFirestoreTimeout(
+        db
+          .collection('teachers')
+          .doc(requestedTeacherUid)
+          .collection('sharedLinks')
+          .limit(100)
+          .get(),
+        6000
+      );
+      if (!snap) {
+        sendAccountJson(res, 200, { links: [], source: 'firestore' });
+        return;
+      }
+      const links = snap.docs
+        .map((docSnap) => {
+          const d = docSnap.data() as Record<string, unknown>;
+          const rawKind = String(d.kind || 'classroom');
+          const urlCheck = validateHttpsLinkUrl(d.externalUrl);
+          return {
+            linkId: String(d.linkId || docSnap.id),
+            teacherUid: String(d.teacherUid || requestedTeacherUid),
+            kind: VALID_SHARED_LINK_KINDS.includes(rawKind as SharedLinkKind)
+              ? rawKind
+              : 'classroom',
+            title: String(d.title || 'Untitled'),
+            description: String(d.description || ''),
+            externalUrl: urlCheck.ok ? urlCheck.value : '',
+            classCode: String(d.classCode || ''),
+            scheduleLabel: String(d.scheduleLabel || ''),
+            eventDate: String(d.eventDate || ''),
+            startTime: String(d.startTime || ''),
+            endTime: String(d.endTime || ''),
+            createdAtIso: serializeAdminTimestamp(d.createdAt),
+            updatedAtIso: serializeAdminTimestamp(d.updatedAt),
+            syncedToCloud: true,
+          };
+        })
+        .sort((a, b) => b.updatedAtIso.localeCompare(a.updatedAtIso));
+
+      sendAccountJson(res, 200, { links, source: 'firestore' });
+    } catch (err) {
+      console.warn('[auth/shared-links] GET failed:', err);
+      sendAccountJson(res, 500, {
+        code: 'LOAD_FAILED',
+        error: 'Unable to load shared links.',
+      });
+    }
+    return;
+  }
+
+  // POST and DELETE require active verified teacher role
+  if (!canManageSharedLinksRole(caller.account.role, caller.account.status)) {
+    sendAccountJson(res, 403, {
+      code: 'PERMISSION_DENIED',
+      error: 'Only active teachers can manage shared links.',
+    });
+    return;
+  }
+
+  if (req.method === 'POST') {
+    const body = await readAccountJsonBody(req);
+    const requestedTeacherUid =
+      typeof body.teacherUid === 'string' && body.teacherUid.trim()
+        ? body.teacherUid.trim()
+        : caller.effectiveUid;
+
+    if (!SAFE_DOC_ID_REGEX.test(requestedTeacherUid) || !caller.ownedUids.has(requestedTeacherUid)) {
+      sendAccountJson(res, 403, {
+        code: 'PERMISSION_DENIED',
+        error: 'You can only manage your own shared links.',
+      });
+      return;
+    }
+
+    const validated = validateSharedLinkPayload(body);
+    if (validated.ok === false) {
+      sendAccountJson(res, 400, { code: validated.code, error: validated.error });
+      return;
+    }
+
+    const item = validated.data;
+    const nowIso = new Date().toISOString();
+    try {
+      const ts = await getServerTimestampValue();
+      const docRef = db
+        .collection('teachers')
+        .doc(requestedTeacherUid)
+        .collection('sharedLinks')
+        .doc(item.linkId);
+
+      let createdAtIso = nowIso;
+      if (item.isUpdate) {
+        const existingSnap = await withFirestoreTimeout(docRef.get(), 4000);
+        if (existingSnap && existingSnap.exists) {
+          createdAtIso = serializeAdminTimestamp(existingSnap.data()?.createdAt);
+          await withFirestoreTimeout(
+            docRef.update({
+              title: item.title,
+              description: item.description,
+              externalUrl: item.externalUrl,
+              classCode: item.classCode,
+              scheduleLabel: item.scheduleLabel,
+              eventDate: item.eventDate,
+              startTime: item.startTime,
+              endTime: item.endTime,
+              updatedAt: ts,
+            }),
+            5000
+          );
+        } else {
+          await withFirestoreTimeout(
+            docRef.set({
+              linkId: item.linkId,
+              teacherUid: requestedTeacherUid,
+              kind: item.kind,
+              title: item.title,
+              description: item.description,
+              externalUrl: item.externalUrl,
+              classCode: item.classCode,
+              scheduleLabel: item.scheduleLabel,
+              eventDate: item.eventDate,
+              startTime: item.startTime,
+              endTime: item.endTime,
+              createdAt: ts,
+              updatedAt: ts,
+            }),
+            5000
+          );
+        }
+      } else {
+        await withFirestoreTimeout(
+          docRef.set({
+            linkId: item.linkId,
+            teacherUid: requestedTeacherUid,
+            kind: item.kind,
+            title: item.title,
+            description: item.description,
+            externalUrl: item.externalUrl,
+            classCode: item.classCode,
+            scheduleLabel: item.scheduleLabel,
+            eventDate: item.eventDate,
+            startTime: item.startTime,
+            endTime: item.endTime,
+            createdAt: ts,
+            updatedAt: ts,
+          }),
+          5000
+        );
+      }
+
+      sendAccountJson(res, 200, {
+        link: {
+          linkId: item.linkId,
+          teacherUid: requestedTeacherUid,
+          kind: item.kind,
+          title: item.title,
+          description: item.description,
+          externalUrl: item.externalUrl,
+          classCode: item.classCode,
+          scheduleLabel: item.scheduleLabel,
+          eventDate: item.eventDate,
+          startTime: item.startTime,
+          endTime: item.endTime,
+          createdAtIso,
+          updatedAtIso: nowIso,
+          syncedToCloud: true,
+        },
+      });
+    } catch (err) {
+      console.warn('[auth/shared-links] POST failed:', err);
+      sendAccountJson(res, 500, {
+        code: 'SAVE_FAILED',
+        error: 'Unable to save shared link.',
+      });
+    }
+    return;
+  }
+
+  // DELETE
+  const requestedTeacherUid = (url.searchParams.get('teacherUid') || caller.effectiveUid).trim();
+  const linkId = (url.searchParams.get('linkId') || '').trim();
+  if (!SAFE_DOC_ID_REGEX.test(requestedTeacherUid) || !caller.ownedUids.has(requestedTeacherUid)) {
+    sendAccountJson(res, 403, {
+      code: 'PERMISSION_DENIED',
+      error: 'You can only delete your own shared links.',
+    });
+    return;
+  }
+  if (!SAFE_DOC_ID_REGEX.test(linkId)) {
+    sendAccountJson(res, 400, { code: 'INVALID_LINK_ID', error: 'Invalid link ID.' });
+    return;
+  }
+
+  try {
+    await withFirestoreTimeout(
+      db
+        .collection('teachers')
+        .doc(requestedTeacherUid)
+        .collection('sharedLinks')
+        .doc(linkId)
+        .delete(),
+      5000
+    );
+    sendAccountJson(res, 200, { success: true, linkId });
+  } catch (err) {
+    console.warn('[auth/shared-links] DELETE failed:', err);
+    sendAccountJson(res, 500, {
+      code: 'DELETE_FAILED',
+      error: 'Unable to delete shared link.',
+    });
+  }
+}
+
