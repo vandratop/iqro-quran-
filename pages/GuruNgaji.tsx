@@ -65,10 +65,18 @@ import {
 } from '../services/guruNgajiDbService';
 import {
   approveStudentRequest,
+  getUserProfile,
   listTeacherStudentRelations,
   rejectStudentRequest,
   TeacherStudentRelation,
 } from '../services/userProfileService';
+import { getProfileStrings } from '../i18n/profileTeacherI18n';
+import {
+  checkIsActiveTeacher,
+  TEACHER_ROLES,
+  TeacherCheckResult,
+} from '../utils/teacherAuth';
+import TeacherDirectory from '../components/TeacherDirectory';
 import {
   AssignedStudentLink,
   deleteTeachingSchedule,
@@ -92,6 +100,7 @@ type WorkspaceTab =
   | 'calendar'
   | 'slides'
   | 'drive'
+  | 'teachers'
   | 'class_monitoring';
 
 interface PendingConfirm {
@@ -185,7 +194,8 @@ function getTodayDateString(): string {
 }
 
 const GuruNgaji: React.FC = () => {
-  const { t, isRTL } = useTranslation();
+  const { t, currentLanguage, isRTL } = useTranslation();
+  const pt = getProfileStrings(currentLanguage);
   const { firebaseUser, effectiveRole } = useFirebase();
   const { currentAccount, refreshAccount, logoutAccount } = useUserAccount();
 
@@ -193,6 +203,9 @@ const GuruNgaji: React.FC = () => {
   const [workspaceUser, setWorkspaceUser] = useState<User | null>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [avatarError, setAvatarError] = useState(false);
+  const [teacherCheck, setTeacherCheck] = useState<TeacherCheckResult | null>(null);
+  const [isRefreshingRole, setIsRefreshingRole] = useState(false);
+  const [viewerGender, setViewerGender] = useState<string>('');
 
   const activeGoogleUser = workspaceUser || firebaseUser;
   const activeEmail =
@@ -226,16 +239,16 @@ const GuruNgaji: React.FC = () => {
   const [savedRecordsSource, setSavedRecordsSource] = useState<'firestore' | 'local'>('local');
   const [savedRecordsLoading, setSavedRecordsLoading] = useState(false);
 
-  // Role resolution (matches firestore.rules isActiveTeacher)
-  const resolvedRole =
+  // Role resolution (matches firestore.rules isActiveTeacher checking both userRoles and users)
+  const resolvedRole = String(
     currentAccount?.role && currentAccount.role !== 'siswa'
       ? currentAccount.role
-      : effectiveRole;
+      : effectiveRole || ''
+  )
+    .trim()
+    .toLowerCase();
   const isTeacherOrPrincipal =
-    resolvedRole === 'guru_admin' ||
-    resolvedRole === 'kepala_sekolah' ||
-    (resolvedRole as string) === 'guru' ||
-    (resolvedRole as string) === 'admin';
+    TEACHER_ROLES.has(resolvedRole) || Boolean(teacherCheck?.isActiveTeacher);
 
   // Firestore-backed Shared Links State (Tabs 1–6)
   const [sharedLinks, setSharedLinks] = useState<GuruNgajiSharedLink[]>([]);
@@ -336,6 +349,77 @@ const GuruNgaji: React.FC = () => {
   useEffect(() => {
     void refreshAccount();
   }, [refreshAccount]);
+
+  useEffect(() => {
+    let active = true;
+    const fbUser = activeGoogleUser || null;
+    if (!fbUser) {
+      setTeacherCheck(null);
+      return;
+    }
+    void checkIsActiveTeacher(fbUser, false).then((res) => {
+      if (active) setTeacherCheck(res);
+    });
+    return () => {
+      active = false;
+    };
+  }, [activeGoogleUser]);
+
+  useEffect(() => {
+    let active = true;
+    const uid = activeGoogleUser?.uid || null;
+    if (!uid) {
+      setViewerGender('');
+      return;
+    }
+    void getUserProfile(uid)
+      .then((prof) => {
+        if (active) setViewerGender(prof?.gender || '');
+      })
+      .catch(() => {
+        if (active) setViewerGender('');
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeGoogleUser?.uid]);
+
+  const handleRefreshRoleStatus = useCallback(async () => {
+    setIsRefreshingRole(true);
+    setStatusError(null);
+    setStatusSuccess(null);
+    try {
+      await refreshAccount();
+      const fbUser = activeGoogleUser || null;
+      if (fbUser) {
+        const [freshCheck, freshProfile] = await Promise.all([
+          checkIsActiveTeacher(fbUser, true),
+          getUserProfile(fbUser.uid, true).catch(() => null),
+        ]);
+        setTeacherCheck(freshCheck);
+        if (freshProfile) {
+          setViewerGender(freshProfile.gender || '');
+        }
+        if (freshCheck.isActiveTeacher) {
+          setStatusSuccess(pt.statusRefreshedActive);
+        } else if (freshCheck.reason === 'EMAIL_NOT_VERIFIED') {
+          setStatusError(pt.emailNotVerifiedTeacher);
+        } else {
+          setStatusSuccess(pt.statusRefreshedPending);
+        }
+      } else {
+        setStatusSuccess(pt.statusRefreshedPending);
+      }
+    } finally {
+      setIsRefreshingRole(false);
+    }
+  }, [
+    activeGoogleUser,
+    pt.emailNotVerifiedTeacher,
+    pt.statusRefreshedActive,
+    pt.statusRefreshedPending,
+    refreshAccount,
+  ]);
 
   useEffect(() => {
     const unsubscribe = initGoogleWorkspaceAuth(
@@ -579,7 +663,11 @@ const GuruNgaji: React.FC = () => {
       } else if (msg === 'TITLE_REQUIRED') {
         setStatusError(tr('gnTitleRequired'));
       } else if (msg === 'PERMISSION_DENIED' || /permission/i.test(msg)) {
-        setStatusError(tr('gnErrorPermissionDenied'));
+        setStatusError(
+          teacherCheck?.reason === 'EMAIL_NOT_VERIFIED'
+            ? pt.emailNotVerifiedTeacher
+            : pt.onlyActiveTeacher
+        );
       } else {
         setStatusError(tr('gnErrorSaveFailed'));
       }
@@ -595,10 +683,11 @@ const GuruNgaji: React.FC = () => {
       confirmLabel: tr('gnDeleteLinkBtn'),
       isDestructive: true,
       onConfirm: async () => {
-        if (!firebaseUser?.uid || !isTeacherOrPrincipal) {
+        const writerUid = firebaseUser?.uid || activeTeacherUid;
+        if (!writerUid || !isTeacherOrPrincipal) {
           throw new Error('PERMISSION_DENIED');
         }
-        await deleteTeacherSharedLink(firebaseUser.uid, item.linkId);
+        await deleteTeacherSharedLink(writerUid, item.linkId);
         if (editingLinkId === item.linkId) {
           resetLinkForm();
         }
@@ -621,7 +710,9 @@ const GuruNgaji: React.FC = () => {
       const msg = err instanceof Error ? err.message : '';
       setStatusError(
         msg === 'PERMISSION_DENIED' || /permission/i.test(msg)
-          ? tr('gnErrorPermissionDenied')
+          ? teacherCheck?.reason === 'EMAIL_NOT_VERIFIED'
+            ? pt.emailNotVerifiedTeacher
+            : pt.onlyActiveTeacher
           : tr('gnErrorSaveFailed')
       );
     } finally {
@@ -1001,11 +1092,12 @@ const GuruNgaji: React.FC = () => {
             </div>
             <button
               type="button"
-              onClick={() => void refreshAccount()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-dark-blue-card border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition shrink-0 self-start sm:self-auto"
+              disabled={isRefreshingRole}
+              onClick={() => void handleRefreshRoleStatus()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-dark-blue-card border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition shrink-0 self-start sm:self-auto disabled:opacity-60"
             >
-              <RefreshCw size={13} />
-              <span>{tr('wsRefreshBtn')}</span>
+              <RefreshCw size={13} className={isRefreshingRole ? 'animate-spin' : ''} />
+              <span>{pt.refreshRole || tr('wsRefreshBtn')}</span>
             </button>
           </div>
         )}
@@ -1155,8 +1247,8 @@ const GuruNgaji: React.FC = () => {
         </div>
       ) : (
         <>
-          {/* Workspace Segmented Tabs — Exact 7 Tabs Preserved */}
-          <div className="bg-white dark:bg-dark-blue-card rounded-2xl p-1.5 border border-slate-200 dark:border-slate-700 grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-1.5 shadow-sm">
+          {/* Workspace Segmented Tabs — 7 Existing Tabs Preserved + Teacher Directory */}
+          <div className="bg-white dark:bg-dark-blue-card rounded-2xl p-1.5 border border-slate-200 dark:border-slate-700 grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-1.5 shadow-sm">
             {[
               { id: 'classroom' as WorkspaceTab, icon: GraduationCap, label: tr('wsTabClassroom') },
               { id: 'meet' as WorkspaceTab, icon: Video, label: tr('wsTabMeet') },
@@ -1164,6 +1256,7 @@ const GuruNgaji: React.FC = () => {
               { id: 'calendar' as WorkspaceTab, icon: Calendar, label: tr('wsTabCalendar') },
               { id: 'slides' as WorkspaceTab, icon: Presentation, label: tr('wsTabSlides') },
               { id: 'drive' as WorkspaceTab, icon: HardDrive, label: tr('wsTabDrive') },
+              { id: 'teachers' as WorkspaceTab, icon: BookOpen, label: pt.directoryTabLabel },
               { id: 'class_monitoring' as WorkspaceTab, icon: Users, label: tr('guruMuridTabLabel') },
             ].map((tab) => {
               const Icon = tab.icon;
@@ -1782,6 +1875,21 @@ const GuruNgaji: React.FC = () => {
               </div>
             );
           })()}
+
+          {/* NEW TAB: DAFTAR PROFIL SINGKAT GURU NGAJI (PROTECTED FEMALE PHOTO + GENDER MATCH + RATING) */}
+          {activeTab === 'teachers' && (
+            <section className="bg-white dark:bg-dark-blue-card rounded-3xl border border-slate-200 dark:border-slate-700 p-5 sm:p-6 shadow-sm">
+              <TeacherDirectory
+                currentUserUid={activeTeacherUid}
+                currentUserName={activeDisplayName || ''}
+                currentUserEmail={activeEmail || ''}
+                currentUserUsername={currentAccount?.username || ''}
+                currentUserGender={viewerGender}
+                isStudent={!isTeacherOrPrincipal}
+                canInteractFirestore={Boolean(activeGoogleUser?.uid)}
+              />
+            </section>
+          )}
 
           {/* TAB 7: KELAS GURU-MURID (FIREBASE VERIFIED CLASSROOM & EVALUATION) */}
           {activeTab === 'class_monitoring' && (
