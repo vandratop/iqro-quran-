@@ -489,6 +489,98 @@ async function runTests() {
     passed++;
   }
 
+  // 17. Guru Ngaji Direct Link Validators, Embed Builders & Calendar TEMPLATE URL
+  {
+    const {
+      validateHttpsUrl,
+      buildClassroomDisplayInfo,
+      buildGoogleFormsEmbedUrl,
+      buildGoogleSlidesEmbedUrl,
+      buildGoogleCalendarTemplateUrl,
+    } = await import('../services/guruNgajiDbService.js');
+
+    assert.equal(validateHttpsUrl('https://meet.google.com/abc-defg-hij'), 'https://meet.google.com/abc-defg-hij');
+    assert.equal(validateHttpsUrl('http://meet.google.com/abc'), '');
+    assert.equal(validateHttpsUrl('javascript:alert(1)'), '');
+    assert.equal(validateHttpsUrl('data:text/html,<script>alert(1)</script>'), '');
+
+    const classroomByCode = buildClassroomDisplayInfo('', 'ab c123');
+    assert.equal(classroomByCode.openUrl, 'https://classroom.google.com/');
+    assert.equal(classroomByCode.classCode, 'abc123');
+    assert.equal(classroomByCode.isDirectUrl, false);
+
+    const classroomByUrl = buildClassroomDisplayInfo('https://classroom.google.com/c/MTIz', 'xyz');
+    assert.equal(classroomByUrl.openUrl, 'https://classroom.google.com/c/MTIz');
+    assert.equal(classroomByUrl.isDirectUrl, true);
+
+    const formEmbed = buildGoogleFormsEmbedUrl('https://docs.google.com/forms/d/e/1FAIpQLSc/viewform');
+    assert.ok(formEmbed.includes('embedded=true'), 'Google Forms embed URL must include embedded=true');
+    assert.equal(buildGoogleFormsEmbedUrl('https://evil.example.com/forms/d/e/abc/viewform'), '');
+
+    const slidesEmbed = buildGoogleSlidesEmbedUrl('https://docs.google.com/presentation/d/abc123_XYZ/edit#slide=id.p');
+    assert.equal(
+      slidesEmbed,
+      'https://docs.google.com/presentation/d/abc123_XYZ/embed?start=false&loop=false&delayms=3000'
+    );
+    assert.equal(buildGoogleSlidesEmbedUrl('https://evil.example.com/presentation/d/abc/edit'), '');
+
+    const calUrl = buildGoogleCalendarTemplateUrl({
+      title: 'Tahsin Iqro 4',
+      eventDate: '2026-12-30',
+      startTime: '18:30',
+      endTime: '19:30',
+      description: 'Pertemuan mingguan',
+    });
+    assert.ok(calUrl.startsWith('https://calendar.google.com/calendar/render?'));
+    assert.ok(calUrl.includes('action=TEMPLATE'));
+    assert.ok(calUrl.includes('dates=20261230T183000%2F20261230T193000'));
+    assert.equal(buildGoogleCalendarTemplateUrl({ title: 'Bad', eventDate: 'invalid', startTime: '10:00', endTime: '11:00' }), '');
+
+    console.log('✓ 17. Guru Ngaji HTTPS validators, Forms/Slides embed builders, and Calendar TEMPLATE URL work safely');
+    passed++;
+  }
+
+  // 18. Guru Ngaji Shared Links Rule & Blueprint Sync Check
+  {
+    const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
+    const blueprint = fs.readFileSync(path.join(root, 'firebase-blueprint.json'), 'utf8');
+    assert.match(rules, /function isValidGuruNgajiSharedLink\(data, teacherUid, linkId\)/);
+    assert.match(rules, /match \/teachers\/\{teacherUid\}\/sharedLinks\/\{linkId\}/);
+    assert.match(rules, /data\.externalUrl\.matches\('\^https:\/\/\.\*'\)/);
+    assert.match(blueprint, /"GuruNgajiSharedLink"/);
+    assert.match(blueprint, /"\/teachers\/\{teacherUid\}\/sharedLinks\/\{linkId\}"/);
+    console.log('✓ 18. sharedLinks rules and firebase-blueprint.json schema stay in sync with HTTPS enforcement');
+    passed++;
+  }
+
+  // 19. Zero Sensitive Workspace OAuth in GuruNgaji & Localized Registration Notice Across All 25 Locales
+  {
+    const guruSrc = fs.readFileSync(path.join(root, 'pages', 'GuruNgaji.tsx'), 'utf8');
+    assert.equal(/requestWorkspaceFeatureAccess/.test(guruSrc), false, 'GuruNgaji must not request sensitive Workspace OAuth scopes');
+    assert.equal(/addScope\s*\(/.test(guruSrc), false, 'GuruNgaji must not call addScope');
+    assert.equal(/GoogleDriveSyncPanel/.test(guruSrc), false, 'GuruNgaji must not render Drive OAuth panel');
+    assert.equal(/Izinkan Google|Hubungkan Google|Gunakan Redirect/.test(guruSrc), false, 'GuruNgaji must not render legacy OAuth prompts');
+    assert.equal(/Akun Google berhasil terhubung/.test(guruSrc), false, 'GuruNgaji must not contain hardcoded Indonesian login toast');
+
+    const loginSrc = fs.readFileSync(path.join(root, 'pages', 'Login.tsx'), 'utf8');
+    assert.equal(/Pendaftaran berhasil\. Silakan cek kotak masuk/.test(loginSrc), false, 'Login.tsx must use i18n key instead of hardcoded Indonesian success text');
+    assert.ok(loginSrc.includes("authRegisterVerifyEmailSuccess"), 'Login.tsx must reference authRegisterVerifyEmailSuccess key');
+
+    const localesDir = path.join(root, 'locales');
+    for (const file of fs.readdirSync(localesDir)) {
+      if (!file.endsWith('.ts') || file === 'index.ts') continue;
+      const content = fs.readFileSync(path.join(localesDir, file), 'utf8');
+      assert.match(content, /authRegisterVerifyEmailSuccess:/, `Missing authRegisterVerifyEmailSuccess in locales/${file}`);
+      assert.match(content, /gnBasicLoginSuccess:/, `Missing gnBasicLoginSuccess in locales/${file}`);
+      assert.match(content, /gnAddToGoogleCalendarBtn:/, `Missing gnAddToGoogleCalendarBtn in locales/${file}`);
+    }
+    const ruContent = fs.readFileSync(path.join(localesDir, 'ru.ts'), 'utf8');
+    assert.ok(/Регистрация прошла успешно/.test(ruContent), 'ru.ts must have Russian registration success text');
+
+    console.log('✓ 19. GuruNgaji has zero sensitive OAuth calls and registration/GuruNgaji i18n keys cover all 25 locales');
+    passed++;
+  }
+
   console.log(`\nALL ${passed} SECURITY & MULTI-DEVICE SYNC VERIFICATIONS PASSED.`);
 }
 
