@@ -4,6 +4,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   limit,
   query,
@@ -15,10 +16,65 @@ import {
 } from 'firebase/firestore';
 import { db } from './firebase';
 
-export type UserGender = 'Laki-laki' | 'Perempuan' | '';
-export type UserDirectoryRole = 'siswa' | 'guru' | 'guru_admin' | 'kepala_sekolah' | 'admin';
-export type UserDirectoryStatus = 'active' | 'pending' | 'rejected' | 'suspended';
+export type UserGender = 'Laki-laki' | 'Perempuan' | 'male' | 'female' | '';
+export type UserDirectoryRole =
+  | 'siswa'
+  | 'santri'
+  | 'guru'
+  | 'teacher'
+  | 'guru_admin'
+  | 'kepala_sekolah'
+  | 'ustadz'
+  | 'ustadzah'
+  | 'admin';
+export type UserDirectoryStatus = 'active' | 'aktif' | 'pending' | 'rejected' | 'suspended';
 export type TeacherStudentRelationStatus = 'pending' | 'active' | 'rejected' | 'inactive';
+
+export type TeachingPlaceType = 'Private' | 'TPA' | 'School' | 'University';
+export type TeachingModeOption = 'online' | 'offline' | 'both' | '';
+export type ScheduleDay =
+  | 'Monday'
+  | 'Tuesday'
+  | 'Wednesday'
+  | 'Thursday'
+  | 'Friday'
+  | 'Saturday'
+  | 'Sunday';
+
+export interface TeachingExperienceItem {
+  placeType: TeachingPlaceType;
+  institution: string;
+}
+
+export interface TeachingScheduleSlot {
+  mode: 'Online' | 'Offline';
+  day: ScheduleDay;
+  timeSlot: string;
+}
+
+export const SCHEDULE_DAYS: readonly ScheduleDay[] = [
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+  'Sunday',
+];
+
+export const SCHEDULE_TIME_SLOTS: readonly string[] = [
+  '05:00 - 06:30',
+  '07:00 - 08:30',
+  '09:00 - 10:30',
+  '13:00 - 14:30',
+  '15:30 - 17:00',
+  '18:30 - 20:00',
+  '20:00 - 21:30',
+];
+
+export const MAX_PHOTO_DATA_URL_LENGTH = 120000;
+export const MAX_TEACHING_EXPERIENCES = 20;
+export const MAX_TEACHING_SCHEDULES = 20;
 
 export interface UserDirectoryProfile {
   uid: string;
@@ -32,6 +88,12 @@ export interface UserDirectoryProfile {
   whatsapp: string;
   role: UserDirectoryRole;
   status: UserDirectoryStatus;
+  lastEducation?: string;
+  hasCertificate?: 'yes' | 'no' | '';
+  certificateInstitution?: string;
+  teachingExperiences?: TeachingExperienceItem[];
+  teachingMode?: TeachingModeOption;
+  teachingSchedules?: TeachingScheduleSlot[];
   createdAtIso: string;
   updatedAtIso: string;
 }
@@ -57,6 +119,12 @@ export interface UpdateUserProfilePatch {
   city?: string;
   country?: string;
   whatsapp?: string;
+  lastEducation?: string;
+  hasCertificate?: 'yes' | 'no' | '';
+  certificateInstitution?: string;
+  teachingExperiences?: TeachingExperienceItem[];
+  teachingMode?: TeachingModeOption;
+  teachingSchedules?: TeachingScheduleSlot[];
 }
 
 export interface TeacherStudentRelation {
@@ -69,6 +137,19 @@ export interface TeacherStudentRelation {
   assignedBy: string;
   createdAtIso: string;
   updatedAtIso: string;
+}
+
+export interface TeacherRatingRecord {
+  teacherUid: string;
+  studentUid: string;
+  stars: number;
+  updatedAtIso: string;
+}
+
+export interface TeacherRatingSummary {
+  average: number;
+  count: number;
+  myRating: number;
 }
 
 const ID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
@@ -99,6 +180,16 @@ export const COUNTRY_OPTIONS: readonly string[] = [
   'Lainnya / Other',
 ];
 
+export const TEACHER_ROLE_LIST: readonly UserDirectoryRole[] = [
+  'guru',
+  'teacher',
+  'guru_admin',
+  'kepala_sekolah',
+  'ustadz',
+  'ustadzah',
+  'admin',
+];
+
 export function normalizeUsername(raw: string): string {
   const cleaned = (raw || '')
     .trim()
@@ -127,7 +218,137 @@ export function validateWhatsappForRole(role: string, whatsapp: string): boolean
 
 export function isTeacherRoleValue(role?: string | null): boolean {
   const r = (role || '').trim().toLowerCase();
-  return r === 'guru' || r === 'guru_admin' || r === 'kepala_sekolah' || r === 'admin';
+  return (
+    r === 'guru' ||
+    r === 'teacher' ||
+    r === 'guru_admin' ||
+    r === 'kepala_sekolah' ||
+    r === 'ustadz' ||
+    r === 'ustadzah' ||
+    r === 'admin'
+  );
+}
+
+export function normalizeGenderCategory(raw?: string | null): 'male' | 'female' | '' {
+  const g = (raw || '').trim().toLowerCase();
+  if (g === 'laki-laki' || g === 'male' || g === 'pria') return 'male';
+  if (g === 'perempuan' || g === 'female' || g === 'wanita') return 'female';
+  return '';
+}
+
+/**
+ * Female teacher profile photos are protected from male viewers (and viewers without gender set).
+ */
+export function canViewerSeeTeacherPhoto(
+  viewerGender?: string | null,
+  teacherGender?: string | null
+): boolean {
+  const tGender = normalizeGenderCategory(teacherGender);
+  if (tGender !== 'female') return true;
+  return normalizeGenderCategory(viewerGender) === 'female';
+}
+
+/**
+ * Male students (santri) may only select male teachers (ustadz).
+ * Female students (santriwati) may only select female teachers (ustadzah).
+ */
+export function canStudentSelectTeacher(
+  studentGender?: string | null,
+  teacherGender?: string | null
+): { allowed: boolean; reason?: 'GENDER_REQUIRED' | 'MISMATCH_MALE' | 'MISMATCH_FEMALE' } {
+  const sGender = normalizeGenderCategory(studentGender);
+  const tGender = normalizeGenderCategory(teacherGender);
+  if (!sGender) return { allowed: false, reason: 'GENDER_REQUIRED' };
+  if (sGender === 'male' && tGender !== 'male') {
+    return { allowed: false, reason: 'MISMATCH_MALE' };
+  }
+  if (sGender === 'female' && tGender !== 'female') {
+    return { allowed: false, reason: 'MISMATCH_FEMALE' };
+  }
+  return { allowed: true };
+}
+
+export function sanitizePhotoUrlValue(raw?: string | null): string {
+  if (!raw || typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (trimmed.length > MAX_PHOTO_DATA_URL_LENGTH) return '';
+  if (/^https:\/\/.+/i.test(trimmed) && trimmed.length <= 500) {
+    return trimmed;
+  }
+  if (/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  return '';
+}
+
+export function sanitizeTeachingExperiences(raw: unknown): TeachingExperienceItem[] {
+  if (!Array.isArray(raw)) return [];
+  const allowed: ReadonlySet<string> = new Set(['Private', 'TPA', 'School', 'University']);
+  return raw
+    .slice(0, MAX_TEACHING_EXPERIENCES)
+    .map((item) => {
+      const obj = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+      const rawType = String(obj.placeType || 'Private');
+      const placeType: TeachingPlaceType = allowed.has(rawType)
+        ? (rawType as TeachingPlaceType)
+        : 'Private';
+      const institution = String(obj.institution || '').trim().slice(0, 140);
+      return { placeType, institution };
+    });
+}
+
+export function sanitizeTeachingSchedules(raw: unknown): TeachingScheduleSlot[] {
+  if (!Array.isArray(raw)) return [];
+  const allowedDays = new Set<string>(SCHEDULE_DAYS);
+  return raw
+    .slice(0, MAX_TEACHING_SCHEDULES)
+    .map((item) => {
+      const obj = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+      const mode: 'Online' | 'Offline' = String(obj.mode || 'Online') === 'Offline' ? 'Offline' : 'Online';
+      const rawDay = String(obj.day || 'Monday');
+      const day: ScheduleDay = allowedDays.has(rawDay) ? (rawDay as ScheduleDay) : 'Monday';
+      const timeSlot = String(obj.timeSlot || SCHEDULE_TIME_SLOTS[0]).trim().slice(0, 40);
+      return { mode, day, timeSlot };
+    });
+}
+
+/**
+ * Compresses an uploaded image file in-browser via HTMLCanvas to max 256×256px JPEG (quality 0.75).
+ */
+export function compressAvatarFileToDataUrl(file: File): Promise<string> {
+  if (!file.type || !file.type.startsWith('image/')) {
+    return Promise.reject(new Error('INVALID_IMAGE_TYPE'));
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const max = 256;
+        const scale = Math.min(max / img.width, max / img.height, 1);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('CANVAS_UNAVAILABLE'));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.75);
+        if (dataUrl.length > MAX_PHOTO_DATA_URL_LENGTH) {
+          resolve(canvas.toDataURL('image/jpeg', 0.55));
+        } else {
+          resolve(dataUrl);
+        }
+      };
+      img.onerror = () => reject(new Error('IMAGE_LOAD_FAILED'));
+      img.src = String(reader.result);
+    };
+    reader.onerror = () => reject(new Error('FILE_READ_FAILED'));
+    reader.readAsDataURL(file);
+  });
 }
 
 function toIso(val: unknown): string {
@@ -151,33 +372,59 @@ function toIso(val: unknown): string {
 function mapDocToProfile(id: string, data: Record<string, unknown>): UserDirectoryProfile {
   const rawGender = String(data.gender || '');
   const gender: UserGender =
-    rawGender === 'Laki-laki' || rawGender === 'Perempuan' ? rawGender : '';
-  const rawRole = String(data.role || 'siswa');
+    rawGender === 'Laki-laki' ||
+    rawGender === 'Perempuan' ||
+    rawGender === 'male' ||
+    rawGender === 'female'
+      ? rawGender
+      : '';
+  const rawRole = String(data.role || 'siswa').toLowerCase();
   const role: UserDirectoryRole =
     rawRole === 'guru' ||
+    rawRole === 'teacher' ||
     rawRole === 'guru_admin' ||
     rawRole === 'kepala_sekolah' ||
-    rawRole === 'admin'
-      ? rawRole
+    rawRole === 'ustadz' ||
+    rawRole === 'ustadzah' ||
+    rawRole === 'admin' ||
+    rawRole === 'santri'
+      ? (rawRole as UserDirectoryRole)
       : 'siswa';
-  const rawStatus = String(data.status || 'active');
+  const rawStatus = String(data.status || 'active').toLowerCase();
   const status: UserDirectoryStatus =
-    rawStatus === 'pending' || rawStatus === 'rejected' || rawStatus === 'suspended'
-      ? rawStatus
+    rawStatus === 'pending' ||
+    rawStatus === 'rejected' ||
+    rawStatus === 'suspended' ||
+    rawStatus === 'aktif'
+      ? (rawStatus as UserDirectoryStatus)
       : 'active';
+
+  const rawCert = String(data.hasCertificate || '');
+  const hasCertificate: 'yes' | 'no' | '' =
+    rawCert === 'yes' || rawCert === 'no' ? rawCert : '';
+  const rawMode = String(data.teachingMode || '');
+  const teachingMode: TeachingModeOption =
+    rawMode === 'online' || rawMode === 'offline' || rawMode === 'both' ? rawMode : '';
 
   return {
     uid: String(data.uid || id),
     username: String(data.username || ''),
     email: String(data.email || ''),
-    displayName: String(data.displayName || data.username || ''),
-    photoURL: String(data.photoURL || ''),
+    displayName: String(data.displayName || data.fullName || data.username || ''),
+    photoURL: sanitizePhotoUrlValue(String(data.photoURL || '')),
     gender,
     city: String(data.city || ''),
     country: String(data.country || ''),
     whatsapp: String(data.whatsapp || ''),
     role,
     status,
+    lastEducation: typeof data.lastEducation === 'string' ? data.lastEducation : '',
+    hasCertificate,
+    certificateInstitution:
+      typeof data.certificateInstitution === 'string' ? data.certificateInstitution : '',
+    teachingExperiences: sanitizeTeachingExperiences(data.teachingExperiences),
+    teachingMode,
+    teachingSchedules: sanitizeTeachingSchedules(data.teachingSchedules),
     createdAtIso: toIso(data.createdAt),
     updatedAtIso: toIso(data.updatedAt),
   };
@@ -202,10 +449,14 @@ function mapDocToRelation(data: Record<string, unknown>): TeacherStudentRelation
   };
 }
 
-export async function getUserProfile(uid: string): Promise<UserDirectoryProfile | null> {
+export async function getUserProfile(
+  uid: string,
+  forceServer = false
+): Promise<UserDirectoryProfile | null> {
   const cleanUid = (uid || '').trim();
   if (!ID_PATTERN.test(cleanUid)) return null;
-  const snap = await getDoc(doc(db, 'users', cleanUid));
+  const readFn = forceServer ? getDocFromServer : getDoc;
+  const snap = await readFn(doc(db, 'users', cleanUid));
   if (!snap.exists()) return null;
   return mapDocToProfile(snap.id, snap.data() as Record<string, unknown>);
 }
@@ -234,7 +485,7 @@ export async function createUserProfile(
   const status: UserDirectoryStatus = isTeacher ? 'pending' : 'active';
   const cleanEmail = input.email.trim().slice(0, 160);
   const cleanDisplayName = (input.displayName || cleanUsername).trim().slice(0, 120);
-  const cleanPhotoURL = (input.photoURL || '').trim().slice(0, 500);
+  const cleanPhotoURL = sanitizePhotoUrlValue(input.photoURL || '');
   const cleanCity = (input.city || '').trim().slice(0, 100);
   const cleanCountry = (input.country || '').trim().slice(0, 100);
 
@@ -273,7 +524,7 @@ export async function createUserProfile(
 }
 
 /**
- * Updates editable fields on the signed-in owner's `/users/{uid}` document.
+ * Updates editable fields on the signed-in owner's `/users/{uid}` document using `setDoc(..., { merge: true })`.
  * `uid`, `email`, `role`, `status`, and `createdAt` remain strictly immutable.
  */
 export async function updateOwnUserProfile(
@@ -297,9 +548,15 @@ export async function updateOwnUserProfile(
     updatePayload.displayName = patch.displayName.trim().slice(0, 120);
   }
   if (typeof patch.photoURL === 'string') {
-    updatePayload.photoURL = patch.photoURL.trim().slice(0, 500);
+    updatePayload.photoURL = sanitizePhotoUrlValue(patch.photoURL);
   }
-  if (patch.gender === 'Laki-laki' || patch.gender === 'Perempuan' || patch.gender === '') {
+  if (
+    patch.gender === 'Laki-laki' ||
+    patch.gender === 'Perempuan' ||
+    patch.gender === 'male' ||
+    patch.gender === 'female' ||
+    patch.gender === ''
+  ) {
     updatePayload.gender = patch.gender;
   }
   if (typeof patch.city === 'string') {
@@ -311,24 +568,47 @@ export async function updateOwnUserProfile(
   if (typeof patch.whatsapp === 'string') {
     updatePayload.whatsapp = sanitizeWhatsapp(patch.whatsapp);
   }
-  await updateDoc(doc(db, 'users', uid), updatePayload);
+  if (typeof patch.lastEducation === 'string') {
+    updatePayload.lastEducation = patch.lastEducation.trim().slice(0, 200);
+  }
+  if (patch.hasCertificate === 'yes' || patch.hasCertificate === 'no' || patch.hasCertificate === '') {
+    updatePayload.hasCertificate = patch.hasCertificate;
+  }
+  if (typeof patch.certificateInstitution === 'string') {
+    updatePayload.certificateInstitution = patch.certificateInstitution.trim().slice(0, 200);
+  }
+  if (Array.isArray(patch.teachingExperiences)) {
+    updatePayload.teachingExperiences = sanitizeTeachingExperiences(patch.teachingExperiences);
+  }
+  if (
+    patch.teachingMode === 'online' ||
+    patch.teachingMode === 'offline' ||
+    patch.teachingMode === 'both' ||
+    patch.teachingMode === ''
+  ) {
+    updatePayload.teachingMode = patch.teachingMode;
+  }
+  if (Array.isArray(patch.teachingSchedules)) {
+    updatePayload.teachingSchedules = sanitizeTeachingSchedules(patch.teachingSchedules);
+  }
+  await setDoc(doc(db, 'users', uid), updatePayload, { merge: true });
 }
 
 /**
- * Lists active verified teachers for the student "Pilih Guru Pembimbing" selector.
- * Matches firestore.rules allow list condition (role in teacher roles && status == 'active').
+ * Lists active verified teachers for the student "Pilih Guru Pembimbing" selector & Teacher Directory.
+ * Matches firestore.rules allow list condition (teacher roles && active/aktif status).
  */
 export async function listActiveTeachers(): Promise<UserDirectoryProfile[]> {
   const q = query(
     collection(db, 'users'),
-    where('role', 'in', ['guru', 'guru_admin', 'kepala_sekolah']),
-    where('status', '==', 'active'),
+    where('role', 'in', [...TEACHER_ROLE_LIST]),
+    where('status', 'in', ['active', 'aktif']),
     limit(50)
   );
   const snap = await getDocs(q);
   return snap.docs
     .map((d) => mapDocToProfile(d.id, d.data() as Record<string, unknown>))
-    .sort((a, b) => a.username.localeCompare(b.username));
+    .sort((a, b) => (a.displayName || a.username).localeCompare(b.displayName || b.username));
 }
 
 export async function listTeacherStudentRelations(
@@ -400,7 +680,7 @@ export async function requestTeacherGuidance(params: {
     status: 'pending',
     assignedBy: studentUid,
     createdAtIso: nowIso,
-    updatedAtIso: nowIso,
+    updatedAt: nowIso,
   };
 }
 
@@ -438,4 +718,64 @@ export async function cancelPendingStudentRequest(
     throw new Error('INVALID_RELATION_IDS');
   }
   await deleteDoc(doc(db, 'teachers', teacherUid, 'students', studentUid));
+}
+
+export async function submitTeacherRating(params: {
+  teacherUid: string;
+  studentUid: string;
+  stars: number;
+}): Promise<void> {
+  const { teacherUid, studentUid } = params;
+  const stars = Math.round(params.stars);
+  if (
+    !ID_PATTERN.test(teacherUid) ||
+    !ID_PATTERN.test(studentUid) ||
+    teacherUid === studentUid ||
+    stars < 1 ||
+    stars > 5
+  ) {
+    throw new Error('INVALID_RATING');
+  }
+  const ratingId = `${teacherUid}_${studentUid}`;
+  await setDoc(
+    doc(db, 'teacherRatings', ratingId),
+    {
+      teacherUid,
+      studentUid,
+      stars,
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  );
+}
+
+export async function listTeacherRatingSummaries(
+  currentStudentUid?: string | null
+): Promise<Record<string, TeacherRatingSummary>> {
+  const snap = await getDocs(query(collection(db, 'teacherRatings'), limit(500)));
+  const agg: Record<string, { sum: number; count: number; myRating: number }> = {};
+  snap.docs.forEach((d) => {
+    const data = d.data() as Record<string, unknown>;
+    const teacherUid = String(data.teacherUid || '').trim();
+    const studentUid = String(data.studentUid || '').trim();
+    const stars = Number(data.stars || 0);
+    if (!teacherUid || stars < 1 || stars > 5) return;
+    if (!agg[teacherUid]) {
+      agg[teacherUid] = { sum: 0, count: 0, myRating: 0 };
+    }
+    agg[teacherUid].sum += stars;
+    agg[teacherUid].count += 1;
+    if (currentStudentUid && studentUid === currentStudentUid) {
+      agg[teacherUid].myRating = stars;
+    }
+  });
+  const result: Record<string, TeacherRatingSummary> = {};
+  Object.entries(agg).forEach(([tUid, val]) => {
+    result[tUid] = {
+      average: val.count > 0 ? Math.round((val.sum / val.count) * 10) / 10 : 0,
+      count: val.count,
+      myRating: val.myRating,
+    };
+  });
+  return result;
 }

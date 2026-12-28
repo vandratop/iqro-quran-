@@ -209,6 +209,65 @@ export async function fetchCurrentUserAccount(): Promise<AccountUser | null> {
   return data.authenticated && data.user ? data.user : null;
 }
 
+export interface SyncProfileBackendPayload {
+  username: string;
+  displayName?: string;
+  photoURL?: string;
+  gender: 'Laki-laki' | 'Perempuan' | 'male' | 'female' | '';
+  city: string;
+  country: string;
+  whatsapp?: string;
+  role?: 'siswa' | 'guru_admin' | 'guru';
+  lastEducation?: string;
+  hasCertificate?: 'yes' | 'no' | '';
+  certificateInstitution?: string;
+  teachingExperiences?: Array<{ placeType: 'Private' | 'TPA' | 'School' | 'University'; institution: string }>;
+  teachingMode?: 'online' | 'offline' | 'both' | '';
+  teachingSchedules?: Array<{ mode: 'Online' | 'Offline'; day: string; timeSlot: string }>;
+  firebaseIdToken?: string | null;
+}
+
+export async function syncUserProfileViaBackend(
+  payload: SyncProfileBackendPayload,
+  bearerOverride?: string | null
+): Promise<{ success: boolean; uid: string }> {
+  const token = bearerOverride || inMemoryUserToken;
+  if (!token) {
+    throw new AccountApiError('UNAUTHORIZED', 'Authentication session required.', 401);
+  }
+  const res = await fetch('/api/auth/sync-profile', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      username: payload.username,
+      displayName: payload.displayName,
+      photoURL: payload.photoURL,
+      gender: payload.gender,
+      city: payload.city,
+      country: payload.country,
+      whatsapp: payload.whatsapp,
+      role: payload.role,
+      ...(payload.lastEducation !== undefined ? { lastEducation: payload.lastEducation } : {}),
+      ...(payload.hasCertificate !== undefined ? { hasCertificate: payload.hasCertificate } : {}),
+      ...(payload.certificateInstitution !== undefined
+        ? { certificateInstitution: payload.certificateInstitution }
+        : {}),
+      ...(payload.teachingExperiences !== undefined
+        ? { teachingExperiences: payload.teachingExperiences }
+        : {}),
+      ...(payload.teachingMode !== undefined ? { teachingMode: payload.teachingMode } : {}),
+      ...(payload.teachingSchedules !== undefined
+        ? { teachingSchedules: payload.teachingSchedules }
+        : {}),
+      ...(payload.firebaseIdToken ? { firebaseIdToken: payload.firebaseIdToken } : {}),
+    }),
+  });
+  return parseJsonOrThrow<{ success: boolean; uid: string }>(res);
+}
+
 // --- Private Admin Developer ("iqro sign-in") APIs ---
 
 export type FirebaseAdminDiagnostic =
