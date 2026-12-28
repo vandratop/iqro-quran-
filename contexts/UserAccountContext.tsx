@@ -122,10 +122,9 @@ export const UserAccountProvider: React.FC<{ children: React.ReactNode }> = ({
       return;
     }
 
-    const isGoogleProvider = firebaseUser.providerData.some(
-      (p) => p.providerId === 'google.com'
-    );
-    if (!isGoogleProvider && !firebaseUser.emailVerified) {
+    // Sync both Google and Email/Password Firebase Auth users smoothly.
+    // Unverified email/password signups are explicitly signed out immediately during registration.
+    if (!firebaseUser.email) {
       return;
     }
 

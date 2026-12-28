@@ -22,6 +22,7 @@ import type { IqroUserRole } from '../services/accountAuthService';
 import {
   consumePendingWorkspaceFeature,
   invalidateWorkspaceAccessToken,
+  isMobileBrowser,
   markWorkspaceFeatureGranted,
   RETURN_ROUTE_STORAGE_KEY,
   setWorkspaceAccessToken,
@@ -155,6 +156,24 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             setWorkspaceLoginHint(
               result.user.email || result.user.providerData?.[0]?.email || null
             );
+          }
+          // Restore hash route (e.g. /guru-ngaji) cleanly after redirect sign-in
+          try {
+            const savedRoute = sessionStorage.getItem(RETURN_ROUTE_STORAGE_KEY);
+            sessionStorage.removeItem(RETURN_ROUTE_STORAGE_KEY);
+            if (
+              savedRoute &&
+              savedRoute.startsWith('/') &&
+              !savedRoute.startsWith('//') &&
+              typeof window !== 'undefined'
+            ) {
+              const targetHash = `#${savedRoute}`;
+              if (window.location.hash !== targetHash) {
+                window.history.replaceState(null, '', `${window.location.origin}/${targetHash}`);
+              }
+            }
+          } catch {
+            // Ignore history/storage error
           }
         }
       })
@@ -317,6 +336,17 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         return provider;
       };
 
+      // Prefer full-page redirect on mobile browsers to avoid blank /__/auth/handler popups
+      if (isMobileBrowser()) {
+        try {
+          sessionStorage.setItem(GOOGLE_REDIRECT_PENDING_KEY, '1');
+        } catch {
+          // Ignore storage error
+        }
+        await signInWithRedirect(auth, buildBasicProvider());
+        return { user: null, errorCode: 'auth/redirect-initiated' };
+      }
+
       let result;
       try {
         result = await signInWithPopup(auth, buildBasicProvider());
@@ -324,6 +354,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         const primaryCode = typeof primaryErr?.code === 'string' ? primaryErr.code : '';
         if (
           primaryCode === 'auth/popup-blocked' ||
+          primaryCode === 'auth/popup-closed-by-user' ||
           primaryCode === 'auth/internal-error'
         ) {
           try {
