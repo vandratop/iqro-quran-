@@ -647,6 +647,68 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidGuruNgajiSharedLink(data, teacherUid, linkId) {
+      return data.keys().hasAll([
+          'linkId',
+          'teacherUid',
+          'kind',
+          'title',
+          'description',
+          'externalUrl',
+          'classCode',
+          'scheduleLabel',
+          'eventDate',
+          'startTime',
+          'endTime',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'linkId',
+          'teacherUid',
+          'kind',
+          'title',
+          'description',
+          'externalUrl',
+          'classCode',
+          'scheduleLabel',
+          'eventDate',
+          'startTime',
+          'endTime',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.linkId is string
+        && isValidId(data.linkId)
+        && data.linkId == linkId
+        && data.teacherUid is string
+        && isValidId(data.teacherUid)
+        && data.teacherUid == teacherUid
+        && data.teacherUid == request.auth.uid
+        && data.kind is string
+        && data.kind in ['classroom', 'meet', 'forms', 'calendar', 'slides', 'drive']
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 200
+        && data.description is string
+        && data.description.size() <= 600
+        && data.externalUrl is string
+        && data.externalUrl.size() <= 1000
+        && (data.externalUrl == '' || data.externalUrl.matches('^https://.*'))
+        && data.classCode is string
+        && data.classCode.size() <= 64
+        && data.scheduleLabel is string
+        && data.scheduleLabel.size() <= 120
+        && data.eventDate is string
+        && data.eventDate.size() <= 20
+        && data.startTime is string
+        && data.startTime.size() <= 10
+        && data.endTime is string
+        && data.endTime.size() <= 10
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidGuruNgajiRecord(data, userId, recordId) {
       return data.keys().hasAll([
           'recordId',
@@ -1041,6 +1103,53 @@ service cloud.firestore {
         && isActiveTeacher()
         && isValidId(scheduleId)
         && existing().teacherUid == teacherUid;
+    }
+
+    // Verified Teacher Shared Links (Classroom, Meet, Forms, Calendar, Slides, Drive)
+    // Writable strictly by the owning active teacher; readable by owner and actively assigned students.
+    match /teachers/{teacherUid}/sharedLinks/{linkId} {
+      allow get: if (isOwner(teacherUid) || hasStudentAssignedTeacher(teacherUid))
+        && isValidId(linkId)
+        && (resource == null || existing().teacherUid == teacherUid);
+      allow list: if (isOwner(teacherUid) || hasStudentAssignedTeacher(teacherUid))
+        && existing().teacherUid == teacherUid;
+      allow create: if isOwner(teacherUid)
+        && isActiveTeacher()
+        && isValidId(linkId)
+        && isValidGuruNgajiSharedLink(incoming(), teacherUid, linkId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(teacherUid)
+        && isActiveTeacher()
+        && isValidId(linkId)
+        && isValidGuruNgajiSharedLink(incoming(), teacherUid, linkId)
+        && incoming().linkId == existing().linkId
+        && incoming().teacherUid == existing().teacherUid
+        && incoming().kind == existing().kind
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title',
+          'description',
+          'externalUrl',
+          'classCode',
+          'scheduleLabel',
+          'eventDate',
+          'startTime',
+          'endTime',
+          'updatedAt'
+        ]);
+      allow delete: if isOwner(teacherUid)
+        && isActiveTeacher()
+        && isValidId(linkId)
+        && existing().teacherUid == teacherUid;
+    }
+
+    // Scoped collectionGroup lookup so verified students can discover ONLY their own active teacher assignments.
+    match /{path=**}/students/{studentUid} {
+      allow list: if isVerifiedUser()
+        && existing().studentUid == request.auth.uid
+        && existing().status == 'active';
     }
 
     // Write-once App Reviews (No client read/list/update/delete to protect user feedback privacy)

@@ -698,6 +698,27 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["recordId", "uid", "kind", "title", "subtitle", "externalId", "externalUrl", "status", "createdAt", "updatedAt"]
+    },
+    "GuruNgajiSharedLink": {
+      "title": "Guru Ngaji Shared Resource Link",
+      "description": "Direct HTTPS links and schedules (Classroom, Meet, Forms, Calendar, Slides, Drive) managed by an active teacher and readable by actively assigned students without sensitive Workspace OAuth scopes.",
+      "type": "object",
+      "properties": {
+        "linkId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teacherUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["classroom", "meet", "forms", "calendar", "slides", "drive"], "maxLength": 20 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 600 },
+        "externalUrl": { "type": "string", "maxLength": 1000 },
+        "classCode": { "type": "string", "maxLength": 64 },
+        "scheduleLabel": { "type": "string", "maxLength": 120 },
+        "eventDate": { "type": "string", "maxLength": 20 },
+        "startTime": { "type": "string", "maxLength": 10 },
+        "endTime": { "type": "string", "maxLength": 10 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["linkId", "teacherUid", "kind", "title", "description", "externalUrl", "classCode", "scheduleLabel", "eventDate", "startTime", "endTime", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -756,6 +777,10 @@
     "/teachers/{teacherUid}/teachingSchedule/{scheduleId}": {
       "schema": { "$ref": "#/entities/TeachingScheduleItem" },
       "description": "Teaching schedule managed by verified teacher."
+    },
+    "/teachers/{teacherUid}/sharedLinks/{linkId}": {
+      "schema": { "$ref": "#/entities/GuruNgajiSharedLink" },
+      "description": "Direct HTTPS links and schedules (Classroom, Meet, Forms, Calendar, Slides, Drive) managed by verified teacher and readable by actively assigned students."
     },
     "/reviews/{reviewId}": {
       "schema": { "$ref": "#/entities/AppReview" },
