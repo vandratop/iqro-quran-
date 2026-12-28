@@ -67,11 +67,11 @@
         },
         "photoURL": {
           "type": "string",
-          "maxLength": 500
+          "maxLength": 120000
         },
         "gender": {
           "type": "string",
-          "enum": ["Laki-laki", "Perempuan", ""]
+          "enum": ["Laki-laki", "Perempuan", "male", "female", ""]
         },
         "city": {
           "type": "string",
@@ -87,11 +87,35 @@
         },
         "role": {
           "type": "string",
-          "enum": ["siswa", "guru", "guru_admin", "kepala_sekolah", "admin"]
+          "enum": ["siswa", "santri", "guru", "teacher", "guru_admin", "kepala_sekolah", "ustadz", "ustadzah", "admin"]
         },
         "status": {
           "type": "string",
-          "enum": ["active", "pending", "rejected", "suspended"]
+          "enum": ["active", "aktif", "pending", "rejected", "suspended"]
+        },
+        "lastEducation": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "hasCertificate": {
+          "type": "string",
+          "enum": ["yes", "no", ""]
+        },
+        "certificateInstitution": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "teachingExperiences": {
+          "type": "array",
+          "maxItems": 20
+        },
+        "teachingMode": {
+          "type": "string",
+          "enum": ["online", "offline", "both", ""]
+        },
+        "teachingSchedules": {
+          "type": "array",
+          "maxItems": 20
         },
         "createdAt": {
           "type": "string",
@@ -797,6 +821,18 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["linkId", "teacherUid", "kind", "title", "description", "externalUrl", "classCode", "scheduleLabel", "eventDate", "startTime", "endTime", "createdAt", "updatedAt"]
+    },
+    "TeacherRating": {
+      "title": "Teacher Star Rating",
+      "description": "1–5 star rating submitted by a student for their guiding teacher, keyed by {teacherUid}_{studentUid}.",
+      "type": "object",
+      "properties": {
+        "teacherUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "stars": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["teacherUid", "studentUid", "stars", "updatedAt"]
     }
   },
   "firestore": {
@@ -879,6 +915,10 @@
     "/users/{userId}/guruNgajiRecords/{recordId}": {
       "schema": { "$ref": "#/entities/GuruNgajiRecord" },
       "description": "Owner-scoped Guru Ngaji history of Classroom courses, Meet sessions, Slides decks, Calendar schedules, and Forms."
+    },
+    "/teacherRatings/{ratingId}": {
+      "schema": { "$ref": "#/entities/TeacherRating" },
+      "description": "Student star ratings (1–5) for guiding teachers, writable strictly by the rating student."
     }
   }
 }
