@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { User } from 'firebase/auth';
 import {
@@ -11,17 +11,18 @@ import {
   Copy,
   Crown,
   ExternalLink,
-  FileText,
+  Eye,
+  EyeOff,
   GraduationCap,
   HardDrive,
   Loader2,
   LogOut,
   MessageSquare,
+  Pencil,
   Play,
   Plus,
   Presentation,
   RefreshCw,
-  Search,
   Send,
   ShieldAlert,
   ShieldCheck,
@@ -36,72 +37,31 @@ import { useTranslation, TranslationKeys } from '../contexts/LanguageContext';
 import { useFirebase } from '../contexts/FirebaseContext';
 import { useUserAccount } from '../contexts/UserAccountContext';
 import {
-  ClassifiedWorkspaceApiError,
-  classifyWorkspaceApiError,
-  getWorkspaceAccessToken,
-  getWorkspaceAuthErrorCode,
   googleWorkspaceLogout,
-  googleWorkspaceRedirectSignIn,
   googleWorkspaceSignIn,
-  hasWorkspaceFeatureScope,
   initGoogleWorkspaceAuth,
-  invalidateWorkspaceAccessToken,
   isWorkspaceAuthCancelled,
-  requestWorkspaceFeatureAccess,
   sanitizeWorkspaceAuthMessage,
-  WorkspaceFeature,
 } from '../services/googleWorkspaceAuth';
 import {
+  buildClassroomDisplayInfo,
+  buildGoogleCalendarTemplateUrl,
+  buildGoogleFormsEmbedUrl,
+  buildGoogleSlidesEmbedUrl,
   deleteGuruNgajiRecord,
+  deleteTeacherSharedLink,
+  discoverAssignedTeacherUids,
   GuruNgajiRecord,
+  GuruNgajiSharedLink,
+  GuruNgajiSharedLinkKind,
+  listTeacherSharedLinks,
   listUserGuruNgajiRecords,
+  removeStudentTeacherUid,
   saveGuruNgajiRecord,
+  saveStudentTeacherUid,
+  saveTeacherSharedLink,
+  validateHttpsUrl,
 } from '../services/guruNgajiDbService';
-import {
-  addGoogleFormQuestion,
-  addSlideWithText,
-  CalendarEvent,
-  CalendarSummary,
-  ClassroomAnnouncement,
-  ClassroomCourse,
-  ClassroomCourseWork,
-  ClassroomStudent,
-  ClassroomStudentSubmission,
-  createCalendarEvent,
-  createClassroomCourse,
-  createCourseAnnouncement,
-  createCourseWork,
-  createGoogleForm,
-  createMeetSpace,
-  createPresentation,
-  deleteCalendarEvent,
-  deleteClassroomCourse,
-  DriveFormFile,
-  DrivePresentationFile,
-  extractMeetUriFromEvent,
-  getGoogleForm,
-  getMeetSpace,
-  getPresentation,
-  GoogleFormDetail,
-  GoogleFormResponseItem,
-  GooglePresentation,
-  GoogleWorkspaceApiError,
-  listCalendarEvents,
-  listCalendars,
-  listClassroomCourses,
-  listCourseAnnouncements,
-  listCourseStudents,
-  listCourseWork,
-  listDriveForms,
-  listDrivePresentations,
-  listFormResponses,
-  listStudentSubmissions,
-  MeetAccessType,
-  MeetSpace,
-  safeHttpsUrl,
-  updateMeetSpaceConfig,
-} from '../services/googleWorkspaceApi';
-import GoogleDriveSyncPanel from '../components/drive/GoogleDriveSyncPanel';
 import { isGoogleOrGmailUser } from '../utils/authHelpers';
 import {
   AssignedStudentLink,
@@ -182,18 +142,51 @@ const GoogleSignInButton: React.FC<{
   </button>
 );
 
+const LINK_TAB_KINDS: ReadonlySet<string> = new Set([
+  'classroom',
+  'meet',
+  'forms',
+  'calendar',
+  'slides',
+  'drive',
+]);
+
+function mapSharedLinkKindToHistoryKind(
+  kind: GuruNgajiSharedLinkKind
+): GuruNgajiRecord['kind'] | null {
+  switch (kind) {
+    case 'classroom':
+      return 'classroom';
+    case 'meet':
+      return 'meet';
+    case 'forms':
+      return 'form';
+    case 'calendar':
+      return 'schedule';
+    case 'slides':
+      return 'slides';
+    case 'drive':
+      return null;
+  }
+}
+
+function getTodayDateString(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
 const GuruNgaji: React.FC = () => {
-  const { t, isRTL, currentLanguage } = useTranslation();
+  const { t, isRTL } = useTranslation();
   const { firebaseUser, effectiveRole } = useFirebase();
   const { currentAccount, refreshAccount } = useUserAccount();
 
-  // Google Auth State (in-memory access token only)
+  // Basic Google Sign-In state (strictly openid, email, profile — no sensitive Workspace scopes)
   const [workspaceUser, setWorkspaceUser] = useState<User | null>(null);
-  const [accessToken, setAccessToken] = useState<string | null>(() =>
-    getWorkspaceAccessToken()
-  );
-  const [needsAuth, setNeedsAuth] = useState<boolean>(() => !getWorkspaceAccessToken());
   const [isLoggingIn, setIsLoggingIn] = useState(false);
+  const [avatarError, setAvatarError] = useState(false);
 
   const activeGoogleUser = workspaceUser || firebaseUser;
   const activeEmail =
@@ -208,125 +201,55 @@ const GuruNgaji: React.FC = () => {
     null;
   const hasGoogleOrGmailAccess = isGoogleOrGmailUser(activeGoogleUser, currentAccount);
   const isAppUserLoggedIn = Boolean(activeGoogleUser || activeEmail);
-  const [avatarError, setAvatarError] = useState(false);
 
   useEffect(() => {
     setAvatarError(false);
   }, [activeGoogleUser?.photoURL]);
 
-  // Navigation & Feedback State
+  // Navigation & feedback state
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('classroom');
   const [statusError, setStatusError] = useState<string | null>(null);
-  const [statusErrorMeta, setStatusErrorMeta] = useState<ClassifiedWorkspaceApiError | null>(null);
   const [statusSuccess, setStatusSuccess] = useState<string | null>(null);
-  const [authErrorCode, setAuthErrorCode] = useState<string | null>(null);
-  const [failedAuthFeature, setFailedAuthFeature] = useState<WorkspaceFeature | null>(null);
-  const [grantedFeatureVersion, setGrantedFeatureVersion] = useState(0);
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
+  const [isConfirmExecuting, setIsConfirmExecuting] = useState(false);
+
+  // Activity History state
   const [savedRecords, setSavedRecords] = useState<GuruNgajiRecord[]>([]);
   const [savedRecordsSource, setSavedRecordsSource] = useState<'firestore' | 'local'>('local');
   const [savedRecordsLoading, setSavedRecordsLoading] = useState(false);
-  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
-  const [isConfirmExecuting, setIsConfirmExecuting] = useState(false);
-  const attemptedTabsRef = useRef<Set<WorkspaceTab>>(new Set());
 
-  // Classroom State
-  const [courses, setCourses] = useState<ClassroomCourse[]>([]);
-  const [coursesLoading, setCoursesLoading] = useState(false);
-  const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null);
-  const [courseDetailLoading, setCourseDetailLoading] = useState(false);
-  const [announcements, setAnnouncements] = useState<ClassroomAnnouncement[]>([]);
-  const [courseWorkList, setCourseWorkList] = useState<ClassroomCourseWork[]>([]);
-  const [students, setStudents] = useState<ClassroomStudent[]>([]);
-  const [submissionsByWork, setSubmissionsByWork] = useState<
-    Record<string, ClassroomStudentSubmission[]>
-  >({});
-
-  // Classroom Forms
-  const [newCourseName, setNewCourseName] = useState('');
-  const [newCourseSection, setNewCourseSection] = useState('');
-  const [newAnnouncementText, setNewAnnouncementText] = useState('');
-  const [newAssignmentTitle, setNewAssignmentTitle] = useState('');
-  const [newAssignmentDesc, setNewAssignmentDesc] = useState('');
-
-  // Meet & Live Mentoring Scheduler State
-  const [meetAccessType, setMeetAccessType] = useState<MeetAccessType>('OPEN');
-  const [activeMeetSpace, setActiveMeetSpace] = useState<MeetSpace | null>(null);
-  const [meetLookupInput, setMeetLookupInput] = useState('');
-  const [meetEditAccess, setMeetEditAccess] = useState<MeetAccessType>('OPEN');
-  const [meetLoading, setMeetLoading] = useState(false);
-  const [copiedMeetUrl, setCopiedMeetUrl] = useState(false);
-  const [meetScheduleTitle, setMeetScheduleTitle] = useState('');
-  const [meetScheduleNotes, setMeetScheduleNotes] = useState('');
-  const [meetScheduleStart, setMeetScheduleStart] = useState(() => {
-    const d = new Date(Date.now() + 60 * 60 * 1000);
-    d.setMinutes(0, 0, 0);
-    return new Date(d.getTime() - d.getTimezoneOffset() * 60000)
-      .toISOString()
-      .slice(0, 16);
-  });
-  const [meetScheduleDuration, setMeetScheduleDuration] = useState<number>(45);
-  const [meetScheduleAttendees, setMeetScheduleAttendees] = useState('');
-  const [lastScheduledMeetEvent, setLastScheduledMeetEvent] =
-    useState<CalendarEvent | null>(null);
-  const [meetScheduleFilter, setMeetScheduleFilter] = useState<'meet' | 'all'>('meet');
-  const [copiedInviteId, setCopiedInviteId] = useState<string | null>(null);
-
-  // Forms State
-  const [driveForms, setDriveForms] = useState<DriveFormFile[]>([]);
-  const [formsLoading, setFormsLoading] = useState(false);
-  const [formIdInput, setFormIdInput] = useState('');
-  const [selectedForm, setSelectedForm] = useState<GoogleFormDetail | null>(null);
-  const [formResponses, setFormResponses] = useState<GoogleFormResponseItem[]>([]);
-  const [formDetailLoading, setFormDetailLoading] = useState(false);
-  const [newFormTitle, setNewFormTitle] = useState('');
-  const [newQuestionTitle, setNewQuestionTitle] = useState('');
-  const [newQuestionType, setNewQuestionType] = useState<
-    'TEXT' | 'PARAGRAPH' | 'MULTIPLE_CHOICE'
-  >('MULTIPLE_CHOICE');
-  const [newQuestionOptions, setNewQuestionOptions] = useState('Ba, Mim, Nun');
-
-  // Calendar State
-  const [calendars, setCalendars] = useState<CalendarSummary[]>([]);
-  const [selectedCalendarId, setSelectedCalendarId] = useState<string>('primary');
-  const [calendarEvents, setCalendarEvents] = useState<CalendarEvent[]>([]);
-  const [calendarLoading, setCalendarLoading] = useState(false);
-  const [newEventSummary, setNewEventSummary] = useState('');
-  const [newEventDescription, setNewEventDescription] = useState('');
-  const [newEventLocation, setNewEventLocation] = useState('');
-  const [newEventAttachMeet, setNewEventAttachMeet] = useState(false);
-  const [newEventStart, setNewEventStart] = useState(() => {
-    const d = new Date(Date.now() + 60 * 60 * 1000);
-    d.setMinutes(0, 0, 0);
-    return new Date(d.getTime() - d.getTimezoneOffset() * 60000)
-      .toISOString()
-      .slice(0, 16);
-  });
-  const [newEventEnd, setNewEventEnd] = useState(() => {
-    const d = new Date(Date.now() + 2 * 60 * 60 * 1000);
-    d.setMinutes(0, 0, 0);
-    return new Date(d.getTime() - d.getTimezoneOffset() * 60000)
-      .toISOString()
-      .slice(0, 16);
-  });
-
-  // Slides State
-  const [drivePresentations, setDrivePresentations] = useState<DrivePresentationFile[]>([]);
-  const [slidesLoading, setSlidesLoading] = useState(false);
-  const [presentationIdInput, setPresentationIdInput] = useState('');
-  const [selectedPresentation, setSelectedPresentation] =
-    useState<GooglePresentation | null>(null);
-  const [presentationDetailLoading, setPresentationDetailLoading] = useState(false);
-  const [newPresentationTitle, setNewPresentationTitle] = useState('');
-  const [newSlideHeading, setNewSlideHeading] = useState('');
-  const [newSlideBody, setNewSlideBody] = useState('');
-
-  // Kelas Guru-Murid (Firebase Classroom Monitoring & Evaluation)
+  // Role resolution (matches firestore.rules isActiveTeacher)
   const resolvedRole =
     currentAccount?.role && currentAccount.role !== 'siswa'
       ? currentAccount.role
       : effectiveRole;
   const isTeacherOrPrincipal =
-    resolvedRole === 'guru_admin' || resolvedRole === 'kepala_sekolah';
+    resolvedRole === 'guru_admin' ||
+    resolvedRole === 'kepala_sekolah' ||
+    (resolvedRole as string) === 'admin';
+
+  // Firestore-backed Shared Links State (Tabs 1–6)
+  const [sharedLinks, setSharedLinks] = useState<GuruNgajiSharedLink[]>([]);
+  const [sharedLinksSource, setSharedLinksSource] = useState<'firestore' | 'local'>('local');
+  const [sharedLinksLoading, setSharedLinksLoading] = useState(false);
+  const [assignedTeacherUids, setAssignedTeacherUids] = useState<string[]>([]);
+  const [teacherCodeInput, setTeacherCodeInput] = useState('');
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [expandedEmbedIds, setExpandedEmbedIds] = useState<Record<string, boolean>>({});
+
+  // Shared Link Form State (Teacher CRUD)
+  const [editingLinkId, setEditingLinkId] = useState<string | null>(null);
+  const [linkTitle, setLinkTitle] = useState('');
+  const [linkDescription, setLinkDescription] = useState('');
+  const [linkUrl, setLinkUrl] = useState('');
+  const [linkClassCode, setLinkClassCode] = useState('');
+  const [linkScheduleLabel, setLinkScheduleLabel] = useState('');
+  const [linkEventDate, setLinkEventDate] = useState<string>(() => getTodayDateString());
+  const [linkStartTime, setLinkStartTime] = useState('18:30');
+  const [linkEndTime, setLinkEndTime] = useState('19:30');
+  const [linkSaving, setLinkSaving] = useState(false);
+
+  // Kelas Guru-Murid (Tab 7 — Firebase Classroom Monitoring & Evaluation)
   const [assignedStudents, setAssignedStudents] = useState<AssignedStudentLink[]>([]);
   const [selectedStudentUid, setSelectedStudentUid] = useState<string | null>(null);
   const [monitoringLoading, setMonitoringLoading] = useState(false);
@@ -360,462 +283,311 @@ const GuruNgaji: React.FC = () => {
     [t]
   );
 
-  const isId = currentLanguage === 'id';
+  const activeLinkKind: GuruNgajiSharedLinkKind | null = LINK_TAB_KINDS.has(activeTab)
+    ? (activeTab as GuruNgajiSharedLinkKind)
+    : null;
 
-  const refreshSavedRecords = useCallback(async (uidOverride?: string | null) => {
-    setSavedRecordsLoading(true);
-    try {
-      const res = await listUserGuruNgajiRecords(uidOverride || activeGoogleUser?.uid || null);
-      setSavedRecords(res.records);
-      setSavedRecordsSource(res.source);
-    } finally {
-      setSavedRecordsLoading(false);
-    }
-  }, [activeGoogleUser?.uid]);
+  const resetLinkForm = useCallback(() => {
+    setEditingLinkId(null);
+    setLinkTitle('');
+    setLinkDescription('');
+    setLinkUrl('');
+    setLinkClassCode('');
+    setLinkScheduleLabel('');
+    setLinkEventDate(getTodayDateString());
+    setLinkStartTime('18:30');
+    setLinkEndTime('19:30');
+  }, []);
+
+  useEffect(() => {
+    resetLinkForm();
+  }, [activeTab, resetLinkForm]);
+
+  const refreshSavedRecords = useCallback(
+    async (uidOverride?: string | null) => {
+      setSavedRecordsLoading(true);
+      try {
+        const res = await listUserGuruNgajiRecords(uidOverride || activeGoogleUser?.uid || null);
+        setSavedRecords(res.records);
+        setSavedRecordsSource(res.source);
+      } finally {
+        setSavedRecordsLoading(false);
+      }
+    },
+    [activeGoogleUser?.uid]
+  );
 
   useEffect(() => {
     void refreshSavedRecords(activeGoogleUser?.uid || null);
   }, [activeGoogleUser?.uid, refreshSavedRecords]);
 
-  const handleApiError = useCallback(
-    (err: unknown) => {
-      const classified = classifyWorkspaceApiError(err);
-      if (classified.kind === 'auth_expired') {
-        attemptedTabsRef.current.clear();
-        invalidateWorkspaceAccessToken();
-        setAccessToken(null);
-        setNeedsAuth(true);
-        setStatusErrorMeta(null);
-        setStatusError(tr('wsReconnectPrompt'));
-        return;
-      }
-      if (classified.kind === 'insufficient_scope') {
-        setStatusErrorMeta(classified);
-        setStatusError(
-          isId
-            ? `Izin Google Workspace pada sesi ini belum lengkap. Silakan hubungkan ulang akun Google (${tr('wsTabDrive')} & ${tr('guruMuridTabLabel')} tetap tersedia).`
-            : `${tr('wsReconnectPrompt')} (${tr('wsTabDrive')} & ${tr('guruMuridTabLabel')} remain available.)`
-        );
-        return;
-      }
-      if (classified.kind === 'service_disabled') {
-        const svc = classified.serviceName || 'Google Workspace API';
-        setStatusErrorMeta(classified);
-        setStatusError(
-          isId
-            ? `${svc} belum diaktifkan di Google Cloud Console (atau membutuhkan akun Google Workspace yang memenuhi syarat). Aktifkan API tersebut lalu coba lagi. Tab lain dan riwayat Cloud Firestore tetap dapat diakses.`
-            : `${svc} is not enabled in Google Cloud Console yet (or requires an eligible Google Workspace account). Enable it and retry. Other tabs and Cloud Firestore history remain accessible.`
-        );
-        return;
-      }
-      if (err instanceof GoogleWorkspaceApiError && err.status === 403) {
-        setStatusErrorMeta(classified);
-        setStatusError(
-          sanitizeWorkspaceAuthMessage(err.message, tr('wsReconnectPrompt')) ||
-            tr('wsReconnectPrompt')
-        );
-        return;
-      }
-      setStatusErrorMeta(null);
-      const msg = sanitizeWorkspaceAuthMessage(err, tr('wsAuthFailed'));
-      if (msg) {
-        setStatusError(msg);
-      }
-    },
-    [isId, tr]
-  );
-
-  // Auth listener
+  // Auth listener (no sensitive OAuth tokens required for Guru Ngaji)
   useEffect(() => {
     void refreshAccount();
   }, [refreshAccount]);
 
   useEffect(() => {
     const unsubscribe = initGoogleWorkspaceAuth(
-      (user, token) => {
-        setWorkspaceUser(user);
-        setAccessToken(token);
-        setNeedsAuth(false);
-      },
-      (user) => {
-        setWorkspaceUser(user);
-        setAccessToken(null);
-        setNeedsAuth(true);
-      }
+      (user) => setWorkspaceUser(user),
+      (user) => setWorkspaceUser(user)
     );
     return unsubscribe;
   }, []);
 
-  const loadCourses = useCallback(
-    async (tokenOverride?: string) => {
-      const token = tokenOverride || accessToken || getWorkspaceAccessToken();
-      if (!token) {
-        setNeedsAuth(true);
-        return;
-      }
-      setCoursesLoading(true);
-      setStatusError(null);
-      try {
-        const list = await listClassroomCourses(token);
-        setCourses(list);
-        setSelectedCourseId((prev) => {
-          if (prev && list.some((c) => c.id === prev)) return prev;
-          return list[0]?.id || null;
-        });
-      } catch (err) {
-        handleApiError(err);
-      } finally {
-        setCoursesLoading(false);
-      }
-    },
-    [accessToken, handleApiError]
-  );
-
-  const loadCourseDetails = useCallback(
-    async (courseId: string) => {
-      const token = accessToken || getWorkspaceAccessToken();
-      if (!token) {
-        setNeedsAuth(true);
-        return;
-      }
-      setCourseDetailLoading(true);
-      setStatusError(null);
-      try {
-        const [ann, work, stu] = await Promise.all([
-          listCourseAnnouncements(token, courseId).catch(() => []),
-          listCourseWork(token, courseId).catch(() => []),
-          listCourseStudents(token, courseId).catch(() => []),
-        ]);
-        setAnnouncements(ann);
-        setCourseWorkList(work);
-        setStudents(stu);
-        setSubmissionsByWork({});
-      } catch (err) {
-        handleApiError(err);
-      } finally {
-        setCourseDetailLoading(false);
-      }
-    },
-    [accessToken, handleApiError]
-  );
-
-  const loadDriveForms = useCallback(
-    async (tokenOverride?: string) => {
-      const token = tokenOverride || accessToken || getWorkspaceAccessToken();
-      if (!token) {
-        setNeedsAuth(true);
-        return;
-      }
-      setFormsLoading(true);
-      setStatusError(null);
-      try {
-        const files = await listDriveForms(token);
-        setDriveForms(files);
-      } catch (err) {
-        handleApiError(err);
-      } finally {
-        setFormsLoading(false);
-      }
-    },
-    [accessToken, handleApiError]
-  );
-
-  const loadFormDetail = useCallback(
-    async (formId: string) => {
-      const token = accessToken || getWorkspaceAccessToken();
-      if (!token || !formId.trim()) return;
-      setFormDetailLoading(true);
-      setStatusError(null);
-      try {
-        const [detail, responses] = await Promise.all([
-          getGoogleForm(token, formId),
-          listFormResponses(token, formId).catch(() => []),
-        ]);
-        setSelectedForm(detail);
-        setFormResponses(responses);
-      } catch (err) {
-        handleApiError(err);
-      } finally {
-        setFormDetailLoading(false);
-      }
-    },
-    [accessToken, handleApiError]
-  );
-
-  const loadCalendarWorkspace = useCallback(
-    async (tokenOverride?: string, calendarIdOverride?: string) => {
-      const token = tokenOverride || accessToken || getWorkspaceAccessToken();
-      if (!token) {
-        setNeedsAuth(true);
-        return;
-      }
-      setCalendarLoading(true);
-      setStatusError(null);
-      try {
-        const calList = await listCalendars(token);
-        setCalendars(calList);
-        const targetCal =
-          calendarIdOverride ||
-          selectedCalendarId ||
-          calList.find((c) => c.primary)?.id ||
-          'primary';
-        if (targetCal !== selectedCalendarId) {
-          setSelectedCalendarId(targetCal);
-        }
-        const events = await listCalendarEvents(token, targetCal);
-        setCalendarEvents(events);
-      } catch (err) {
-        handleApiError(err);
-      } finally {
-        setCalendarLoading(false);
-      }
-    },
-    [accessToken, selectedCalendarId, handleApiError]
-  );
-
-  const loadDrivePresentations = useCallback(
-    async (tokenOverride?: string) => {
-      const token = tokenOverride || accessToken || getWorkspaceAccessToken();
-      if (!token) {
-        setNeedsAuth(true);
-        return;
-      }
-      setSlidesLoading(true);
-      setStatusError(null);
-      try {
-        const files = await listDrivePresentations(token);
-        setDrivePresentations(files);
-      } catch (err) {
-        handleApiError(err);
-      } finally {
-        setSlidesLoading(false);
-      }
-    },
-    [accessToken, handleApiError]
-  );
-
-  const loadPresentationDetail = useCallback(
-    async (presentationId: string) => {
-      const token = accessToken || getWorkspaceAccessToken();
-      if (!token || !presentationId.trim()) return;
-      setPresentationDetailLoading(true);
-      setStatusError(null);
-      try {
-        const deck = await getPresentation(token, presentationId);
-        setSelectedPresentation(deck);
-      } catch (err) {
-        handleApiError(err);
-      } finally {
-        setPresentationDetailLoading(false);
-      }
-    },
-    [accessToken, handleApiError]
-  );
-
-  // Automatically fetch initial data once per tab only after that feature's incremental scope is granted
-  useEffect(() => {
-    if (!accessToken || needsAuth) return;
-    if (attemptedTabsRef.current.has(activeTab)) return;
-
-    if (activeTab === 'classroom' && hasWorkspaceFeatureScope('classroom') && !coursesLoading) {
-      attemptedTabsRef.current.add('classroom');
-      void loadCourses(accessToken);
-    } else if (activeTab === 'forms' && hasWorkspaceFeatureScope('forms') && !formsLoading) {
-      attemptedTabsRef.current.add('forms');
-      void loadDriveForms(accessToken);
-    } else if (
-      (activeTab === 'calendar' || activeTab === 'meet') &&
-      hasWorkspaceFeatureScope('calendar') &&
-      !calendarLoading
-    ) {
-      attemptedTabsRef.current.add('calendar');
-      void loadCalendarWorkspace(accessToken);
-    } else if (activeTab === 'slides' && hasWorkspaceFeatureScope('slides') && !slidesLoading) {
-      attemptedTabsRef.current.add('slides');
-      void loadDrivePresentations(accessToken);
+  const loadSharedLinks = useCallback(async () => {
+    const uid = firebaseUser?.uid;
+    if (!uid || !firebaseUser.emailVerified) {
+      setSharedLinks([]);
+      return;
     }
-  }, [
-    accessToken,
-    needsAuth,
-    activeTab,
-    grantedFeatureVersion,
-    coursesLoading,
-    formsLoading,
-    calendarLoading,
-    slidesLoading,
-    loadCourses,
-    loadDriveForms,
-    loadCalendarWorkspace,
-    loadDrivePresentations,
-  ]);
+    setSharedLinksLoading(true);
+    try {
+      if (isTeacherOrPrincipal) {
+        const res = await listTeacherSharedLinks(uid);
+        setSharedLinks(res.links);
+        setSharedLinksSource(res.source);
+        return;
+      }
+
+      const teacherUids = await discoverAssignedTeacherUids(uid);
+      setAssignedTeacherUids(teacherUids);
+      if (teacherUids.length === 0) {
+        setSharedLinks([]);
+        setSharedLinksSource('firestore');
+        return;
+      }
+
+      const results = await Promise.all(
+        teacherUids.map((tUid) => listTeacherSharedLinks(tUid))
+      );
+      const merged = results
+        .flatMap((r) => r.links)
+        .sort((a, b) => b.updatedAtIso.localeCompare(a.updatedAtIso));
+      setSharedLinks(merged);
+      setSharedLinksSource(
+        results.some((r) => r.source === 'firestore') ? 'firestore' : 'local'
+      );
+    } catch {
+      setStatusError(tr('gnErrorLoadFailed'));
+    } finally {
+      setSharedLinksLoading(false);
+    }
+  }, [firebaseUser?.uid, firebaseUser?.emailVerified, isTeacherOrPrincipal, tr]);
 
   useEffect(() => {
-    if (selectedCourseId && accessToken && !needsAuth) {
-      loadCourseDetails(selectedCourseId);
+    if (firebaseUser?.uid && firebaseUser.emailVerified) {
+      void loadSharedLinks();
     }
-  }, [selectedCourseId, accessToken, needsAuth, loadCourseDetails]);
+  }, [firebaseUser?.uid, firebaseUser?.emailVerified, loadSharedLinks]);
 
-  const activeTabFeature: WorkspaceFeature | null =
-    activeTab === 'classroom' ||
-    activeTab === 'meet' ||
-    activeTab === 'forms' ||
-    activeTab === 'calendar' ||
-    activeTab === 'slides' ||
-    activeTab === 'drive'
-      ? activeTab
-      : null;
+  const activeKindLinks = useMemo(() => {
+    if (!activeLinkKind) return [];
+    return sharedLinks.filter((item) => item.kind === activeLinkKind);
+  }, [sharedLinks, activeLinkKind]);
 
-  const isActiveTabFeatureAuthorized =
-    !activeTabFeature || activeTabFeature === 'drive'
-      ? true
-      : hasWorkspaceFeatureScope(activeTabFeature);
-
-  const featureDisplayName = (feature: WorkspaceFeature): string => {
-    switch (feature) {
-      case 'classroom':
-        return 'Google Classroom';
-      case 'meet':
-        return 'Google Meet';
-      case 'forms':
-        return 'Google Forms';
-      case 'calendar':
-        return 'Google Calendar';
-      case 'slides':
-        return 'Google Slides';
-      case 'drive':
-        return 'Google Drive';
+  const handleCopyText = useCallback(async (text: string, idKey: string) => {
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(idKey);
+      window.setTimeout(() => {
+        setCopiedId((prev) => (prev === idKey ? null : prev));
+      }, 1800);
+    } catch {
+      // Ignore clipboard failures
     }
-  };
+  }, []);
 
+  // Strictly basic Google Sign-In (openid, email, profile ONLY)
   const handleGoogleLogin = async () => {
     if (isLoggingIn) return;
     setIsLoggingIn(true);
     setStatusError(null);
-    setStatusErrorMeta(null);
-    setAuthErrorCode(null);
-    setFailedAuthFeature(null);
     setStatusSuccess(null);
     try {
-      // Request ONLY basic scopes (openid, email, profile) with clean root URL
-      const { user, accessToken: freshToken } = await googleWorkspaceSignIn(activeEmail, {
+      const { user } = await googleWorkspaceSignIn(activeEmail, {
         scopeMode: 'basic',
         returnRoute: '/guru-ngaji',
       });
-      attemptedTabsRef.current.clear();
       setWorkspaceUser(user);
-      setAccessToken(freshToken);
-      setNeedsAuth(false);
-      setStatusSuccess(
-        'Akun Google berhasil terhubung. Klik tab fitur (Classroom, Meet, Forms, Calendar, Slides, atau Drive) untuk memberi izin sesuai kebutuhan.'
-      );
+      setStatusSuccess(tr('gnBasicLoginSuccess'));
     } catch (err) {
-      const code = getWorkspaceAuthErrorCode(err);
-      setAuthErrorCode(code || null);
-      setFailedAuthFeature(null);
       if (isWorkspaceAuthCancelled(err)) {
-        setStatusError(
-          'Popup login Google ditutup sebelum selesai. Silakan klik "Masuk dengan Google" untuk mencoba lagi.'
-        );
+        setStatusError(tr('gnPopupCancelled'));
       } else {
         setStatusError(
-          sanitizeWorkspaceAuthMessage(
-            err,
-            'Gagal menghubungkan akun Google. Pastikan popup diizinkan atau gunakan tombol login redirect di bawah.'
-          ) ||
-            'Gagal menghubungkan akun Google. Pastikan popup diizinkan atau gunakan tombol login redirect di bawah.'
+          sanitizeWorkspaceAuthMessage(err, tr('gnPopupFailed')) || tr('gnPopupFailed')
         );
       }
     } finally {
-      setIsLoggingIn(false);
-    }
-  };
-
-  const handleConnectFeature = async (feature: WorkspaceFeature) => {
-    if (isLoggingIn) return;
-    setIsLoggingIn(true);
-    setStatusError(null);
-    setStatusErrorMeta(null);
-    setAuthErrorCode(null);
-    setFailedAuthFeature(null);
-    setStatusSuccess(null);
-    try {
-      const { user, accessToken: freshToken } = await requestWorkspaceFeatureAccess(
-        feature,
-        activeEmail,
-        '/guru-ngaji'
-      );
-      attemptedTabsRef.current.delete(feature);
-      setWorkspaceUser(user);
-      setAccessToken(freshToken);
-      setNeedsAuth(false);
-      setGrantedFeatureVersion((v) => v + 1);
-      setStatusSuccess(`Izin ${featureDisplayName(feature)} berhasil dihubungkan.`);
-    } catch (err) {
-      const code = getWorkspaceAuthErrorCode(err);
-      setAuthErrorCode(code || null);
-      setFailedAuthFeature(feature);
-      if (isWorkspaceAuthCancelled(err)) {
-        setStatusError(
-          `Popup otorisasi ${featureDisplayName(feature)} ditutup sebelum selesai. Silakan coba lagi.`
-        );
-      } else {
-        setStatusError(
-          sanitizeWorkspaceAuthMessage(
-            err,
-            `Gagal menghubungkan ${featureDisplayName(feature)}. Silakan izinkan popup atau coba login redirect.`
-          ) ||
-            `Gagal menghubungkan ${featureDisplayName(feature)}. Silakan izinkan popup atau coba login redirect.`
-        );
-      }
-    } finally {
-      setIsLoggingIn(false);
-    }
-  };
-
-  const handleRedirectFallback = async (feature?: WorkspaceFeature) => {
-    setIsLoggingIn(true);
-    setStatusError(null);
-    setAuthErrorCode(null);
-    setFailedAuthFeature(null);
-    try {
-      await googleWorkspaceRedirectSignIn(activeEmail, {
-        scopeMode: feature ? undefined : 'basic',
-        feature,
-        returnRoute: '/guru-ngaji',
-      });
-    } catch (err) {
-      setStatusError(
-        sanitizeWorkspaceAuthMessage(
-          err,
-          'Gagal membuka halaman login Google. Silakan coba lagi.'
-        ) || 'Gagal membuka halaman login Google. Silakan coba lagi.'
-      );
       setIsLoggingIn(false);
     }
   };
 
   const handleGoogleLogout = async () => {
     await googleWorkspaceLogout();
-    attemptedTabsRef.current.clear();
     setWorkspaceUser(null);
-    setAccessToken(null);
-    setNeedsAuth(true);
-    setCourses([]);
-    setSelectedCourseId(null);
-    setAnnouncements([]);
-    setCourseWorkList([]);
-    setStudents([]);
-    setActiveMeetSpace(null);
-    setLastScheduledMeetEvent(null);
-    setDriveForms([]);
-    setSelectedForm(null);
-    setFormResponses([]);
-    setCalendars([]);
-    setCalendarEvents([]);
-    setDrivePresentations([]);
-    setSelectedPresentation(null);
+    setSharedLinks([]);
+    setAssignedStudents([]);
+    setTeachingSchedules([]);
+    setMonitoringSubmissions([]);
+    setSelectedSubmission(null);
     setStatusSuccess(null);
     setStatusError(null);
+  };
+
+  const handleStudentConnectTeacher = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!firebaseUser?.uid || !teacherCodeInput.trim()) return;
+    saveStudentTeacherUid(firebaseUser.uid, teacherCodeInput.trim());
+    setTeacherCodeInput('');
+    await loadSharedLinks();
+  };
+
+  const handleStudentRemoveTeacher = async (teacherUid: string) => {
+    if (!firebaseUser?.uid) return;
+    removeStudentTeacherUid(firebaseUser.uid, teacherUid);
+    await loadSharedLinks();
+  };
+
+  const handleStartEditLink = (item: GuruNgajiSharedLink) => {
+    setEditingLinkId(item.linkId);
+    setLinkTitle(item.title);
+    setLinkDescription(item.description);
+    setLinkUrl(item.externalUrl);
+    setLinkClassCode(item.classCode);
+    setLinkScheduleLabel(item.scheduleLabel);
+    setLinkEventDate(item.eventDate || getTodayDateString());
+    setLinkStartTime(item.startTime || '18:30');
+    setLinkEndTime(item.endTime || '19:30');
+    setStatusError(null);
+    setStatusSuccess(null);
+  };
+
+  const handleSaveSharedLink = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeLinkKind || !firebaseUser?.uid || !firebaseUser.emailVerified || !isTeacherOrPrincipal) {
+      setStatusError(tr('gnErrorPermissionDenied'));
+      return;
+    }
+
+    setStatusError(null);
+    setStatusSuccess(null);
+
+    const trimmedTitle = linkTitle.trim();
+    if (!trimmedTitle) {
+      setStatusError(tr('gnTitleRequired'));
+      return;
+    }
+
+    const trimmedUrl = linkUrl.trim();
+    if (activeLinkKind !== 'calendar' && trimmedUrl && !validateHttpsUrl(trimmedUrl)) {
+      setStatusError(tr('gnInvalidHttpsUrl'));
+      return;
+    }
+
+    if (
+      (activeLinkKind === 'meet' ||
+        activeLinkKind === 'forms' ||
+        activeLinkKind === 'slides' ||
+        activeLinkKind === 'drive') &&
+      !trimmedUrl
+    ) {
+      setStatusError(tr('gnInvalidHttpsUrl'));
+      return;
+    }
+
+    if (activeLinkKind === 'classroom' && !trimmedUrl && !linkClassCode.trim()) {
+      setStatusError(tr('gnInvalidHttpsUrl'));
+      return;
+    }
+
+    if (activeLinkKind === 'calendar' && linkStartTime && linkEndTime && linkEndTime <= linkStartTime) {
+      setStatusError(tr('gnInvalidTimeRange'));
+      return;
+    }
+
+    let finalUrl = trimmedUrl;
+    if (activeLinkKind === 'calendar') {
+      finalUrl = buildGoogleCalendarTemplateUrl({
+        title: trimmedTitle,
+        eventDate: linkEventDate,
+        startTime: linkStartTime,
+        endTime: linkEndTime,
+        description: linkDescription.trim(),
+      });
+    }
+
+    setLinkSaving(true);
+    try {
+      const saved = await saveTeacherSharedLink({
+        teacherUid: firebaseUser.uid,
+        linkId: editingLinkId || undefined,
+        kind: activeLinkKind,
+        title: trimmedTitle,
+        description: linkDescription.trim(),
+        externalUrl: finalUrl,
+        classCode: activeLinkKind === 'classroom' ? linkClassCode.trim() : '',
+        scheduleLabel: activeLinkKind === 'meet' ? linkScheduleLabel.trim() : '',
+        eventDate: activeLinkKind === 'calendar' ? linkEventDate : '',
+        startTime: activeLinkKind === 'calendar' ? linkStartTime : '',
+        endTime: activeLinkKind === 'calendar' ? linkEndTime : '',
+      });
+
+      const historyKind = mapSharedLinkKindToHistoryKind(activeLinkKind);
+      if (historyKind) {
+        void saveGuruNgajiRecord({
+          kind: historyKind,
+          title: saved.title,
+          subtitle:
+            saved.scheduleLabel ||
+            saved.classCode ||
+            (saved.eventDate ? `${saved.eventDate} · ${saved.startTime}-${saved.endTime}` : saved.description),
+          externalId: saved.linkId,
+          externalUrl: saved.externalUrl,
+          dayLabel: saved.eventDate || undefined,
+          timeRange:
+            saved.startTime && saved.endTime ? `${saved.startTime} - ${saved.endTime}` : undefined,
+        }).then(() => refreshSavedRecords(firebaseUser.uid));
+      }
+
+      resetLinkForm();
+      setStatusSuccess(tr('gnLinkSavedSuccess'));
+      await loadSharedLinks();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg === 'INVALID_HTTPS_URL') {
+        setStatusError(tr('gnInvalidHttpsUrl'));
+      } else if (msg === 'TITLE_REQUIRED') {
+        setStatusError(tr('gnTitleRequired'));
+      } else if (msg === 'PERMISSION_DENIED' || /permission/i.test(msg)) {
+        setStatusError(tr('gnErrorPermissionDenied'));
+      } else {
+        setStatusError(tr('gnErrorSaveFailed'));
+      }
+    } finally {
+      setLinkSaving(false);
+    }
+  };
+
+  const requestDeleteSharedLink = (item: GuruNgajiSharedLink) => {
+    setPendingConfirm({
+      title: tr('gnConfirmDeleteLinkTitle'),
+      description: `${tr('gnConfirmDeleteLinkDesc')} ("${item.title}")`,
+      confirmLabel: tr('gnDeleteLinkBtn'),
+      isDestructive: true,
+      onConfirm: async () => {
+        if (!firebaseUser?.uid || !isTeacherOrPrincipal) {
+          throw new Error('PERMISSION_DENIED');
+        }
+        await deleteTeacherSharedLink(firebaseUser.uid, item.linkId);
+        if (editingLinkId === item.linkId) {
+          resetLinkForm();
+        }
+        setStatusSuccess(tr('gnLinkDeletedSuccess'));
+        await loadSharedLinks();
+      },
+    });
   };
 
   const executeConfirmedAction = async () => {
@@ -826,552 +598,20 @@ const GuruNgaji: React.FC = () => {
     try {
       await pendingConfirm.onConfirm();
       setPendingConfirm(null);
-      setStatusSuccess(tr('wsActionSuccess'));
     } catch (err) {
       setPendingConfirm(null);
-      handleApiError(err);
+      const msg = err instanceof Error ? err.message : '';
+      setStatusError(
+        msg === 'PERMISSION_DENIED' || /permission/i.test(msg)
+          ? tr('gnErrorPermissionDenied')
+          : tr('gnErrorSaveFailed')
+      );
     } finally {
       setIsConfirmExecuting(false);
     }
   };
 
-  // Classroom confirmed mutations
-  const requestCreateCourse = (e: React.FormEvent) => {
-    e.preventDefault();
-    const name = newCourseName.trim();
-    if (!name) return;
-    setPendingConfirm({
-      title: tr('wsConfirmActionTitle'),
-      description: tr('wsConfirmCreateCourse', { name }),
-      confirmLabel: tr('wsCreateCourseBtn'),
-      onConfirm: async () => {
-        const token = accessToken || getWorkspaceAccessToken();
-        if (!token) {
-          setNeedsAuth(true);
-          return;
-        }
-        const created = await createClassroomCourse(token, {
-          name,
-          section: newCourseSection.trim() || undefined,
-          descriptionHeading: 'IQRO QURAN',
-        });
-        await saveGuruNgajiRecord({
-          kind: 'classroom',
-          title: created.name || name,
-          subtitle: created.section || newCourseSection.trim() || 'Google Classroom',
-          externalId: created.id,
-          externalUrl: created.alternateLink,
-          status: 'active',
-        });
-        await refreshSavedRecords();
-        setNewCourseName('');
-        setNewCourseSection('');
-        await loadCourses(token);
-        if (created.id) setSelectedCourseId(created.id);
-      },
-    });
-  };
-
-  const requestDeleteCourse = (course: ClassroomCourse) => {
-    setPendingConfirm({
-      title: tr('wsConfirmActionTitle'),
-      description: tr('wsConfirmDeleteCourse', { name: course.name }),
-      confirmLabel: tr('wsDeleteBtn'),
-      isDestructive: true,
-      onConfirm: async () => {
-        const token = accessToken || getWorkspaceAccessToken();
-        if (!token) {
-          setNeedsAuth(true);
-          return;
-        }
-        await deleteClassroomCourse(token, course.id);
-        await loadCourses(token);
-      },
-    });
-  };
-
-  const selectedCourse = courses.find((c) => c.id === selectedCourseId) || null;
-
-  const requestPostAnnouncement = (e: React.FormEvent) => {
-    e.preventDefault();
-    const text = newAnnouncementText.trim();
-    if (!text || !selectedCourse) return;
-    setPendingConfirm({
-      title: tr('wsConfirmActionTitle'),
-      description: tr('wsConfirmPostAnnouncement', { course: selectedCourse.name }),
-      confirmLabel: tr('wsPostAnnouncementBtn'),
-      onConfirm: async () => {
-        const token = accessToken || getWorkspaceAccessToken();
-        if (!token) {
-          setNeedsAuth(true);
-          return;
-        }
-        await createCourseAnnouncement(token, selectedCourse.id, text);
-        setNewAnnouncementText('');
-        await loadCourseDetails(selectedCourse.id);
-      },
-    });
-  };
-
-  const requestCreateAssignment = (e: React.FormEvent) => {
-    e.preventDefault();
-    const title = newAssignmentTitle.trim();
-    if (!title || !selectedCourse) return;
-    setPendingConfirm({
-      title: tr('wsConfirmActionTitle'),
-      description: tr('wsConfirmCreateAssignment', {
-        title,
-        course: selectedCourse.name,
-      }),
-      confirmLabel: tr('wsCreateAssignmentBtn'),
-      onConfirm: async () => {
-        const token = accessToken || getWorkspaceAccessToken();
-        if (!token) {
-          setNeedsAuth(true);
-          return;
-        }
-        await createCourseWork(token, selectedCourse.id, {
-          title,
-          description: newAssignmentDesc.trim() || undefined,
-          maxPoints: 100,
-        });
-        setNewAssignmentTitle('');
-        setNewAssignmentDesc('');
-        await loadCourseDetails(selectedCourse.id);
-      },
-    });
-  };
-
-  const handleLoadSubmissions = async (courseWorkId: string) => {
-    if (!selectedCourseId) return;
-    const token = accessToken || getWorkspaceAccessToken();
-    if (!token) {
-      setNeedsAuth(true);
-      return;
-    }
-    try {
-      const subs = await listStudentSubmissions(token, selectedCourseId, courseWorkId);
-      setSubmissionsByWork((prev) => ({ ...prev, [courseWorkId]: subs }));
-    } catch (err) {
-      handleApiError(err);
-    }
-  };
-
-  // Meet actions
-  const accessLabel = (level: MeetAccessType) => {
-    if (level === 'OPEN') return tr('wsMeetAccessOpen');
-    if (level === 'TRUSTED') return tr('wsMeetAccessTrusted');
-    return tr('wsMeetAccessRestricted');
-  };
-
-  const requestCreateMeetSpace = () => {
-    setPendingConfirm({
-      title: tr('wsConfirmActionTitle'),
-      description: tr('wsConfirmCreateMeet', {
-        access: accessLabel(meetAccessType),
-      }),
-      confirmLabel: tr('wsCreateMeetBtn'),
-      onConfirm: async () => {
-        const token = accessToken || getWorkspaceAccessToken();
-        if (!token) {
-          setNeedsAuth(true);
-          return;
-        }
-        const created = await createMeetSpace(token, meetAccessType);
-        await saveGuruNgajiRecord({
-          kind: 'meet',
-          title: created.meetingCode ? `Meet · ${created.meetingCode}` : 'Google Meet Session',
-          subtitle: `Access: ${meetAccessType}`,
-          externalId: created.meetingCode || created.name,
-          externalUrl: created.meetingUri,
-          status: 'active',
-        });
-        await refreshSavedRecords();
-        setActiveMeetSpace(created);
-        if (created.config?.accessType) {
-          setMeetEditAccess(created.config.accessType as MeetAccessType);
-        }
-      },
-    });
-  };
-
-  const handleLookupMeetSpace = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const token = accessToken || getWorkspaceAccessToken();
-    if (!token) {
-      setNeedsAuth(true);
-      return;
-    }
-    if (!meetLookupInput.trim()) return;
-    setMeetLoading(true);
-    setStatusError(null);
-    try {
-      const space = await getMeetSpace(token, meetLookupInput);
-      setActiveMeetSpace(space);
-      const currentAccess = space.config?.accessType as MeetAccessType | undefined;
-      if (currentAccess) setMeetEditAccess(currentAccess);
-    } catch (err) {
-      handleApiError(err);
-    } finally {
-      setMeetLoading(false);
-    }
-  };
-
-  const requestUpdateMeetAccess = () => {
-    if (!activeMeetSpace) return;
-    const code = activeMeetSpace.meetingCode || activeMeetSpace.name;
-    setPendingConfirm({
-      title: tr('wsConfirmActionTitle'),
-      description: tr('wsConfirmUpdateMeet', {
-        code,
-        access: accessLabel(meetEditAccess),
-      }),
-      confirmLabel: tr('wsMeetUpdateAccessBtn'),
-      onConfirm: async () => {
-        const token = accessToken || getWorkspaceAccessToken();
-        if (!token) {
-          setNeedsAuth(true);
-          return;
-        }
-        const updated = await updateMeetSpaceConfig(
-          token,
-          activeMeetSpace.name,
-          meetEditAccess
-        );
-        setActiveMeetSpace(updated);
-      },
-    });
-  };
-
-  const handleCopyMeetLink = async (uri: string) => {
-    try {
-      await navigator.clipboard.writeText(uri);
-      setCopiedMeetUrl(true);
-      setTimeout(() => setCopiedMeetUrl(false), 2000);
-    } catch {
-      // Fallback ignored if clipboard blocked
-    }
-  };
-
-  const applyMeetPreset = (preset: 'tahsin' | 'iqro' | 'setoran') => {
-    if (preset === 'tahsin') {
-      setMeetScheduleTitle(tr('wsMeetPresetTahsin'));
-      setMeetScheduleNotes('Fokus makhraj huruf, sifat huruf, dan hukum tajwid.');
-    } else if (preset === 'iqro') {
-      setMeetScheduleTitle(tr('wsMeetPresetIqro'));
-      setMeetScheduleNotes('Simak bacaan Iqro Jilid 1–6 dan evaluasi halaman.');
-    } else {
-      setMeetScheduleTitle(tr('wsMeetPresetSetoran'));
-      setMeetScheduleNotes('Setoran hafalan Al-Qur’an langsung via Google Meet.');
-    }
-  };
-
-  const requestScheduleMeetSession = (e: React.FormEvent) => {
-    e.preventDefault();
-    const summary = meetScheduleTitle.trim();
-    if (!summary || !meetScheduleStart) return;
-
-    const startDate = new Date(meetScheduleStart);
-    if (Number.isNaN(startDate.getTime())) return;
-    const endDate = new Date(startDate.getTime() + meetScheduleDuration * 60 * 1000);
-    const attendees = meetScheduleAttendees
-      .split(/[\s,;]+/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-
-    setPendingConfirm({
-      title: tr('wsConfirmActionTitle'),
-      description: tr('wsConfirmScheduleMeet', { summary }),
-      confirmLabel: tr('wsMeetScheduleBtn'),
-      onConfirm: async () => {
-        const token = accessToken || getWorkspaceAccessToken();
-        if (!token) {
-          setNeedsAuth(true);
-          return;
-        }
-        const created = await createCalendarEvent(token, selectedCalendarId, {
-          summary,
-          description: meetScheduleNotes.trim() || undefined,
-          startDateTime: startDate.toISOString(),
-          endDateTime: endDate.toISOString(),
-          attachGoogleMeet: true,
-          attendees,
-        });
-        const meetUri = extractMeetUriFromEvent(created);
-        await saveGuruNgajiRecord({
-          kind: 'meet',
-          title: summary,
-          subtitle: `${startDate.toLocaleString()} (${meetScheduleDuration} min)`,
-          externalId: created.id,
-          externalUrl: meetUri || created.htmlLink,
-          status: 'scheduled',
-          dayLabel: startDate.toLocaleDateString(),
-          timeRange: `${startDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} – ${endDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
-        });
-        await refreshSavedRecords();
-        setLastScheduledMeetEvent(created);
-        setMeetScheduleTitle('');
-        setMeetScheduleNotes('');
-        setMeetScheduleAttendees('');
-        await loadCalendarWorkspace(token, selectedCalendarId);
-      },
-    });
-  };
-
-  const handleCopyMeetInvitation = async (ev: CalendarEvent) => {
-    const meetUri = extractMeetUriFromEvent(ev);
-    const when = formatEventDateTime(ev.start, ev.end);
-    const parts = [
-      `IQRO QURAN · ${ev.summary || tr('wsMeetHeading')}`,
-      when ? `Time: ${when}` : '',
-      meetUri ? `Google Meet: ${meetUri}` : '',
-      ev.description ? `Notes: ${ev.description}` : '',
-    ].filter(Boolean);
-    try {
-      await navigator.clipboard.writeText(parts.join('\n'));
-      setCopiedInviteId(ev.id);
-      setTimeout(() => setCopiedInviteId(null), 2200);
-    } catch {
-      // Fallback ignored if clipboard blocked
-    }
-  };
-
-  // Forms actions
-  const requestCreateGoogleForm = (e: React.FormEvent) => {
-    e.preventDefault();
-    const title = newFormTitle.trim();
-    if (!title) return;
-    setPendingConfirm({
-      title: tr('wsConfirmActionTitle'),
-      description: tr('wsConfirmCreateForm', { title }),
-      confirmLabel: tr('wsCreateFormBtn'),
-      onConfirm: async () => {
-        const token = accessToken || getWorkspaceAccessToken();
-        if (!token) {
-          setNeedsAuth(true);
-          return;
-        }
-        const created = await createGoogleForm(token, title, title);
-        await saveGuruNgajiRecord({
-          kind: 'form',
-          title: created.info?.title || title,
-          subtitle: 'Google Forms',
-          externalId: created.formId,
-          externalUrl: created.responderUri,
-          status: 'active',
-        });
-        await refreshSavedRecords();
-        setNewFormTitle('');
-        setSelectedForm(created);
-        setFormResponses([]);
-        await loadDriveForms(token);
-      },
-    });
-  };
-
-  const requestAddFormQuestion = (e: React.FormEvent) => {
-    e.preventDefault();
-    const qTitle = newQuestionTitle.trim();
-    if (!qTitle || !selectedForm) return;
-    setPendingConfirm({
-      title: tr('wsConfirmActionTitle'),
-      description: tr('wsConfirmAddQuestion', {
-        form: selectedForm.info?.title || selectedForm.formId,
-        question: qTitle,
-      }),
-      confirmLabel: tr('wsAddQuestionBtn'),
-      onConfirm: async () => {
-        const token = accessToken || getWorkspaceAccessToken();
-        if (!token) {
-          setNeedsAuth(true);
-          return;
-        }
-        const options = newQuestionOptions
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean);
-        const res = await addGoogleFormQuestion(token, selectedForm.formId, {
-          title: qTitle,
-          questionType: newQuestionType,
-          options,
-          required: true,
-          insertIndex: selectedForm.items?.length || 0,
-        });
-        setNewQuestionTitle('');
-        if (res.form) {
-          setSelectedForm(res.form);
-        } else {
-          await loadFormDetail(selectedForm.formId);
-        }
-      },
-    });
-  };
-
-  // Calendar actions
-  const requestCreateCalendarEvent = (e: React.FormEvent) => {
-    e.preventDefault();
-    const summary = newEventSummary.trim();
-    if (!summary || !newEventStart || !newEventEnd) return;
-    setPendingConfirm({
-      title: tr('wsConfirmActionTitle'),
-      description: tr('wsConfirmCreateEvent', { summary }),
-      confirmLabel: tr('wsCreateEventBtn'),
-      onConfirm: async () => {
-        const token = accessToken || getWorkspaceAccessToken();
-        if (!token) {
-          setNeedsAuth(true);
-          return;
-        }
-        const createdEvent = await createCalendarEvent(token, selectedCalendarId, {
-          summary,
-          description: newEventDescription.trim() || undefined,
-          location: newEventLocation.trim() || undefined,
-          startDateTime: newEventStart,
-          endDateTime: newEventEnd,
-          attachGoogleMeet: newEventAttachMeet,
-        });
-        await saveGuruNgajiRecord({
-          kind: 'schedule',
-          title: summary,
-          subtitle: [newEventLocation.trim(), newEventStart].filter(Boolean).join(' · '),
-          externalId: createdEvent.id,
-          externalUrl: extractMeetUriFromEvent(createdEvent) || createdEvent.htmlLink,
-          status: 'scheduled',
-          dayLabel: newEventStart.slice(0, 10),
-          timeRange: `${newEventStart.slice(11, 16) || '00:00'} – ${newEventEnd.slice(11, 16) || '01:00'}`,
-        });
-        await refreshSavedRecords();
-        setNewEventSummary('');
-        setNewEventDescription('');
-        setNewEventLocation('');
-        setNewEventAttachMeet(false);
-        await loadCalendarWorkspace(token, selectedCalendarId);
-      },
-    });
-  };
-
-  const requestDeleteCalendarEvent = (ev: CalendarEvent) => {
-    const label = ev.summary || ev.id;
-    setPendingConfirm({
-      title: tr('wsConfirmActionTitle'),
-      description: tr('wsConfirmDeleteEvent', { summary: label }),
-      confirmLabel: tr('wsDeleteBtn'),
-      isDestructive: true,
-      onConfirm: async () => {
-        const token = accessToken || getWorkspaceAccessToken();
-        if (!token) {
-          setNeedsAuth(true);
-          return;
-        }
-        await deleteCalendarEvent(token, selectedCalendarId, ev.id);
-        await loadCalendarWorkspace(token, selectedCalendarId);
-      },
-    });
-  };
-
-  // Slides actions
-  const requestCreatePresentation = (e: React.FormEvent) => {
-    e.preventDefault();
-    const title = newPresentationTitle.trim();
-    if (!title) return;
-    setPendingConfirm({
-      title: tr('wsConfirmActionTitle'),
-      description: tr('wsConfirmCreatePresentation', { title }),
-      confirmLabel: tr('wsCreatePresentationBtn'),
-      onConfirm: async () => {
-        const token = accessToken || getWorkspaceAccessToken();
-        if (!token) {
-          setNeedsAuth(true);
-          return;
-        }
-        const created = await createPresentation(token, title);
-        await saveGuruNgajiRecord({
-          kind: 'slides',
-          title: created.title || title,
-          subtitle: 'Google Slides',
-          externalId: created.presentationId,
-          externalUrl: `https://docs.google.com/presentation/d/${encodeURIComponent(created.presentationId)}/edit`,
-          status: 'active',
-        });
-        await refreshSavedRecords();
-        setNewPresentationTitle('');
-        setSelectedPresentation(created);
-        await loadDrivePresentations(token);
-      },
-    });
-  };
-
-  const requestAddSlide = (e: React.FormEvent) => {
-    e.preventDefault();
-    const heading = newSlideHeading.trim();
-    if (!heading || !selectedPresentation) return;
-    setPendingConfirm({
-      title: tr('wsConfirmActionTitle'),
-      description: tr('wsConfirmAddSlide', {
-        deck: selectedPresentation.title || selectedPresentation.presentationId,
-        heading,
-      }),
-      confirmLabel: tr('wsAddSlideBtn'),
-      onConfirm: async () => {
-        const token = accessToken || getWorkspaceAccessToken();
-        if (!token) {
-          setNeedsAuth(true);
-          return;
-        }
-        await addSlideWithText(
-          token,
-          selectedPresentation.presentationId,
-          heading,
-          newSlideBody.trim() || undefined
-        );
-        setNewSlideHeading('');
-        setNewSlideBody('');
-        await loadPresentationDetail(selectedPresentation.presentationId);
-      },
-    });
-  };
-
-  const formatDate = (iso?: string) => {
-    if (!iso) return '';
-    try {
-      return new Date(iso).toLocaleDateString(undefined, {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-      });
-    } catch {
-      return iso;
-    }
-  };
-
-  const formatEventDateTime = (start?: CalendarEvent['start'], end?: CalendarEvent['end']) => {
-    const s = start?.dateTime || start?.date;
-    const e = end?.dateTime || end?.date;
-    if (!s) return '';
-    try {
-      const sDate = new Date(s);
-      const dateStr = sDate.toLocaleDateString(undefined, {
-        weekday: 'short',
-        month: 'short',
-        day: 'numeric',
-      });
-      if (!start?.dateTime) return dateStr;
-      const sTime = sDate.toLocaleTimeString(undefined, {
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-      const eTime = e
-        ? new Date(e).toLocaleTimeString(undefined, {
-            hour: '2-digit',
-            minute: '2-digit',
-          })
-        : '';
-      return eTime ? `${dateStr} · ${sTime} – ${eTime}` : `${dateStr} · ${sTime}`;
-    } catch {
-      return s;
-    }
-  };
-
+  // Tab 7: Kelas Guru-Murid Monitoring & Evaluation (preserved intact)
   const loadTeacherMonitoring = useCallback(async () => {
     if (!firebaseUser?.uid || !firebaseUser.emailVerified || !isTeacherOrPrincipal) {
       return;
@@ -1514,7 +754,7 @@ const GuruNgaji: React.FC = () => {
       const updated = subs.find((s) => s.submissionId === selectedSubmission.submissionId);
       if (updated) setSelectedSubmission(updated);
     } catch (err) {
-      setStatusError(err instanceof Error ? err.message : 'Failed to save feedback.');
+      setStatusError(err instanceof Error ? err.message : tr('gnErrorSaveFailed'));
     } finally {
       setFbSaving(false);
     }
@@ -1523,6 +763,11 @@ const GuruNgaji: React.FC = () => {
   const handleAddTeachingSchedule = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!firebaseUser?.uid || !isTeacherOrPrincipal || !schedTitle.trim()) return;
+    const trimmedMeet = schedMeetLink.trim();
+    if (trimmedMeet && !validateHttpsUrl(trimmedMeet)) {
+      setStatusError(tr('gnInvalidHttpsUrl'));
+      return;
+    }
     setSchedSaving(true);
     try {
       await saveTeachingSchedule({
@@ -1530,7 +775,7 @@ const GuruNgaji: React.FC = () => {
         title: schedTitle.trim(),
         dayLabel: schedDay.trim() || 'Monday',
         timeRange: schedTime.trim() || '18:30 - 19:30',
-        meetLink: schedMeetLink.trim(),
+        meetLink: trimmedMeet ? validateHttpsUrl(trimmedMeet) : '',
       });
       setSchedTitle('');
       setSchedDay('');
@@ -1539,7 +784,7 @@ const GuruNgaji: React.FC = () => {
       const updated = await fetchTeachingSchedules(firebaseUser.uid);
       setTeachingSchedules(updated);
     } catch (err) {
-      setStatusError(err instanceof Error ? err.message : 'Failed to save schedule.');
+      setStatusError(err instanceof Error ? err.message : tr('gnErrorSaveFailed'));
     } finally {
       setSchedSaving(false);
     }
@@ -1549,6 +794,53 @@ const GuruNgaji: React.FC = () => {
     if (!firebaseUser?.uid || !isTeacherOrPrincipal) return;
     await deleteTeachingSchedule(firebaseUser.uid, scheduleId);
     setTeachingSchedules((prev) => prev.filter((s) => s.scheduleId !== scheduleId));
+  };
+
+  const getTabMeta = (kind: GuruNgajiSharedLinkKind) => {
+    switch (kind) {
+      case 'classroom':
+        return {
+          title: tr('wsTabClassroom'),
+          hint: tr('gnClassroomHint'),
+          icon: GraduationCap,
+          urlPlaceholder: 'https://classroom.google.com/c/...',
+        };
+      case 'meet':
+        return {
+          title: tr('wsTabMeet'),
+          hint: tr('gnMeetHint'),
+          icon: Video,
+          urlPlaceholder: 'https://meet.google.com/abc-defg-hij',
+        };
+      case 'forms':
+        return {
+          title: tr('wsTabForms'),
+          hint: tr('gnFormsHint'),
+          icon: ClipboardList,
+          urlPlaceholder: 'https://docs.google.com/forms/d/e/.../viewform',
+        };
+      case 'calendar':
+        return {
+          title: tr('wsTabCalendar'),
+          hint: tr('gnCalendarHint'),
+          icon: Calendar,
+          urlPlaceholder: '',
+        };
+      case 'slides':
+        return {
+          title: tr('wsTabSlides'),
+          hint: tr('gnSlidesHint'),
+          icon: Presentation,
+          urlPlaceholder: 'https://docs.google.com/presentation/d/.../pub',
+        };
+      case 'drive':
+        return {
+          title: tr('wsTabDrive'),
+          hint: tr('gnDriveHint'),
+          icon: HardDrive,
+          urlPlaceholder: 'https://drive.google.com/drive/folders/...',
+        };
+    }
   };
 
   return (
@@ -1600,7 +892,7 @@ const GuruNgaji: React.FC = () => {
           <p className="leading-snug">{tr('guruNgajiComingSoonNote')}</p>
         </div>
 
-        {/* Active IQRO QURAN Role Strip (managed by Admin Developer) */}
+        {/* Active IQRO QURAN Role Strip */}
         {currentAccount && (
           <div className="px-5 py-3 sm:px-7 bg-emerald-50/70 dark:bg-emerald-950/30 border-t border-emerald-200/70 dark:border-emerald-800/60 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -1654,7 +946,7 @@ const GuruNgaji: React.FC = () => {
 
         {/* Account Status Strip */}
         <div className="px-5 py-3.5 sm:px-7 bg-slate-50/80 dark:bg-slate-900/40 border-t border-slate-200 dark:border-slate-700 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-          {isAppUserLoggedIn || (workspaceUser && !needsAuth && accessToken) ? (
+          {isAppUserLoggedIn ? (
             <>
               <div className="flex items-center gap-3 min-w-0">
                 {activeGoogleUser?.photoURL && !avatarError ? (
@@ -1684,10 +976,10 @@ const GuruNgaji: React.FC = () => {
                   </p>
                 </div>
               </div>
-              {accessToken && !needsAuth ? (
+              {firebaseUser ? (
                 <button
                   type="button"
-                  onClick={handleGoogleLogout}
+                  onClick={() => void handleGoogleLogout()}
                   className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-dark-blue-card text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs sm:text-sm font-semibold transition min-h-[44px] w-full sm:w-auto shrink-0"
                 >
                   <LogOut size={15} />
@@ -1697,7 +989,7 @@ const GuruNgaji: React.FC = () => {
                 <GoogleSignInButton
                   label={tr('wsSignInGoogleBtn')}
                   loading={isLoggingIn}
-                  onClick={handleGoogleLogin}
+                  onClick={() => void handleGoogleLogin()}
                 />
               )}
             </>
@@ -1709,7 +1001,7 @@ const GuruNgaji: React.FC = () => {
               <GoogleSignInButton
                 label={tr('wsSignInGoogleBtn')}
                 loading={isLoggingIn}
-                onClick={handleGoogleLogin}
+                onClick={() => void handleGoogleLogin()}
               />
             </div>
           )}
@@ -1720,69 +1012,20 @@ const GuruNgaji: React.FC = () => {
       {statusError && (
         <div
           role="alert"
-          className="flex flex-col gap-2.5 p-4 rounded-2xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-sm overflow-hidden"
+          className="flex items-start justify-between gap-3 p-4 rounded-2xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-sm overflow-hidden"
         >
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-start gap-2.5 min-w-0">
-              <ShieldAlert size={18} className="shrink-0 mt-0.5" />
-              <p className="break-words leading-relaxed">{statusError}</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setStatusError(null);
-                setStatusErrorMeta(null);
-                setAuthErrorCode(null);
-              }}
-              aria-label={tr('close')}
-              className="p-1.5 rounded-lg hover:bg-amber-100 dark:hover:bg-amber-900/40 shrink-0"
-            >
-              <X size={16} />
-            </button>
+          <div className="flex items-start gap-2.5 min-w-0">
+            <ShieldAlert size={18} className="shrink-0 mt-0.5" />
+            <p className="break-words leading-relaxed">{statusError}</p>
           </div>
-          {(authErrorCode === 'auth/popup-blocked' ||
-            authErrorCode === 'auth/internal-error' ||
-            authErrorCode === 'auth/popup-closed-by-user') && (
-            <div className="flex flex-wrap items-center gap-2 pl-7">
-              <button
-                type="button"
-                disabled={isLoggingIn}
-                onClick={() => void handleRedirectFallback(failedAuthFeature ?? undefined)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-dark hover:bg-opacity-90 text-white text-xs font-bold transition min-h-[34px] disabled:opacity-60"
-              >
-                <RefreshCw size={13} className={isLoggingIn ? 'animate-spin' : ''} />
-                <span>Coba Login Google (Redirect)</span>
-              </button>
-            </div>
-          )}
-          {statusErrorMeta?.kind === 'insufficient_scope' &&
-            activeTabFeature &&
-            activeTabFeature !== 'drive' && (
-              <div className="flex flex-wrap items-center gap-2 pl-7">
-                <button
-                  type="button"
-                  disabled={isLoggingIn}
-                  onClick={() => void handleConnectFeature(activeTabFeature)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-dark hover:bg-opacity-90 text-white text-xs font-bold transition min-h-[34px] disabled:opacity-60"
-                >
-                  <ShieldCheck size={13} />
-                  <span>Izinkan {featureDisplayName(activeTabFeature)}</span>
-                </button>
-              </div>
-            )}
-          {statusErrorMeta?.enableUrl && (
-            <div className="flex flex-wrap items-center gap-2 pl-7">
-              <a
-                href={statusErrorMeta.enableUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition min-h-[34px]"
-              >
-                <ExternalLink size={13} />
-                <span>{isId ? 'Aktifkan API di Google Cloud' : 'Enable API in Google Cloud'}</span>
-              </a>
-            </div>
-          )}
+          <button
+            type="button"
+            onClick={() => setStatusError(null)}
+            aria-label={tr('close')}
+            className="p-1.5 rounded-lg hover:bg-amber-100 dark:hover:bg-amber-900/40 shrink-0"
+          >
+            <X size={16} />
+          </button>
         </div>
       )}
 
@@ -1806,7 +1049,7 @@ const GuruNgaji: React.FC = () => {
         </div>
       )}
 
-      {/* Access Control Gate: Guest & Non-Gmail users cannot access Guru Ngaji */}
+      {/* Access Control Gate: Guest & Non-Gmail users */}
       {!hasGoogleOrGmailAccess ? (
         <div className="bg-white dark:bg-dark-blue-card rounded-3xl border border-amber-200 dark:border-amber-800/70 overflow-hidden shadow-sm">
           <div className="px-6 py-4 bg-amber-50/70 dark:bg-amber-900/20 border-b border-amber-200/70 dark:border-amber-800/60 flex items-center justify-center gap-2.5">
@@ -1831,7 +1074,7 @@ const GuruNgaji: React.FC = () => {
               <GoogleSignInButton
                 label={tr('wsSignInGoogleBtn')}
                 loading={isLoggingIn}
-                onClick={handleGoogleLogin}
+                onClick={() => void handleGoogleLogin()}
               />
               <Link
                 to="/login"
@@ -1843,7 +1086,7 @@ const GuruNgaji: React.FC = () => {
             </div>
           </div>
         </div>
-      ) : !isAppUserLoggedIn && (needsAuth || !accessToken) ? (
+      ) : !isAppUserLoggedIn ? (
         <div className="bg-white dark:bg-dark-blue-card rounded-3xl border border-slate-200 dark:border-slate-700 overflow-hidden shadow-sm">
           <div className="px-6 py-4 bg-slate-50/80 dark:bg-slate-900/40 border-b border-slate-200/80 dark:border-slate-700 flex items-center justify-center gap-2.5">
             <img
@@ -1874,14 +1117,14 @@ const GuruNgaji: React.FC = () => {
               <GoogleSignInButton
                 label={tr('wsSignInGoogleBtn')}
                 loading={isLoggingIn}
-                onClick={handleGoogleLogin}
+                onClick={() => void handleGoogleLogin()}
               />
             </div>
           </div>
         </div>
       ) : (
         <>
-          {/* Workspace Segmented Tabs */}
+          {/* Workspace Segmented Tabs — Exact 7 Tabs Preserved */}
           <div className="bg-white dark:bg-dark-blue-card rounded-2xl p-1.5 border border-slate-200 dark:border-slate-700 grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-1.5 shadow-sm">
             {[
               { id: 'classroom' as WorkspaceTab, icon: GraduationCap, label: tr('wsTabClassroom') },
@@ -1912,1632 +1155,603 @@ const GuruNgaji: React.FC = () => {
             })}
           </div>
 
-          {activeTab !== 'drive' && activeTab !== 'class_monitoring' && (needsAuth || !accessToken) && (
-            <div className="bg-white dark:bg-dark-blue-card rounded-3xl border border-slate-200 dark:border-slate-700 overflow-hidden shadow-sm">
-              <div className="px-6 py-4 bg-slate-50/80 dark:bg-slate-900/40 border-b border-slate-200/80 dark:border-slate-700 flex items-center justify-center gap-2.5">
-                <img
-                  src="/assets/aistudio/IQRO_Quran_logo_1848fd23.jpg"
-                  alt="IQRO QURAN"
-                  onError={(e) => {
-                    e.currentTarget.src = '/assets/iqro-quran-icon.svg';
-                  }}
-                  className="w-8 h-8 rounded-full object-cover border border-emerald-dark/25 dark:border-emerald-light/30 shadow-xs shrink-0"
-                />
-                <span className="text-sm font-extrabold tracking-wide uppercase text-emerald-dark dark:text-emerald-light">
-                  IQRO QURAN
-                </span>
-              </div>
-              <div className="p-6 sm:p-9 text-center space-y-4">
-                <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-50 dark:bg-emerald-900/30 border border-emerald-200/80 dark:border-emerald-700/60 text-xs font-semibold text-emerald-dark dark:text-emerald-light">
-                  <CheckCircle2 size={14} className="shrink-0" />
-                  <span>
-                    {tr('wsConnectedAs')}: {activeDisplayName}
-                    {activeEmail && activeDisplayName !== activeEmail ? ` (${activeEmail})` : ''}
-                  </span>
-                </div>
-                <div className="space-y-2 max-w-lg mx-auto">
-                  <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white">
-                    {tr('wsConnectHeading')}
-                  </h2>
-                  <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                    {tr('wsConnectDesc')}
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-                  <GoogleSignInButton
-                    label={tr('wsSignInGoogleBtn')}
-                    loading={isLoggingIn}
-                    onClick={handleGoogleLogin}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('drive')}
-                    className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-dark-blue-card text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-semibold transition min-h-[46px]"
-                  >
-                    <HardDrive size={16} className="text-emerald-dark dark:text-emerald-light shrink-0" />
-                    <span>{tr('wsTabDrive')}</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {!needsAuth &&
-            accessToken &&
-            activeTabFeature &&
-            activeTabFeature !== 'drive' &&
-            !isActiveTabFeatureAuthorized && (
-              <div className="bg-white dark:bg-dark-blue-card rounded-3xl border border-slate-200 dark:border-slate-700 overflow-hidden shadow-sm">
-                <div className="p-6 sm:p-9 text-center space-y-4">
-                  <div className="mx-auto w-12 h-12 rounded-2xl bg-emerald-dark/10 dark:bg-emerald-light/15 text-emerald-dark dark:text-emerald-light flex items-center justify-center">
-                    <ShieldCheck size={24} />
-                  </div>
-                  <div className="space-y-1.5 max-w-lg mx-auto">
+          {/* TABS 1–6: DIRECT HTTPS LINKS & EMBEDS (FIRESTORE-BACKED, ZERO OAUTH WARNINGS) */}
+          {activeLinkKind && (() => {
+            const meta = getTabMeta(activeLinkKind);
+            const TabIcon = meta.icon;
+            return (
+              <div className="space-y-4">
+                {!firebaseUser?.uid || !firebaseUser.emailVerified ? (
+                  <div className="bg-white dark:bg-dark-blue-card rounded-3xl border border-slate-200 dark:border-slate-700 p-6 sm:p-8 text-center space-y-4 shadow-sm">
+                    <div className="mx-auto w-12 h-12 rounded-2xl bg-emerald-dark/10 text-emerald-dark dark:text-emerald-light flex items-center justify-center">
+                      <TabIcon size={24} />
+                    </div>
                     <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
-                      Hubungkan {featureDisplayName(activeTabFeature)}
+                      {meta.title}
                     </h2>
-                    <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                      Demi kenyamanan dan menghindari layar kosong saat login, izin Google Workspace diminta bertahap hanya saat Anda membuka fitur ini.
+                    <p className="text-sm text-slate-600 dark:text-slate-300 max-w-lg mx-auto">
+                      {meta.hint}
                     </p>
-                  </div>
-                  <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-                    <GoogleSignInButton
-                      label={`Izinkan ${featureDisplayName(activeTabFeature)}`}
-                      loading={isLoggingIn}
-                      onClick={() => void handleConnectFeature(activeTabFeature)}
-                    />
-                    <button
-                      type="button"
-                      disabled={isLoggingIn}
-                      onClick={() => void handleRedirectFallback(activeTabFeature)}
-                      className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-dark-blue-card text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-semibold transition min-h-[46px] disabled:opacity-60"
-                    >
-                      <RefreshCw size={15} />
-                      <span>Gunakan Redirect</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-
-          {!needsAuth && accessToken && isActiveTabFeatureAuthorized && (
-            <>
-              {/* TAB 1: GOOGLE CLASSROOM */}
-              {activeTab === 'classroom' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-              {/* Left Column: Courses List & Create Class */}
-              <div className="lg:col-span-4 space-y-4">
-                <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-4 space-y-3 shadow-sm">
-                  <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-                      <GraduationCap size={16} className="text-emerald-dark dark:text-emerald-light" />
-                      <span>{tr('wsCoursesHeading')}</span>
-                      <span className="text-xs font-semibold text-slate-500 tabular-nums">
-                        · {courses.length}
-                      </span>
-                    </h2>
-                    <button
-                      type="button"
-                      onClick={() => loadCourses()}
-                      disabled={coursesLoading}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition min-h-[36px]"
-                    >
-                      <RefreshCw size={13} className={coursesLoading ? 'animate-spin' : ''} />
-                      <span>{tr('wsRefreshBtn')}</span>
-                    </button>
-                  </div>
-
-                  {coursesLoading && courses.length === 0 ? (
-                    <div className="py-6 text-center text-xs text-slate-500">
-                      {tr('wsRefreshBtn')}...
-                    </div>
-                  ) : courses.length === 0 ? (
-                    <p className="py-4 text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                      {tr('wsNoCourses')}
-                    </p>
-                  ) : (
-                    <div className="space-y-2 max-h-[360px] overflow-y-auto pr-1">
-                      {courses.map((course) => {
-                        const isSelected = course.id === selectedCourseId;
-                        return (
-                          <div
-                            key={course.id}
-                            className={`rounded-xl border p-3 transition ${
-                              isSelected
-                                ? 'border-emerald-dark bg-emerald-50/70 dark:bg-emerald-900/20 dark:border-emerald-light'
-                                : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600'
-                            }`}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => setSelectedCourseId(course.id)}
-                              className="w-full text-left"
-                            >
-                              <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                                {course.name}
-                              </p>
-                              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                                {[course.section, course.courseState].filter(Boolean).join(' · ') ||
-                                  course.id}
-                              </p>
-                            </button>
-                            <div className="mt-2 pt-2 border-t border-slate-200/70 dark:border-slate-700/70 flex items-center justify-between gap-2 text-xs">
-                              {course.alternateLink ? (
-                                <a
-                                  href={course.alternateLink}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 text-emerald-dark dark:text-emerald-light font-semibold hover:underline"
-                                >
-                                  <ExternalLink size={12} />
-                                  <span>{tr('wsOpenExternal')}</span>
-                                </a>
-                              ) : (
-                                <span />
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => requestDeleteCourse(course)}
-                                className="inline-flex items-center gap-1 text-red-600 dark:text-red-400 hover:underline font-semibold"
-                              >
-                                <Trash2 size={12} />
-                                <span>{tr('wsDeleteBtn')}</span>
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                {/* Create Course Form */}
-                <form
-                  onSubmit={requestCreateCourse}
-                  className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-4 space-y-3 shadow-sm"
-                >
-                  <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-                    <Plus size={16} className="text-emerald-dark dark:text-emerald-light" />
-                    <span>{tr('wsCreateCourseTitle')}</span>
-                  </h3>
-                  <div className="space-y-2.5">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                        {tr('wsCourseNameLabel')}
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={newCourseName}
-                        onChange={(e) => setNewCourseName(e.target.value)}
-                        placeholder={tr('wsCourseNamePlaceholder')}
-                        className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-dark"
+                    <div className="flex justify-center">
+                      <GoogleSignInButton
+                        label={tr('wsSignInGoogleBtn')}
+                        loading={isLoggingIn}
+                        onClick={() => void handleGoogleLogin()}
                       />
                     </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                        {tr('wsCourseSectionLabel')}
-                      </label>
-                      <input
-                        type="text"
-                        value={newCourseSection}
-                        onChange={(e) => setNewCourseSection(e.target.value)}
-                        placeholder={tr('wsCourseSectionPlaceholder')}
-                        className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-dark"
-                      />
-                    </div>
-                    <button
-                      type="submit"
-                      className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-sm font-bold transition min-h-[44px]"
-                    >
-                      <Plus size={16} />
-                      <span>{tr('wsCreateCourseBtn')}</span>
-                    </button>
-                  </div>
-                </form>
-              </div>
-
-              {/* Right Column: Selected Course Stream, Assignments & Roster */}
-              <div className="lg:col-span-8 space-y-4">
-                {!selectedCourse ? (
-                  <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-8 text-center text-sm text-slate-500 dark:text-slate-400">
-                    {tr('wsSelectCoursePrompt')}
                   </div>
                 ) : (
-                  <>
-                    {/* Announcements */}
-                    <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-5 space-y-4 shadow-sm">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h3 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-                          <MessageSquare size={17} className="text-emerald-dark dark:text-emerald-light" />
-                          <span>{tr('wsAnnouncementsHeading')}</span>
-                          <span className="text-xs font-semibold text-slate-500 tabular-nums">
-                            · {announcements.length}
-                          </span>
-                        </h3>
-                        {selectedCourse.enrollmentCode && (
-                          <span className="text-xs font-mono text-slate-600 dark:text-slate-300">
-                            {selectedCourse.enrollmentCode}
-                          </span>
-                        )}
-                      </div>
-
-                      <form onSubmit={requestPostAnnouncement} className="flex flex-col sm:flex-row gap-2.5">
-                        <input
-                          type="text"
-                          required
-                          value={newAnnouncementText}
-                          onChange={(e) => setNewAnnouncementText(e.target.value)}
-                          placeholder={tr('wsAnnouncementPlaceholder')}
-                          className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-dark"
-                        />
-                        <button
-                          type="submit"
-                          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-sm font-bold transition min-h-[44px] shrink-0"
-                        >
-                          <Send size={15} />
-                          <span>{tr('wsPostAnnouncementBtn')}</span>
-                        </button>
-                      </form>
-
-                      {courseDetailLoading ? (
-                        <p className="text-xs text-slate-500">{tr('wsRefreshBtn')}...</p>
-                      ) : announcements.length === 0 ? (
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
-                          {tr('wsNoAnnouncements')}
-                        </p>
-                      ) : (
-                        <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
-                          {announcements.map((item) => (
-                            <div
-                              key={item.id}
-                              className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 text-sm text-slate-800 dark:text-slate-200 space-y-1"
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                    {/* Left Column: Teacher Editor Form OR Student Teacher-Link Selector */}
+                    <div className="lg:col-span-5 space-y-4">
+                      {isTeacherOrPrincipal ? (
+                        <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-4 sm:p-5 space-y-4 shadow-sm">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="space-y-1">
+                              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-200 text-[11px] font-bold">
+                                <ShieldCheck size={12} />
+                                <span>{tr('gnLinksRoleTeacherBadge')}</span>
+                              </div>
+                              <h2 className="text-base font-extrabold text-slate-900 dark:text-white pt-1">
+                                {editingLinkId ? tr('gnEditLinkTitle') : tr('gnAddLinkTitle')}
+                              </h2>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => void loadSharedLinks()}
+                              disabled={sharedLinksLoading}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition shrink-0"
                             >
-                              <p className="whitespace-pre-wrap leading-relaxed">{item.text}</p>
-                              <p className="text-xs text-slate-500">
-                                {formatDate(item.creationTime)}
+                              <RefreshCw size={12} className={sharedLinksLoading ? 'animate-spin' : ''} />
+                              <span>{tr('wsRefreshBtn')}</span>
+                            </button>
+                          </div>
+
+                          <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                            {meta.hint}
+                          </p>
+
+                          {activeLinkKind === 'drive' && (
+                            <div className="p-3 rounded-xl bg-amber-50/80 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/60 text-xs text-amber-900 dark:text-amber-200">
+                              {tr('gnDriveAnyoneHint')}
+                            </div>
+                          )}
+
+                          {/* Teacher UID Share Strip */}
+                          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                                {tr('gnTeacherUidShareLabel')}
+                              </p>
+                              <p className="text-xs font-mono font-bold text-slate-800 dark:text-slate-100 truncate">
+                                {firebaseUser.uid}
                               </p>
                             </div>
-                          ))}
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyText(firebaseUser.uid, 'teacher_uid')}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+                            >
+                              <Copy size={12} />
+                              <span>{copiedId === 'teacher_uid' ? tr('gnCopiedBtn') : tr('gnCopyCodeBtn')}</span>
+                            </button>
+                          </div>
+
+                          <form onSubmit={handleSaveSharedLink} className="space-y-3">
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                {tr('gnFieldTitle')} *
+                              </label>
+                              <input
+                                type="text"
+                                required
+                                maxLength={200}
+                                value={linkTitle}
+                                onChange={(e) => setLinkTitle(e.target.value)}
+                                placeholder={meta.title}
+                                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
+                              />
+                            </div>
+
+                            {activeLinkKind === 'classroom' && (
+                              <div>
+                                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                  {tr('gnFieldClassCode')}
+                                </label>
+                                <input
+                                  type="text"
+                                  maxLength={64}
+                                  value={linkClassCode}
+                                  onChange={(e) => setLinkClassCode(e.target.value)}
+                                  placeholder="abc123d"
+                                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-mono text-slate-900 dark:text-white"
+                                />
+                              </div>
+                            )}
+
+                            {activeLinkKind === 'meet' && (
+                              <div>
+                                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                  {tr('gnFieldScheduleLabel')}
+                                </label>
+                                <input
+                                  type="text"
+                                  maxLength={120}
+                                  value={linkScheduleLabel}
+                                  onChange={(e) => setLinkScheduleLabel(e.target.value)}
+                                  placeholder="Senin & Kamis, 18:30 WIB"
+                                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
+                                />
+                              </div>
+                            )}
+
+                            {activeLinkKind === 'calendar' ? (
+                              <div className="space-y-2.5">
+                                <div>
+                                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                    {tr('gnFieldScheduleDate')} *
+                                  </label>
+                                  <input
+                                    type="date"
+                                    required
+                                    value={linkEventDate}
+                                    onChange={(e) => setLinkEventDate(e.target.value)}
+                                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
+                                  />
+                                </div>
+                                <div className="grid grid-cols-2 gap-2.5">
+                                  <div>
+                                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                      {tr('gnFieldStartTime')} *
+                                    </label>
+                                    <input
+                                      type="time"
+                                      required
+                                      value={linkStartTime}
+                                      onChange={(e) => setLinkStartTime(e.target.value)}
+                                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                      {tr('gnFieldEndTime')} *
+                                    </label>
+                                    <input
+                                      type="time"
+                                      required
+                                      value={linkEndTime}
+                                      onChange={(e) => setLinkEndTime(e.target.value)}
+                                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
+                                    />
+                                  </div>
+                                </div>
+                              </div>
+                            ) : (
+                              <div>
+                                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                  {tr('gnFieldUrl')}
+                                  {activeLinkKind === 'classroom' ? '' : ' *'}
+                                </label>
+                                <input
+                                  type="url"
+                                  required={activeLinkKind !== 'classroom'}
+                                  maxLength={1000}
+                                  value={linkUrl}
+                                  onChange={(e) => setLinkUrl(e.target.value)}
+                                  placeholder={meta.urlPlaceholder}
+                                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
+                                />
+                              </div>
+                            )}
+
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                {tr('gnFieldDescription')}
+                              </label>
+                              <textarea
+                                rows={2}
+                                maxLength={600}
+                                value={linkDescription}
+                                onChange={(e) => setLinkDescription(e.target.value)}
+                                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
+                              />
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2 pt-1">
+                              <button
+                                type="submit"
+                                disabled={linkSaving}
+                                className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-sm font-bold transition min-h-[44px] disabled:opacity-60"
+                              >
+                                {linkSaving ? (
+                                  <Loader2 size={15} className="animate-spin" />
+                                ) : editingLinkId ? (
+                                  <Pencil size={15} />
+                                ) : (
+                                  <Plus size={15} />
+                                )}
+                                <span>
+                                  {editingLinkId ? tr('gnUpdateLinkBtn') : tr('gnSaveLinkBtn')}
+                                </span>
+                              </button>
+                              {editingLinkId && (
+                                <button
+                                  type="button"
+                                  onClick={resetLinkForm}
+                                  className="px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 text-sm font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition min-h-[44px]"
+                                >
+                                  {tr('gnCancelEditBtn')}
+                                </button>
+                              )}
+                            </div>
+                          </form>
+                        </div>
+                      ) : (
+                        /* Student View: Read-Only Info & Teacher UID Loader */
+                        <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-4 sm:p-5 space-y-4 shadow-sm">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="space-y-1">
+                              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-bold">
+                                <Users size={12} />
+                                <span>{tr('gnLinksRoleStudentBadge')}</span>
+                              </div>
+                              <h2 className="text-base font-extrabold text-slate-900 dark:text-white pt-1 flex items-center gap-2">
+                                <TabIcon size={17} className="text-emerald-dark dark:text-emerald-light" />
+                                <span>{meta.title}</span>
+                              </h2>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => void loadSharedLinks()}
+                              disabled={sharedLinksLoading}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition shrink-0"
+                            >
+                              <RefreshCw size={12} className={sharedLinksLoading ? 'animate-spin' : ''} />
+                              <span>{tr('wsRefreshBtn')}</span>
+                            </button>
+                          </div>
+
+                          <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                            {meta.hint}
+                          </p>
+
+                          <form onSubmit={handleStudentConnectTeacher} className="space-y-2">
+                            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                              {tr('gnStudentTeacherCodeLabel')}
+                            </label>
+                            <div className="flex gap-2">
+                              <input
+                                type="text"
+                                maxLength={128}
+                                value={teacherCodeInput}
+                                onChange={(e) => setTeacherCodeInput(e.target.value)}
+                                placeholder={tr('gnStudentTeacherCodePlaceholder')}
+                                className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm font-mono text-slate-900 dark:text-white"
+                              />
+                              <button
+                                type="submit"
+                                className="px-3.5 py-2 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-xs font-bold transition min-h-[40px] shrink-0"
+                              >
+                                {tr('gnStudentConnectTeacherBtn')}
+                              </button>
+                            </div>
+                          </form>
+
+                          {assignedTeacherUids.length > 0 ? (
+                            <div className="space-y-1.5">
+                              {assignedTeacherUids.map((uid) => (
+                                <div
+                                  key={uid}
+                                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs"
+                                >
+                                  <span className="font-mono truncate text-slate-700 dark:text-slate-200">
+                                    {uid}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleStudentRemoveTeacher(uid)}
+                                    className="text-red-600 dark:text-red-400 font-semibold hover:underline shrink-0"
+                                  >
+                                    {tr('gnStudentRemoveTeacherBtn')}
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                              {tr('gnStudentNoTeacherLinked')}
+                            </p>
+                          )}
                         </div>
                       )}
                     </div>
 
-                    {/* CourseWork Assignments */}
-                    <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-5 space-y-4 shadow-sm">
-                      <h3 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-                        <FileText size={17} className="text-emerald-dark dark:text-emerald-light" />
-                        <span>{tr('wsCourseWorkHeading')}</span>
-                        <span className="text-xs font-semibold text-slate-500 tabular-nums">
-                          · {courseWorkList.length}
-                        </span>
-                      </h3>
+                    {/* Right Column: Shared Links List & Responsive Embed Viewers */}
+                    <div className="lg:col-span-7 space-y-3">
+                      <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-4 sm:p-5 space-y-4 shadow-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <TabIcon size={18} className="text-emerald-dark dark:text-emerald-light shrink-0" />
+                            <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white truncate">
+                              {meta.title}
+                            </h3>
+                            <span className="text-xs font-semibold text-slate-500 tabular-nums">
+                              · {activeKindLinks.length}
+                            </span>
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              sharedLinksSource === 'firestore'
+                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200'
+                                : 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200'
+                            }`}
+                          >
+                            {sharedLinksSource === 'firestore'
+                              ? tr('gnSourceFirestore')
+                              : tr('gnSourceLocal')}
+                          </span>
+                        </div>
 
-                      <form
-                        onSubmit={requestCreateAssignment}
-                        className="grid grid-cols-1 sm:grid-cols-12 gap-2.5"
-                      >
-                        <input
-                          type="text"
-                          required
-                          value={newAssignmentTitle}
-                          onChange={(e) => setNewAssignmentTitle(e.target.value)}
-                          placeholder={tr('wsCourseWorkTitlePlaceholder')}
-                          className="sm:col-span-5 px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-dark"
-                        />
-                        <input
-                          type="text"
-                          value={newAssignmentDesc}
-                          onChange={(e) => setNewAssignmentDesc(e.target.value)}
-                          placeholder={tr('wsCourseWorkDescPlaceholder')}
-                          className="sm:col-span-5 px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-dark"
-                        />
-                        <button
-                          type="submit"
-                          className="sm:col-span-2 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-xs sm:text-sm font-bold transition min-h-[44px]"
-                        >
-                          <Plus size={15} />
-                          <span className="truncate">{tr('wsCreateAssignmentBtn')}</span>
-                        </button>
-                      </form>
+                        {sharedLinksLoading && activeKindLinks.length === 0 ? (
+                          <div className="py-10 flex items-center justify-center text-slate-500 gap-2 text-sm">
+                            <Loader2 size={18} className="animate-spin text-emerald-dark" />
+                            <span>...</span>
+                          </div>
+                        ) : activeKindLinks.length === 0 ? (
+                          <div className="py-8 px-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-dashed border-slate-300 dark:border-slate-700 text-center space-y-1.5">
+                            <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                              {tr('gnSharedLinksEmpty')}
+                            </p>
+                          </div>
+                        ) : (
+                          <div className="space-y-3">
+                            {activeKindLinks.map((item) => {
+                              const safeUrl = validateHttpsUrl(item.externalUrl);
+                              const classroomInfo =
+                                item.kind === 'classroom'
+                                  ? buildClassroomDisplayInfo(item.externalUrl, item.classCode)
+                                  : null;
+                              const calendarUrl =
+                                item.kind === 'calendar'
+                                  ? buildGoogleCalendarTemplateUrl({
+                                      title: item.title,
+                                      eventDate: item.eventDate,
+                                      startTime: item.startTime,
+                                      endTime: item.endTime,
+                                      description: item.description,
+                                    }) || safeUrl
+                                  : '';
+                              const formsEmbedUrl =
+                                item.kind === 'forms' ? buildGoogleFormsEmbedUrl(item.externalUrl) : '';
+                              const slidesEmbedUrl =
+                                item.kind === 'slides' ? buildGoogleSlidesEmbedUrl(item.externalUrl) : '';
+                              const embedUrl = formsEmbedUrl || slidesEmbedUrl;
+                              const isPreviewOpen = Boolean(expandedEmbedIds[item.linkId]);
 
-                      {courseWorkList.length === 0 ? (
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
-                          {tr('wsNoCourseWork')}
-                        </p>
-                      ) : (
-                        <div className="space-y-2.5">
-                          {courseWorkList.map((work) => {
-                            const subs = submissionsByWork[work.id];
-                            return (
-                              <div
-                                key={work.id}
-                                className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 space-y-2"
-                              >
-                                <div className="flex flex-wrap items-start justify-between gap-2">
-                                  <div className="min-w-0">
-                                    <p className="text-sm font-bold text-slate-900 dark:text-white">
-                                      {work.title}
-                                    </p>
-                                    {work.description && (
-                                      <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-                                        {work.description}
-                                      </p>
+                              return (
+                                <div
+                                  key={item.linkId}
+                                  className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3"
+                                >
+                                  <div className="flex items-start justify-between gap-3">
+                                    <div className="min-w-0 space-y-1">
+                                      <h4 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white break-words">
+                                        {item.title}
+                                      </h4>
+                                      {item.scheduleLabel && (
+                                        <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 flex items-center gap-1">
+                                          <Clock size={12} />
+                                          <span>{item.scheduleLabel}</span>
+                                        </p>
+                                      )}
+                                      {item.kind === 'calendar' && item.eventDate && (
+                                        <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 flex items-center gap-1 tabular-nums">
+                                          <Calendar size={12} />
+                                          <span>
+                                            {item.eventDate} · {item.startTime} – {item.endTime}
+                                          </span>
+                                        </p>
+                                      )}
+                                      {classroomInfo?.classCode && (
+                                        <p className="text-xs font-mono font-bold text-slate-700 dark:text-slate-200">
+                                          {classroomInfo.classCode}
+                                        </p>
+                                      )}
+                                      {item.description && (
+                                        <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line">
+                                          {item.description}
+                                        </p>
+                                      )}
+                                    </div>
+
+                                    {isTeacherOrPrincipal && item.teacherUid === firebaseUser.uid && (
+                                      <div className="flex items-center gap-1 shrink-0">
+                                        <button
+                                          type="button"
+                                          onClick={() => handleStartEditLink(item)}
+                                          aria-label={tr('gnEditLinkTitle')}
+                                          className="p-2 rounded-lg text-slate-500 hover:text-emerald-dark dark:hover:text-emerald-light hover:bg-emerald-50 dark:hover:bg-emerald-900/30 transition"
+                                        >
+                                          <Pencil size={14} />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => requestDeleteSharedLink(item)}
+                                          aria-label={tr('gnDeleteLinkBtn')}
+                                          className="p-2 rounded-lg text-slate-500 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/30 transition"
+                                        >
+                                          <Trash2 size={14} />
+                                        </button>
+                                      </div>
                                     )}
                                   </div>
-                                  <div className="flex items-center gap-2 shrink-0 text-xs">
-                                    <button
-                                      type="button"
-                                      onClick={() => handleLoadSubmissions(work.id)}
-                                      className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-dark-blue-card font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition min-h-[34px]"
-                                    >
-                                      {tr('wsLoadSubmissionsBtn')}
-                                    </button>
-                                    {work.alternateLink && (
+
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    {item.kind === 'classroom' && classroomInfo && (
+                                      <>
+                                        <a
+                                          href={classroomInfo.openUrl}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-xs font-bold transition min-h-[38px]"
+                                        >
+                                          <ExternalLink size={13} />
+                                          <span>{tr('gnOpenClassroomBtn')}</span>
+                                        </a>
+                                        {classroomInfo.classCode && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              void handleCopyText(
+                                                classroomInfo.classCode,
+                                                `code_${item.linkId}`
+                                              )
+                                            }
+                                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold transition min-h-[38px]"
+                                          >
+                                            <Copy size={13} />
+                                            <span>
+                                              {copiedId === `code_${item.linkId}`
+                                                ? tr('gnCopiedBtn')
+                                                : tr('gnCopyCodeBtn')}
+                                            </span>
+                                          </button>
+                                        )}
+                                      </>
+                                    )}
+
+                                    {item.kind === 'meet' && safeUrl && (
                                       <a
-                                        href={work.alternateLink}
+                                        href={safeUrl}
                                         target="_blank"
                                         rel="noopener noreferrer"
-                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-emerald-dark dark:text-emerald-light font-semibold hover:underline"
+                                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-xs font-bold transition min-h-[38px]"
                                       >
-                                        <ExternalLink size={12} />
-                                        <span>{tr('wsOpenExternal')}</span>
+                                        <Video size={13} />
+                                        <span>{tr('gnJoinMeetBtn')}</span>
+                                      </a>
+                                    )}
+
+                                    {item.kind === 'forms' && safeUrl && (
+                                      <>
+                                        <a
+                                          href={safeUrl}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-xs font-bold transition min-h-[38px]"
+                                        >
+                                          <ExternalLink size={13} />
+                                          <span>{tr('gnOpenFormBtn')}</span>
+                                        </a>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setExpandedEmbedIds((prev) => ({
+                                              ...prev,
+                                              [item.linkId]: !prev[item.linkId],
+                                            }))
+                                          }
+                                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold transition min-h-[38px]"
+                                        >
+                                          {isPreviewOpen ? <EyeOff size={13} /> : <Eye size={13} />}
+                                          <span>
+                                            {isPreviewOpen
+                                              ? tr('gnHideEmbedPreview')
+                                              : tr('gnToggleEmbedPreview')}
+                                          </span>
+                                        </button>
+                                      </>
+                                    )}
+
+                                    {item.kind === 'calendar' && calendarUrl && (
+                                      <a
+                                        href={calendarUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-xs font-bold transition min-h-[38px]"
+                                      >
+                                        <Calendar size={13} />
+                                        <span>{tr('gnAddToGoogleCalendarBtn')}</span>
+                                      </a>
+                                    )}
+
+                                    {item.kind === 'slides' && safeUrl && (
+                                      <>
+                                        <a
+                                          href={safeUrl}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-xs font-bold transition min-h-[38px]"
+                                        >
+                                          <ExternalLink size={13} />
+                                          <span>{tr('gnOpenSlidesBtn')}</span>
+                                        </a>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setExpandedEmbedIds((prev) => ({
+                                              ...prev,
+                                              [item.linkId]: !prev[item.linkId],
+                                            }))
+                                          }
+                                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold transition min-h-[38px]"
+                                        >
+                                          {isPreviewOpen ? <EyeOff size={13} /> : <Eye size={13} />}
+                                          <span>
+                                            {isPreviewOpen
+                                              ? tr('gnHideEmbedPreview')
+                                              : tr('gnToggleEmbedPreview')}
+                                          </span>
+                                        </button>
+                                      </>
+                                    )}
+
+                                    {item.kind === 'drive' && safeUrl && (
+                                      <a
+                                        href={safeUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-xs font-bold transition min-h-[38px]"
+                                      >
+                                        <HardDrive size={13} />
+                                        <span>{tr('gnOpenDriveLinkBtn')}</span>
                                       </a>
                                     )}
                                   </div>
-                                </div>
-                                {subs && (
-                                  <p className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
-                                    {tr('wsSubmissionsLabel')}: {subs.length}
-                                  </p>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
 
-                    {/* Enrolled Students */}
-                    <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-5 space-y-3 shadow-sm">
-                      <h3 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-                        <Users size={17} className="text-emerald-dark dark:text-emerald-light" />
-                        <span>{tr('wsStudentsHeading')}</span>
-                        <span className="text-xs font-semibold text-slate-500 tabular-nums">
-                          · {students.length}
-                        </span>
-                      </h3>
-                      {students.length === 0 ? (
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
-                          {tr('wsNoStudents')}
-                        </p>
-                      ) : (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                          {students.map((stu) => (
-                            <div
-                              key={stu.userId}
-                              className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 text-xs space-y-0.5"
-                            >
-                              <p className="font-bold text-slate-900 dark:text-white truncate">
-                                {stu.profile?.name?.fullName || stu.userId}
-                              </p>
-                              {stu.profile?.emailAddress && (
-                                <p className="text-slate-500 dark:text-slate-400 truncate">
-                                  {stu.profile.emailAddress}
-                                </p>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* TAB 2: GOOGLE MEET & LIVE QURAN MENTORING SCHEDULER */}
-          {activeTab === 'meet' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-              {/* Left Column: Mentoring Scheduler + Instant Meet Room */}
-              <div className="lg:col-span-5 space-y-4">
-                <form
-                  onSubmit={requestScheduleMeetSession}
-                  className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-5 space-y-3.5 shadow-sm"
-                >
-                  <div className="space-y-1">
-                    <h2 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-                      <Video size={18} className="text-emerald-dark dark:text-emerald-light shrink-0" />
-                      <span>{tr('wsMeetSchedulerTitle')}</span>
-                    </h2>
-                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                      {tr('wsMeetSchedulerDesc')}
-                    </p>
-                  </div>
-
-                  {/* Quick Mentoring Presets */}
-                  <div className="flex flex-wrap gap-1.5">
-                    {(
-                      [
-                        { id: 'tahsin', label: tr('wsMeetPresetTahsin') },
-                        { id: 'iqro', label: tr('wsMeetPresetIqro') },
-                        { id: 'setoran', label: tr('wsMeetPresetSetoran') },
-                      ] as const
-                    ).map((preset) => (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => applyMeetPreset(preset.id)}
-                        className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:border-emerald-dark dark:hover:border-emerald-light text-xs font-semibold text-slate-700 dark:text-slate-200 transition"
-                      >
-                        {preset.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="space-y-2.5">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                        {tr('wsEventTitleLabel')}
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={meetScheduleTitle}
-                        onChange={(e) => setMeetScheduleTitle(e.target.value)}
-                        placeholder={tr('wsEventTitlePlaceholder')}
-                        className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-dark"
-                      />
-                    </div>
-
-                    {calendars.length > 0 && (
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                          {tr('wsCalendarsHeading')}
-                        </label>
-                        <select
-                          value={selectedCalendarId}
-                          onChange={(e) => {
-                            const calId = e.target.value;
-                            setSelectedCalendarId(calId);
-                            loadCalendarWorkspace(undefined, calId);
-                          }}
-                          className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white min-h-[42px]"
-                        >
-                          {calendars.map((cal) => (
-                            <option key={cal.id} value={cal.id}>
-                              {cal.summary}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    )}
-
-                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                      <div className="sm:col-span-7">
-                        <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                          {tr('wsEventStartLabel')}
-                        </label>
-                        <input
-                          type="datetime-local"
-                          required
-                          value={meetScheduleStart}
-                          onChange={(e) => setMeetScheduleStart(e.target.value)}
-                          className="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm text-slate-900 dark:text-white min-h-[42px]"
-                        />
-                      </div>
-                      <div className="sm:col-span-5">
-                        <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                          {tr('wsMeetDurationLabel')}
-                        </label>
-                        <select
-                          value={meetScheduleDuration}
-                          onChange={(e) => setMeetScheduleDuration(Number(e.target.value))}
-                          className="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm text-slate-900 dark:text-white min-h-[42px] tabular-nums"
-                        >
-                          {[15, 30, 45, 60, 90].map((mins) => (
-                            <option key={mins} value={mins}>
-                              {mins} {tr('wsMeetMinutesSuffix')}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                        {tr('wsMeetAttendeesLabel')}
-                      </label>
-                      <input
-                        type="text"
-                        value={meetScheduleAttendees}
-                        onChange={(e) => setMeetScheduleAttendees(e.target.value)}
-                        placeholder={tr('wsMeetAttendeesPlaceholder')}
-                        className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                        {tr('wsEventDescLabel')}
-                      </label>
-                      <input
-                        type="text"
-                        value={meetScheduleNotes}
-                        onChange={(e) => setMeetScheduleNotes(e.target.value)}
-                        placeholder={tr('wsEventDescPlaceholder')}
-                        className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
-                      />
-                    </div>
-
-                    <button
-                      type="submit"
-                      className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-sm font-bold shadow-sm transition min-h-[46px]"
-                    >
-                      <Calendar size={16} />
-                      <span>{tr('wsMeetScheduleBtn')}</span>
-                    </button>
-                  </div>
-
-                  {lastScheduledMeetEvent && (() => {
-                    const quickUri = extractMeetUriFromEvent(lastScheduledMeetEvent);
-                    return (
-                      <div className="p-3.5 rounded-xl bg-emerald-50/80 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 space-y-2.5">
-                        <p className="text-xs font-bold text-emerald-900 dark:text-emerald-200">
-                          {tr('wsMeetScheduledSuccess')}
-                        </p>
-                        <p className="text-xs text-slate-700 dark:text-slate-300 font-semibold">
-                          {lastScheduledMeetEvent.summary} ·{' '}
-                          {formatEventDateTime(
-                            lastScheduledMeetEvent.start,
-                            lastScheduledMeetEvent.end
-                          )}
-                        </p>
-                        {quickUri && (
-                          <div className="flex flex-wrap gap-2">
-                            <a
-                              href={quickUri}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-dark text-white text-xs font-bold hover:bg-opacity-90 transition min-h-[38px]"
-                            >
-                              <Video size={14} />
-                              <span>{tr('wsMeetLaunchBtn')}</span>
-                            </a>
-                            <button
-                              type="button"
-                              onClick={() => void handleCopyMeetInvitation(lastScheduledMeetEvent)}
-                              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-dark-blue-card text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition min-h-[38px]"
-                            >
-                              <Copy size={13} />
-                              <span>
-                                {copiedInviteId === lastScheduledMeetEvent.id
-                                  ? tr('wsMeetInviteCopied')
-                                  : tr('wsMeetCopyInviteBtn')}
-                              </span>
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })()}
-                </form>
-
-                {/* Instant Meet Room (Meet API v2) */}
-                <details className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-4 shadow-sm group">
-                  <summary className="cursor-pointer list-none flex items-center justify-between gap-2 text-xs sm:text-sm font-extrabold text-slate-800 dark:text-slate-100 min-h-[36px]">
-                    <span className="flex items-center gap-2">
-                      <Video size={16} className="text-emerald-dark dark:text-emerald-light" />
-                      <span>{tr('wsMeetInstantRoomToggle')}</span>
-                    </span>
-                  </summary>
-                  <div className="pt-4 space-y-4">
-                    <div className="space-y-2">
-                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                        {tr('wsMeetAccessLabel')}
-                      </label>
-                      <select
-                        value={meetAccessType}
-                        onChange={(e) => setMeetAccessType(e.target.value as MeetAccessType)}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-dark min-h-[44px]"
-                      >
-                        <option value="OPEN">{tr('wsMeetAccessOpen')}</option>
-                        <option value="TRUSTED">{tr('wsMeetAccessTrusted')}</option>
-                        <option value="RESTRICTED">{tr('wsMeetAccessRestricted')}</option>
-                      </select>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={requestCreateMeetSpace}
-                      className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-sm font-bold shadow-sm transition min-h-[44px]"
-                    >
-                      <Video size={16} />
-                      <span>{tr('wsCreateMeetBtn')}</span>
-                    </button>
-
-                    <form
-                      onSubmit={handleLookupMeetSpace}
-                      className="pt-3 border-t border-slate-200 dark:border-slate-700 space-y-2"
-                    >
-                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-200">
-                        {tr('wsMeetLookupTitle')}
-                      </label>
-                      <div className="flex flex-col sm:flex-row gap-2">
-                        <input
-                          type="text"
-                          value={meetLookupInput}
-                          onChange={(e) => setMeetLookupInput(e.target.value)}
-                          placeholder={tr('wsMeetLookupPlaceholder')}
-                          className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-dark"
-                        />
-                        <button
-                          type="submit"
-                          disabled={meetLoading}
-                          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 dark:bg-slate-700 text-white text-xs font-bold hover:opacity-90 transition min-h-[42px] shrink-0"
-                        >
-                          <Search size={14} />
-                          <span>{tr('wsMeetLookupBtn')}</span>
-                        </button>
-                      </div>
-                    </form>
-                  </div>
-                </details>
-              </div>
-
-              {/* Right Column: Scheduled Meet Sessions & Active Instant Room */}
-              <div className="lg:col-span-7 space-y-4">
-                {activeMeetSpace && (() => {
-                  const safeSpaceUri = safeHttpsUrl(activeMeetSpace.meetingUri);
-                  return (
-                    <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-5 space-y-4 shadow-sm">
-                      <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
-                        {tr('wsMeetHeading')}
-                      </h2>
-                      <div className="p-4 rounded-xl bg-emerald-50/70 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 space-y-1.5">
-                        <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                          {tr('wsMeetCodeLabel')}
-                        </p>
-                        <p className="text-lg font-mono font-extrabold text-emerald-dark dark:text-emerald-light">
-                          {activeMeetSpace.meetingCode || activeMeetSpace.name}
-                        </p>
-                        {safeSpaceUri && (
-                          <p className="text-xs text-slate-600 dark:text-slate-300 break-all">
-                            {safeSpaceUri}
-                          </p>
-                        )}
-                      </div>
-
-                      {safeSpaceUri && (
-                        <div className="flex flex-wrap gap-2.5">
-                          <a
-                            href={safeSpaceUri}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-sm font-bold transition min-h-[44px]"
-                          >
-                            <ExternalLink size={16} />
-                            <span>{tr('wsJoinMeetBtn')}</span>
-                          </a>
-                          <button
-                            type="button"
-                            onClick={() => handleCopyMeetLink(safeSpaceUri)}
-                            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 text-sm font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition min-h-[44px]"
-                          >
-                            <Copy size={15} />
-                            <span>{copiedMeetUrl ? tr('wsCopiedLabel') : tr('wsCopyMeetLinkBtn')}</span>
-                          </button>
-                        </div>
-                      )}
-
-                      <div className="pt-3 border-t border-slate-200 dark:border-slate-700 space-y-2.5">
-                        <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                          {tr('wsMeetAccessLabel')}
-                        </label>
-                        <div className="flex flex-col sm:flex-row gap-2">
-                          <select
-                            value={meetEditAccess}
-                            onChange={(e) => setMeetEditAccess(e.target.value as MeetAccessType)}
-                            className="flex-1 px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white min-h-[44px]"
-                          >
-                            <option value="OPEN">{tr('wsMeetAccessOpen')}</option>
-                            <option value="TRUSTED">{tr('wsMeetAccessTrusted')}</option>
-                            <option value="RESTRICTED">{tr('wsMeetAccessRestricted')}</option>
-                          </select>
-                          <button
-                            type="button"
-                            onClick={requestUpdateMeetAccess}
-                            className="px-4 py-2.5 rounded-xl bg-slate-800 dark:bg-slate-700 text-white text-xs sm:text-sm font-bold hover:opacity-90 transition min-h-[44px]"
-                          >
-                            {tr('wsMeetUpdateAccessBtn')}
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })()}
-
-                {/* Scheduled Live Mentoring Sessions List */}
-                <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-5 space-y-4 shadow-sm">
-                  <div className="flex flex-wrap items-center justify-between gap-2.5">
-                    <h2 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-                      <Clock size={17} className="text-emerald-dark dark:text-emerald-light shrink-0" />
-                      <span>{tr('wsMeetScheduledListTitle')}</span>
-                    </h2>
-
-                    <div className="flex items-center gap-1.5">
-                      <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-0.5 text-xs font-semibold">
-                        <button
-                          type="button"
-                          onClick={() => setMeetScheduleFilter('meet')}
-                          className={`px-2.5 py-1.5 rounded-lg transition ${
-                            meetScheduleFilter === 'meet'
-                              ? 'bg-emerald-dark text-white'
-                              : 'text-slate-600 dark:text-slate-300'
-                          }`}
-                        >
-                          {tr('wsMeetFilterMeetOnly')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setMeetScheduleFilter('all')}
-                          className={`px-2.5 py-1.5 rounded-lg transition ${
-                            meetScheduleFilter === 'all'
-                              ? 'bg-emerald-dark text-white'
-                              : 'text-slate-600 dark:text-slate-300'
-                          }`}
-                        >
-                          {tr('wsMeetFilterAllEvents')}
-                        </button>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => loadCalendarWorkspace()}
-                        disabled={calendarLoading}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition min-h-[36px]"
-                      >
-                        <RefreshCw size={13} className={calendarLoading ? 'animate-spin' : ''} />
-                      </button>
-                    </div>
-                  </div>
-
-                  {(() => {
-                    const filteredEvents =
-                      meetScheduleFilter === 'meet'
-                        ? calendarEvents.filter((ev) => Boolean(extractMeetUriFromEvent(ev)))
-                        : calendarEvents;
-
-                    if (calendarLoading && calendarEvents.length === 0) {
-                      return <p className="text-xs text-slate-500">{tr('wsRefreshBtn')}...</p>;
-                    }
-                    if (filteredEvents.length === 0) {
-                      return (
-                        <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 py-4 leading-relaxed">
-                          {tr('wsMeetNoScheduledSessions')}
-                        </p>
-                      );
-                    }
-                    return (
-                      <div className="space-y-2.5 max-h-[540px] overflow-y-auto pr-1">
-                        {filteredEvents.map((ev) => {
-                          const meetUri = extractMeetUriFromEvent(ev);
-                          const calHtmlLink = safeHttpsUrl(ev.htmlLink);
-                          const attendeesCount = ev.attendees?.length || 0;
-                          return (
-                            <div
-                              key={ev.id}
-                              className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 space-y-2.5"
-                            >
-                              <div className="flex flex-wrap items-start justify-between gap-2">
-                                <div className="min-w-0 space-y-0.5">
-                                  <p className="text-sm font-bold text-slate-900 dark:text-white">
-                                    {ev.summary || '(Untitled Session)'}
-                                  </p>
-                                  <p className="text-xs text-emerald-dark dark:text-emerald-light font-semibold tabular-nums">
-                                    {formatEventDateTime(ev.start, ev.end)}
-                                    {attendeesCount > 0
-                                      ? ` · ${tr('wsMeetAttendeeCount', {
-                                          count: String(attendeesCount),
-                                        })}`
-                                      : ''}
-                                  </p>
-                                  {ev.description && (
-                                    <p className="text-xs text-slate-600 dark:text-slate-300 pt-1">
-                                      {ev.description}
-                                    </p>
+                                  {isPreviewOpen && (item.kind === 'forms' || item.kind === 'slides') && (
+                                    embedUrl ? (
+                                      <div className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-white">
+                                        <iframe
+                                          title={item.title}
+                                          src={embedUrl}
+                                          loading="lazy"
+                                          referrerPolicy="no-referrer-when-downgrade"
+                                          sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+                                          allowFullScreen
+                                          className={`w-full border-0 ${
+                                            item.kind === 'forms' ? 'h-[480px]' : 'aspect-video min-h-[280px]'
+                                          }`}
+                                        />
+                                      </div>
+                                    ) : (
+                                      <p className="text-xs text-slate-500 dark:text-slate-400 p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
+                                        {tr('gnNoPreviewUrl')}
+                                      </p>
+                                    )
                                   )}
                                 </div>
-                              </div>
-
-                              <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-200/70 dark:border-slate-700/70 text-xs">
-                                {meetUri && (
-                                  <>
-                                    <a
-                                      href={meetUri}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white font-bold transition min-h-[38px]"
-                                    >
-                                      <Video size={14} />
-                                      <span>{tr('wsMeetLaunchBtn')}</span>
-                                    </a>
-                                    <button
-                                      type="button"
-                                      onClick={() => void handleCopyMeetInvitation(ev)}
-                                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-dark-blue-card font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition min-h-[38px]"
-                                    >
-                                      <Copy size={13} />
-                                      <span>
-                                        {copiedInviteId === ev.id
-                                          ? tr('wsMeetInviteCopied')
-                                          : tr('wsMeetCopyInviteBtn')}
-                                      </span>
-                                    </button>
-                                  </>
-                                )}
-                                {calHtmlLink && (
-                                  <a
-                                    href={calHtmlLink}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-emerald-dark dark:text-emerald-light font-semibold hover:underline"
-                                  >
-                                    <ExternalLink size={12} />
-                                    <span>{tr('wsOpenExternal')}</span>
-                                  </a>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => requestDeleteCalendarEvent(ev)}
-                                  className="ml-auto inline-flex items-center gap-1 text-red-600 dark:text-red-400 hover:underline font-semibold px-2 py-1.5"
-                                >
-                                  <Trash2 size={12} />
-                                  <span>{tr('wsDeleteBtn')}</span>
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    );
-                  })()}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 3: GOOGLE FORMS */}
-          {activeTab === 'forms' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-              {/* Left Column: Browse Forms & Create Form */}
-              <div className="lg:col-span-5 space-y-4">
-                <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-4 space-y-3 shadow-sm">
-                  <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-                      <ClipboardList size={16} className="text-emerald-dark dark:text-emerald-light" />
-                      <span>{tr('wsFormsDriveListTitle')}</span>
-                      <span className="text-xs font-semibold text-slate-500 tabular-nums">
-                        · {driveForms.length}
-                      </span>
-                    </h2>
-                    <button
-                      type="button"
-                      onClick={() => loadDriveForms()}
-                      disabled={formsLoading}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition min-h-[36px]"
-                    >
-                      <RefreshCw size={13} className={formsLoading ? 'animate-spin' : ''} />
-                      <span>{tr('wsRefreshBtn')}</span>
-                    </button>
-                  </div>
-
-                  {/* Direct Form ID Lookup */}
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      loadFormDetail(formIdInput);
-                    }}
-                    className="flex flex-col sm:flex-row gap-2"
-                  >
-                    <input
-                      type="text"
-                      value={formIdInput}
-                      onChange={(e) => setFormIdInput(e.target.value)}
-                      placeholder={tr('wsFormIdPlaceholder')}
-                      className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm text-slate-900 dark:text-white"
-                    />
-                    <button
-                      type="submit"
-                      className="px-3.5 py-2 rounded-xl bg-slate-800 dark:bg-slate-700 text-white text-xs font-bold min-h-[40px] shrink-0"
-                    >
-                      {tr('wsLoadFormBtn')}
-                    </button>
-                  </form>
-
-                  {driveForms.length === 0 ? (
-                    <p className="text-xs text-slate-500 dark:text-slate-400 py-2">
-                      {tr('wsNoFormsFound')}
-                    </p>
-                  ) : (
-                    <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-                      {driveForms.map((file) => {
-                        const isSelected = selectedForm?.formId === file.id;
-                        return (
-                          <button
-                            key={file.id}
-                            type="button"
-                            onClick={() => loadFormDetail(file.id)}
-                            className={`w-full text-left p-3 rounded-xl border transition ${
-                              isSelected
-                                ? 'border-emerald-dark bg-emerald-50/70 dark:bg-emerald-900/20 dark:border-emerald-light'
-                                : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600'
-                            }`}
-                          >
-                            <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                              {file.name}
-                            </p>
-                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                              {formatDate(file.modifiedTime)}
-                            </p>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                {/* Create New Google Form */}
-                <form
-                  onSubmit={requestCreateGoogleForm}
-                  className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-4 space-y-3 shadow-sm"
-                >
-                  <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-                    <Plus size={16} className="text-emerald-dark dark:text-emerald-light" />
-                    <span>{tr('wsCreateFormTitle')}</span>
-                  </h3>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      {tr('wsFormTitleLabel')}
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={newFormTitle}
-                      onChange={(e) => setNewFormTitle(e.target.value)}
-                      placeholder={tr('wsFormTitlePlaceholder')}
-                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-dark"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-sm font-bold transition min-h-[44px]"
-                  >
-                    <Plus size={16} />
-                    <span>{tr('wsCreateFormBtn')}</span>
-                  </button>
-                </form>
-              </div>
-
-              {/* Right Column: Form Questions, Add Question & Responses */}
-              <div className="lg:col-span-7 space-y-4">
-                {!selectedForm ? (
-                  <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-8 text-center text-sm text-slate-500 dark:text-slate-400">
-                    {tr('wsFormsHeading')}
-                  </div>
-                ) : (
-                  <>
-                    {/* Form Header & Add Question */}
-                    <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-5 space-y-4 shadow-sm">
-                      <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div>
-                          <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">
-                            {selectedForm.info?.title || selectedForm.formId}
-                          </h3>
-                          <p className="text-xs text-slate-500 dark:text-slate-400 font-mono mt-0.5">
-                            {selectedForm.formId}
-                          </p>
-                        </div>
-                        {selectedForm.responderUri && (
-                          <a
-                            href={selectedForm.responderUri}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-dark text-white text-xs sm:text-sm font-bold hover:bg-opacity-90 transition min-h-[40px]"
-                          >
-                            <ExternalLink size={14} />
-                            <span>{tr('wsOpenResponderBtn')}</span>
-                          </a>
-                        )}
-                      </div>
-
-                      {/* Add Question Form */}
-                      <form
-                        onSubmit={requestAddFormQuestion}
-                        className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3"
-                      >
-                        <h4 className="text-xs font-extrabold uppercase tracking-wide text-slate-700 dark:text-slate-200">
-                          {tr('wsAddQuestionTitle')}
-                        </h4>
-                        <input
-                          type="text"
-                          required
-                          value={newQuestionTitle}
-                          onChange={(e) => setNewQuestionTitle(e.target.value)}
-                          placeholder={tr('wsQuestionTextPlaceholder')}
-                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-dark-blue-card text-sm text-slate-900 dark:text-white"
-                        />
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                          <select
-                            value={newQuestionType}
-                            onChange={(e) =>
-                              setNewQuestionType(
-                                e.target.value as 'TEXT' | 'PARAGRAPH' | 'MULTIPLE_CHOICE'
-                              )
-                            }
-                            className="px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-dark-blue-card text-sm text-slate-900 dark:text-white min-h-[44px]"
-                          >
-                            <option value="MULTIPLE_CHOICE">{tr('wsQuestionTypeChoice')}</option>
-                            <option value="TEXT">{tr('wsQuestionTypeShort')}</option>
-                            <option value="PARAGRAPH">{tr('wsQuestionTypeParagraph')}</option>
-                          </select>
-                          {newQuestionType === 'MULTIPLE_CHOICE' && (
-                            <input
-                              type="text"
-                              value={newQuestionOptions}
-                              onChange={(e) => setNewQuestionOptions(e.target.value)}
-                              placeholder={tr('wsQuestionOptionsPlaceholder')}
-                              className="px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-dark-blue-card text-sm text-slate-900 dark:text-white"
-                            />
-                          )}
-                        </div>
-                        <button
-                          type="submit"
-                          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-xs sm:text-sm font-bold transition min-h-[42px]"
-                        >
-                          <Plus size={15} />
-                          <span>{tr('wsAddQuestionBtn')}</span>
-                        </button>
-                      </form>
-
-                      {/* Existing Questions */}
-                      <div className="space-y-2">
-                        <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                          {tr('wsFormQuestionsHeading')} · {selectedForm.items?.length || 0}
-                        </h4>
-                        {formDetailLoading ? (
-                          <p className="text-xs text-slate-500">{tr('wsRefreshBtn')}...</p>
-                        ) : !selectedForm.items || selectedForm.items.length === 0 ? (
-                          <p className="text-xs text-slate-500 dark:text-slate-400">
-                            {tr('wsNoFormQuestions')}
-                          </p>
-                        ) : (
-                          <div className="space-y-2">
-                            {selectedForm.items.map((item, idx) => (
-                              <div
-                                key={item.itemId || idx}
-                                className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 text-sm"
-                              >
-                                <p className="font-semibold text-slate-900 dark:text-white">
-                                  <span className="tabular-nums text-emerald-dark dark:text-emerald-light mr-1.5">
-                                    {idx + 1}.
-                                  </span>
-                                  {item.title}
-                                </p>
-                              </div>
-                            ))}
+                              );
+                            })}
                           </div>
                         )}
                       </div>
                     </div>
-
-                    {/* Responses */}
-                    <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-5 space-y-3 shadow-sm">
-                      <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                        {tr('wsFormResponsesHeading')} · {formResponses.length}
-                      </h4>
-                      {formResponses.length === 0 ? (
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
-                          {tr('wsNoFormResponses')}
-                        </p>
-                      ) : (
-                        <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-                          {formResponses.map((resp) => (
-                            <div
-                              key={resp.responseId}
-                              className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 text-xs space-y-1"
-                            >
-                              <div className="flex items-center justify-between gap-2 font-bold text-slate-800 dark:text-slate-200">
-                                <span>{resp.respondentEmail || resp.responseId}</span>
-                                <span className="text-slate-500 font-normal">
-                                  {formatDate(resp.lastSubmittedTime || resp.createTime)}
-                                </span>
-                              </div>
-                              {resp.answers && (
-                                <p className="text-slate-600 dark:text-slate-300">
-                                  {(
-                                    Object.values(resp.answers) as Array<{
-                                      textAnswers?: { answers?: Array<{ value?: string }> };
-                                    }>
-                                  )
-                                    .flatMap((a) => a.textAnswers?.answers || [])
-                                    .map((x) => x.value)
-                                    .filter(Boolean)
-                                    .join(' · ')}
-                                </p>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* TAB 4: GOOGLE CALENDAR */}
-          {activeTab === 'calendar' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-              {/* Left Column: Calendar Selector & Create Event */}
-              <div className="lg:col-span-5 space-y-4">
-                <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-4 space-y-3 shadow-sm">
-                  <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-                      <Calendar size={16} className="text-emerald-dark dark:text-emerald-light" />
-                      <span>{tr('wsCalendarsHeading')}</span>
-                      <span className="text-xs font-semibold text-slate-500 tabular-nums">
-                        · {calendars.length}
-                      </span>
-                    </h2>
-                    <button
-                      type="button"
-                      onClick={() => loadCalendarWorkspace()}
-                      disabled={calendarLoading}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition min-h-[36px]"
-                    >
-                      <RefreshCw size={13} className={calendarLoading ? 'animate-spin' : ''} />
-                      <span>{tr('wsRefreshBtn')}</span>
-                    </button>
-                  </div>
-
-                  <select
-                    value={selectedCalendarId}
-                    onChange={(e) => {
-                      const calId = e.target.value;
-                      setSelectedCalendarId(calId);
-                      loadCalendarWorkspace(undefined, calId);
-                    }}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white min-h-[44px]"
-                  >
-                    {calendars.length === 0 ? (
-                      <option value="primary">Primary Calendar</option>
-                    ) : (
-                      calendars.map((cal) => (
-                        <option key={cal.id} value={cal.id}>
-                          {cal.summary}
-                        </option>
-                      ))
-                    )}
-                  </select>
-                </div>
-
-                {/* Create Event Form */}
-                <form
-                  onSubmit={requestCreateCalendarEvent}
-                  className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-4 space-y-3 shadow-sm"
-                >
-                  <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-                    <Plus size={16} className="text-emerald-dark dark:text-emerald-light" />
-                    <span>{tr('wsCreateEventTitle')}</span>
-                  </h3>
-                  <div className="space-y-2.5">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                        {tr('wsEventTitleLabel')}
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={newEventSummary}
-                        onChange={(e) => setNewEventSummary(e.target.value)}
-                        placeholder={tr('wsEventTitlePlaceholder')}
-                        className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
-                      />
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                          {tr('wsEventStartLabel')}
-                        </label>
-                        <input
-                          type="datetime-local"
-                          required
-                          value={newEventStart}
-                          onChange={(e) => setNewEventStart(e.target.value)}
-                          className="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm text-slate-900 dark:text-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                          {tr('wsEventEndLabel')}
-                        </label>
-                        <input
-                          type="datetime-local"
-                          required
-                          value={newEventEnd}
-                          onChange={(e) => setNewEventEnd(e.target.value)}
-                          className="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm text-slate-900 dark:text-white"
-                        />
-                      </div>
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                        {tr('wsEventLocationLabel')}
-                      </label>
-                      <input
-                        type="text"
-                        value={newEventLocation}
-                        onChange={(e) => setNewEventLocation(e.target.value)}
-                        placeholder={tr('wsEventLocationPlaceholder')}
-                        className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                        {tr('wsEventDescLabel')}
-                      </label>
-                      <input
-                        type="text"
-                        value={newEventDescription}
-                        onChange={(e) => setNewEventDescription(e.target.value)}
-                        placeholder={tr('wsEventDescPlaceholder')}
-                        className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
-                      />
-                    </div>
-                    <label className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 cursor-pointer text-xs font-semibold text-slate-700 dark:text-slate-200">
-                      <input
-                        type="checkbox"
-                        checked={newEventAttachMeet}
-                        onChange={(e) => setNewEventAttachMeet(e.target.checked)}
-                        className="w-4 h-4 accent-emerald-dark rounded"
-                      />
-                      <Video size={14} className="text-emerald-dark dark:text-emerald-light shrink-0" />
-                      <span>{tr('wsCalendarAttachMeetLabel')}</span>
-                    </label>
-                    <button
-                      type="submit"
-                      className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-sm font-bold transition min-h-[44px]"
-                    >
-                      <Calendar size={16} />
-                      <span>{tr('wsCreateEventBtn')}</span>
-                    </button>
-                  </div>
-                </form>
-              </div>
-
-              {/* Right Column: Upcoming Study Events */}
-              <div className="lg:col-span-7">
-                <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-5 space-y-4 shadow-sm">
-                  <h3 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-                    <Calendar size={17} className="text-emerald-dark dark:text-emerald-light" />
-                    <span>{tr('wsCalendarEventsHeading')}</span>
-                    <span className="text-xs font-semibold text-slate-500 tabular-nums">
-                      · {calendarEvents.length}
-                    </span>
-                  </h3>
-
-                  {calendarLoading && calendarEvents.length === 0 ? (
-                    <p className="text-xs text-slate-500">{tr('wsRefreshBtn')}...</p>
-                  ) : calendarEvents.length === 0 ? (
-                    <p className="text-xs text-slate-500 dark:text-slate-400 py-4">
-                      {tr('wsNoCalendarEvents')}
-                    </p>
-                  ) : (
-                    <div className="space-y-2.5 max-h-[520px] overflow-y-auto pr-1">
-                      {calendarEvents.map((ev) => {
-                        const meetUri = extractMeetUriFromEvent(ev);
-                        const calHtmlLink = safeHttpsUrl(ev.htmlLink);
-                        return (
-                          <div
-                            key={ev.id}
-                            className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 space-y-2"
-                          >
-                            <div className="flex flex-wrap items-start justify-between gap-2">
-                              <div className="min-w-0 space-y-0.5">
-                                <p className="text-sm font-bold text-slate-900 dark:text-white">
-                                  {ev.summary || '(Untitled Event)'}
-                                </p>
-                                <p className="text-xs text-emerald-dark dark:text-emerald-light font-semibold tabular-nums">
-                                  {formatEventDateTime(ev.start, ev.end)}
-                                </p>
-                                {ev.location && (
-                                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                                    {ev.location}
-                                  </p>
-                                )}
-                                {ev.description && (
-                                  <p className="text-xs text-slate-600 dark:text-slate-300 pt-1">
-                                    {ev.description}
-                                  </p>
-                                )}
-                              </div>
-
-                              <div className="flex flex-wrap items-center gap-2 shrink-0 text-xs">
-                                {meetUri && (
-                                  <a
-                                    href={meetUri}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-dark text-white font-bold hover:bg-opacity-90 transition min-h-[34px]"
-                                  >
-                                    <Video size={12} />
-                                    <span>{tr('wsMeetLaunchBtn')}</span>
-                                  </a>
-                                )}
-                                {calHtmlLink && (
-                                  <a
-                                    href={calHtmlLink}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-emerald-dark dark:text-emerald-light font-semibold hover:underline"
-                                  >
-                                    <ExternalLink size={12} />
-                                    <span>{tr('wsOpenExternal')}</span>
-                                  </a>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => requestDeleteCalendarEvent(ev)}
-                                  className="inline-flex items-center gap-1 text-red-600 dark:text-red-400 hover:underline font-semibold px-2 py-1.5"
-                                >
-                                  <Trash2 size={12} />
-                                  <span>{tr('wsDeleteBtn')}</span>
-                                </button>
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 5: GOOGLE SLIDES */}
-          {activeTab === 'slides' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-              {/* Left Column: Browse Presentations & Create Deck */}
-              <div className="lg:col-span-5 space-y-4">
-                <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-4 space-y-3 shadow-sm">
-                  <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-                      <Presentation size={16} className="text-emerald-dark dark:text-emerald-light" />
-                      <span>{tr('wsSlidesDriveListTitle')}</span>
-                      <span className="text-xs font-semibold text-slate-500 tabular-nums">
-                        · {drivePresentations.length}
-                      </span>
-                    </h2>
-                    <button
-                      type="button"
-                      onClick={() => loadDrivePresentations()}
-                      disabled={slidesLoading}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition min-h-[36px]"
-                    >
-                      <RefreshCw size={13} className={slidesLoading ? 'animate-spin' : ''} />
-                      <span>{tr('wsRefreshBtn')}</span>
-                    </button>
-                  </div>
-
-                  {/* Direct Presentation ID Lookup */}
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      loadPresentationDetail(presentationIdInput);
-                    }}
-                    className="flex flex-col sm:flex-row gap-2"
-                  >
-                    <input
-                      type="text"
-                      value={presentationIdInput}
-                      onChange={(e) => setPresentationIdInput(e.target.value)}
-                      placeholder={tr('wsPresentationIdPlaceholder')}
-                      className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm text-slate-900 dark:text-white"
-                    />
-                    <button
-                      type="submit"
-                      className="px-3.5 py-2 rounded-xl bg-slate-800 dark:bg-slate-700 text-white text-xs font-bold min-h-[40px] shrink-0"
-                    >
-                      {tr('wsLoadPresentationBtn')}
-                    </button>
-                  </form>
-
-                  {drivePresentations.length === 0 ? (
-                    <p className="text-xs text-slate-500 dark:text-slate-400 py-2">
-                      {tr('wsNoPresentationsFound')}
-                    </p>
-                  ) : (
-                    <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-                      {drivePresentations.map((file) => {
-                        const isSelected = selectedPresentation?.presentationId === file.id;
-                        return (
-                          <button
-                            key={file.id}
-                            type="button"
-                            onClick={() => loadPresentationDetail(file.id)}
-                            className={`w-full text-left p-3 rounded-xl border transition ${
-                              isSelected
-                                ? 'border-emerald-dark bg-emerald-50/70 dark:bg-emerald-900/20 dark:border-emerald-light'
-                                : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600'
-                            }`}
-                          >
-                            <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                              {file.name}
-                            </p>
-                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                              {formatDate(file.modifiedTime)}
-                            </p>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                {/* Create New Google Slides Presentation */}
-                <form
-                  onSubmit={requestCreatePresentation}
-                  className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-4 space-y-3 shadow-sm"
-                >
-                  <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-                    <Plus size={16} className="text-emerald-dark dark:text-emerald-light" />
-                    <span>{tr('wsCreatePresentationTitle')}</span>
-                  </h3>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      {tr('wsPresentationTitleLabel')}
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={newPresentationTitle}
-                      onChange={(e) => setNewPresentationTitle(e.target.value)}
-                      placeholder={tr('wsPresentationTitlePlaceholder')}
-                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-sm font-bold transition min-h-[44px]"
-                  >
-                    <Plus size={16} />
-                    <span>{tr('wsCreatePresentationBtn')}</span>
-                  </button>
-                </form>
-              </div>
-
-              {/* Right Column: Slides Preview & Add Teaching Slide */}
-              <div className="lg:col-span-7 space-y-4">
-                {!selectedPresentation ? (
-                  <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-8 text-center text-sm text-slate-500 dark:text-slate-400">
-                    {tr('wsSlidesHeading')}
-                  </div>
-                ) : (
-                  <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-5 space-y-4 shadow-sm">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div>
-                        <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">
-                          {selectedPresentation.title || selectedPresentation.presentationId}
-                        </h3>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 font-mono mt-0.5">
-                          {selectedPresentation.presentationId}
-                        </p>
-                      </div>
-                      <a
-                        href={`https://docs.google.com/presentation/d/${encodeURIComponent(
-                          selectedPresentation.presentationId
-                        )}/edit`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-dark text-white text-xs sm:text-sm font-bold hover:bg-opacity-90 transition min-h-[40px]"
-                      >
-                        <ExternalLink size={14} />
-                        <span>{tr('wsOpenSlidesBtn')}</span>
-                      </a>
-                    </div>
-
-                    {/* Add Slide Form */}
-                    <form
-                      onSubmit={requestAddSlide}
-                      className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3"
-                    >
-                      <h4 className="text-xs font-extrabold uppercase tracking-wide text-slate-700 dark:text-slate-200">
-                        {tr('wsAddSlideTitle')}
-                      </h4>
-                      <input
-                        type="text"
-                        required
-                        value={newSlideHeading}
-                        onChange={(e) => setNewSlideHeading(e.target.value)}
-                        placeholder={tr('wsSlideHeadingPlaceholder')}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-dark-blue-card text-sm text-slate-900 dark:text-white"
-                      />
-                      <textarea
-                        rows={3}
-                        value={newSlideBody}
-                        onChange={(e) => setNewSlideBody(e.target.value)}
-                        placeholder={tr('wsSlideBodyPlaceholder')}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-dark-blue-card text-sm text-slate-900 dark:text-white"
-                      />
-                      <button
-                        type="submit"
-                        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-dark hover:bg-opacity-90 text-white text-xs sm:text-sm font-bold transition min-h-[42px]"
-                      >
-                        <Plus size={15} />
-                        <span>{tr('wsAddSlideBtn')}</span>
-                      </button>
-                    </form>
-
-                    {/* Slides List */}
-                    <div className="space-y-2.5">
-                      <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                        {tr('wsSlidesListHeading')} · {selectedPresentation.slides?.length || 0}
-                      </h4>
-                      {presentationDetailLoading ? (
-                        <p className="text-xs text-slate-500">{tr('wsRefreshBtn')}...</p>
-                      ) : !selectedPresentation.slides || selectedPresentation.slides.length === 0 ? (
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
-                          {tr('wsNoSlides')}
-                        </p>
-                      ) : (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          {selectedPresentation.slides.map((slide, idx) => {
-                            const extractedText = (slide.pageElements || [])
-                              .flatMap((el) => el.shape?.text?.textElements || [])
-                              .map((te) => te.textRun?.content || '')
-                              .join('')
-                              .trim();
-                            return (
-                              <div
-                                key={slide.objectId || idx}
-                                className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 space-y-1.5"
-                              >
-                                <p className="text-xs font-extrabold text-emerald-dark dark:text-emerald-light tabular-nums">
-                                  Slide {idx + 1}
-                                </p>
-                                <p className="text-xs text-slate-700 dark:text-slate-200 whitespace-pre-wrap line-clamp-4 leading-relaxed">
-                                  {extractedText || '—'}
-                                </p>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
                   </div>
                 )}
               </div>
-            </div>
-              )}
-            </>
-          )}
-          {/* TAB 6: GOOGLE DRIVE SYNC (READING PROGRESS & VOICE RECORDINGS) */}
-          {activeTab === 'drive' && (
-            <GoogleDriveSyncPanel
-              externalAccessToken={accessToken}
-              externalUser={activeGoogleUser}
-              onRequireAuth={() => {
-                setAccessToken(null);
-                setNeedsAuth(true);
-              }}
-              onApiError={handleApiError}
-              onConfirmAction={(req) => setPendingConfirm(req)}
-            />
-          )}
+            );
+          })()}
 
           {/* TAB 7: KELAS GURU-MURID (FIREBASE VERIFIED CLASSROOM & EVALUATION) */}
           {activeTab === 'class_monitoring' && (
@@ -3557,7 +1771,7 @@ const GuruNgaji: React.FC = () => {
                     <GoogleSignInButton
                       label={tr('wsSignInGoogleBtn')}
                       loading={isLoggingIn}
-                      onClick={handleGoogleLogin}
+                      onClick={() => void handleGoogleLogin()}
                     />
                   </div>
                 </div>
@@ -3676,7 +1890,7 @@ const GuruNgaji: React.FC = () => {
                       ) : (
                         <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
                           {teachingSchedules.map((sched) => {
-                            const safeMeet = safeHttpsUrl(sched.meetLink);
+                            const safeMeet = validateHttpsUrl(sched.meetLink);
                             return (
                               <div
                                 key={sched.scheduleId}
@@ -3976,7 +2190,10 @@ const GuruNgaji: React.FC = () => {
                                   <span>{tr('guruMuridTeacherFeedbackLabel')}</span>
                                 </p>
                                 {fbList.map((fb) => (
-                                  <div key={fb.teacherUid} className="space-y-1 text-xs text-slate-700 dark:text-slate-200">
+                                  <div
+                                    key={fb.teacherUid}
+                                    className="space-y-1 text-xs text-slate-700 dark:text-slate-200"
+                                  >
                                     <div className="flex items-center justify-between gap-2">
                                       <span className="font-bold">{fb.teacherName}</span>
                                       <span className="inline-flex items-center gap-1 text-amber-500 font-bold tabular-nums">
@@ -4012,7 +2229,7 @@ const GuruNgaji: React.FC = () => {
           <div className="flex items-center gap-2 min-w-0">
             <BookOpen size={17} className="text-emerald-dark dark:text-emerald-light shrink-0" />
             <h2 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white truncate">
-              {isId ? 'Riwayat Kelas & Aktivitas Tersimpan' : 'Saved Classes & Activity History'}
+              {tr('gnSavedHistoryTitle')}
             </h2>
             <span
               className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
@@ -4022,10 +2239,8 @@ const GuruNgaji: React.FC = () => {
               }`}
             >
               {savedRecordsSource === 'firestore'
-                ? 'Cloud Firestore'
-                : isId
-                ? 'Cache Lokal'
-                : 'Local Cache'}
+                ? tr('gnSourceFirestore')
+                : tr('gnSourceLocal')}
             </span>
           </div>
           <button
@@ -4041,63 +2256,64 @@ const GuruNgaji: React.FC = () => {
 
         {savedRecords.length === 0 ? (
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            {isId
-              ? 'Kelas Classroom, sesi Google Meet, slide materi, form, dan jadwal belajar yang Anda buat akan otomatis tersimpan di sini.'
-              : 'Classroom courses, Google Meet sessions, Slides decks, Forms, and learning schedules you create will be saved here automatically.'}
+            {tr('gnSavedHistoryEmpty')}
           </p>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-            {savedRecords.slice(0, 12).map((rec) => (
-              <div
-                key={rec.recordId}
-                className="flex items-start justify-between gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 text-xs"
-              >
-                <div className="min-w-0 space-y-0.5">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="px-1.5 py-0.5 rounded bg-emerald-dark/10 dark:bg-emerald-light/15 text-emerald-dark dark:text-emerald-light text-[10px] font-bold uppercase">
-                      {rec.kind}
-                    </span>
-                    <span className="font-bold text-slate-900 dark:text-white truncate">
-                      {rec.title}
-                    </span>
+            {savedRecords.slice(0, 12).map((rec) => {
+              const safeUrl = validateHttpsUrl(rec.externalUrl);
+              return (
+                <div
+                  key={rec.recordId}
+                  className="flex items-start justify-between gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 text-xs"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-dark/10 dark:bg-emerald-light/15 text-emerald-dark dark:text-emerald-light text-[10px] font-bold uppercase">
+                        {rec.kind}
+                      </span>
+                      <span className="font-bold text-slate-900 dark:text-white truncate">
+                        {rec.title}
+                      </span>
+                    </div>
+                    {rec.subtitle && (
+                      <p className="text-slate-500 dark:text-slate-400 truncate">{rec.subtitle}</p>
+                    )}
+                    <p className="text-[10px] text-slate-400 tabular-nums">
+                      {new Date(rec.createdAtIso).toLocaleString()}
+                    </p>
                   </div>
-                  {rec.subtitle && (
-                    <p className="text-slate-500 dark:text-slate-400 truncate">{rec.subtitle}</p>
-                  )}
-                  <p className="text-[10px] text-slate-400 tabular-nums">
-                    {new Date(rec.createdAtIso).toLocaleString()}
-                  </p>
-                </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  {rec.externalUrl && safeHttpsUrl(rec.externalUrl) && (
-                    <a
-                      href={safeHttpsUrl(rec.externalUrl)!}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="p-1.5 rounded-lg text-emerald-dark dark:text-emerald-light hover:bg-emerald-100/70 dark:hover:bg-emerald-900/40"
-                      aria-label={tr('wsOpenExternal')}
+                  <div className="flex items-center gap-1 shrink-0">
+                    {safeUrl && (
+                      <a
+                        href={safeUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="p-1.5 rounded-lg text-emerald-dark dark:text-emerald-light hover:bg-emerald-100/70 dark:hover:bg-emerald-900/40"
+                        aria-label={tr('wsOpenExternal')}
+                      >
+                        <ExternalLink size={13} />
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void deleteGuruNgajiRecord(rec.recordId).then(() => refreshSavedRecords());
+                      }}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20"
+                      aria-label={tr('wsDeleteBtn')}
                     >
-                      <ExternalLink size={13} />
-                    </a>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void deleteGuruNgajiRecord(rec.recordId).then(() => refreshSavedRecords());
-                    }}
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20"
-                    aria-label={tr('wsDeleteBtn')}
-                  >
-                    <Trash2 size={13} />
-                  </button>
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>
 
-      {/* Mandatory User Confirmation Dialog for Mutations/Deletions */}
+      {/* Mandatory User Confirmation Dialog for Deletions */}
       {pendingConfirm && (
         <div
           className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
@@ -4145,7 +2361,7 @@ const GuruNgaji: React.FC = () => {
               <button
                 type="button"
                 disabled={isConfirmExecuting}
-                onClick={executeConfirmedAction}
+                onClick={() => void executeConfirmedAction()}
                 className={`px-5 py-2.5 rounded-xl text-white text-sm font-bold transition min-h-[44px] ${
                   pendingConfirm.isDestructive
                     ? 'bg-red-600 hover:bg-red-700'

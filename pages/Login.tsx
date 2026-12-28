@@ -566,9 +566,7 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
       setRegPassword1('');
       setRegPassword2('');
       setAuthMode('login');
-      setAuthSuccess(
-        'Pendaftaran berhasil. Silakan cek kotak masuk (atau folder Spam) email Anda untuk tautan verifikasi dan rincian akun.'
-      );
+      setAuthSuccess(t('authRegisterVerifyEmailSuccess' as TranslationKeys));
     } catch (err) {
       setAuthError(mapAccountError(err));
     } finally {
