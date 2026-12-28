@@ -581,6 +581,77 @@ async function runTests() {
     passed++;
   }
 
+  // 20. User Directory Profile & Teacher-Student Request/Approval Rules Check
+  {
+    const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
+    const blueprint = fs.readFileSync(path.join(root, 'firebase-blueprint.json'), 'utf8');
+    assert.match(rules, /match \/users\/\{uid\}/);
+    assert.match(rules, /!data\.keys\(\)\.hasAny\(\['password', 'passwordHash', 'passwordSalt'\]\)/);
+    assert.match(rules, /function isValidUserDirectoryProfileCreate\(data, userId\)/);
+    assert.match(rules, /data\.status == 'pending'/);
+    assert.match(rules, /function hasTeacherStudentRelation\(studentUid\)/);
+    assert.match(rules, /incoming\(\)\.role == existing\(\)\.role/);
+    assert.match(rules, /incoming\(\)\.email == existing\(\)\.email/);
+    assert.match(rules, /incoming\(\)\.status == existing\(\)\.status/);
+    assert.match(rules, /function isValidTeacherStudentRequestCreate\(data, teacherUid, studentUid\)/);
+    assert.match(rules, /incoming\(\)\.status == 'active' \|\| incoming\(\)\.status == 'rejected'/);
+    assert.match(blueprint, /"UserDirectoryProfile"/);
+    assert.match(blueprint, /"\/users\/\{uid\}"/);
+    console.log('✓ 20. users/{uid} profile privacy, pending teacher status, and student request/approval rules verified');
+    passed++;
+  }
+
+  // 21. Profile Validators & Mobile Google Auth Header/Fallback Check
+  {
+    const {
+      normalizeUsername,
+      validateWhatsappForRole,
+      isTeacherRoleValue,
+    } = await import('../services/userProfileService.js');
+    assert.equal(normalizeUsername('@Ustadz_1'), 'Ustadz_1');
+    assert.equal(validateWhatsappForRole('guru_admin', ''), false, 'Teacher must provide WhatsApp');
+    assert.equal(validateWhatsappForRole('guru_admin', '0812345'), false, 'Teacher WhatsApp too short');
+    assert.equal(validateWhatsappForRole('guru_admin', '+62 812-3456-7890'), true);
+    assert.equal(validateWhatsappForRole('siswa', ''), true, 'Student WhatsApp is optional');
+    assert.equal(isTeacherRoleValue('guru_admin'), true);
+    assert.equal(isTeacherRoleValue('siswa'), false);
+
+    const vercelCfg = fs.readFileSync(path.join(root, 'vercel.json'), 'utf8');
+    assert.ok(vercelCfg.includes('same-origin-allow-popups'), 'vercel.json must keep COOP same-origin-allow-popups');
+
+    const fbCtx = fs.readFileSync(path.join(root, 'contexts', 'FirebaseContext.tsx'), 'utf8');
+    assert.ok(fbCtx.includes('isMobileBrowser()'), 'FirebaseContext must detect mobile browsers for redirect sign-in');
+    assert.ok(fbCtx.includes('signInWithRedirect'), 'FirebaseContext must fall back to signInWithRedirect');
+    assert.ok(fbCtx.includes('RETURN_ROUTE_STORAGE_KEY'), 'FirebaseContext must restore route after redirect');
+
+    console.log('✓ 21. Profile pure validators, COOP header, and mobile Google redirect fallback verified');
+    passed++;
+  }
+
+  // 22. Guru Ngaji Non-Google Access, /profil Route & Navigation, and New i18n Keys
+  {
+    const guruSrc = fs.readFileSync(path.join(root, 'pages', 'GuruNgaji.tsx'), 'utf8');
+    assert.equal(/hasGoogleOrGmailAccess|isGoogleOrGmailUser/.test(guruSrc), false, 'GuruNgaji must not block non-Google authenticated users');
+    assert.ok(guruSrc.includes('handleApproveRequest') && guruSrc.includes('handleRejectRequest'), 'GuruNgaji must include student Approve/Reject handlers');
+    assert.ok(guruSrc.includes('/profil?studentUid='), 'GuruNgaji must link to read-only student profile view');
+
+    const appSrc = fs.readFileSync(path.join(root, 'App.tsx'), 'utf8');
+    assert.ok(appSrc.includes('path="/profil"'), 'App.tsx must register /profil route');
+    assert.ok(appSrc.includes('profileNavLabel'), 'App.tsx must include Profil Saya nav shortcut');
+
+    const localesDir = path.join(root, 'locales');
+    for (const file of fs.readdirSync(localesDir)) {
+      if (!file.endsWith('.ts') || file === 'index.ts') continue;
+      const content = fs.readFileSync(path.join(localesDir, file), 'utf8');
+      assert.match(content, /regWhatsappRequiredError:/, `Missing regWhatsappRequiredError in locales/${file}`);
+      assert.match(content, /profileChooseTeacherTitle:/, `Missing profileChooseTeacherTitle in locales/${file}`);
+      assert.match(content, /gnPendingRequestsTitle:/, `Missing gnPendingRequestsTitle in locales/${file}`);
+    }
+
+    console.log('✓ 22. Guru Ngaji open to all auth methods, /profil navigation wired, and new i18n keys present across all 25 locales');
+    passed++;
+  }
+
   console.log(`\nALL ${passed} SECURITY & MULTI-DEVICE SYNC VERIFICATIONS PASSED.`);
 }
 
