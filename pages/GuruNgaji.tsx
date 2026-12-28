@@ -29,6 +29,7 @@ import {
   Star,
   Trash2,
   UploadCloud,
+  User as UserIcon,
   Users,
   Video,
   X,
@@ -62,7 +63,12 @@ import {
   saveTeacherSharedLink,
   validateHttpsUrl,
 } from '../services/guruNgajiDbService';
-import { isGoogleOrGmailUser } from '../utils/authHelpers';
+import {
+  approveStudentRequest,
+  listTeacherStudentRelations,
+  rejectStudentRequest,
+  TeacherStudentRelation,
+} from '../services/userProfileService';
 import {
   AssignedStudentLink,
   deleteTeachingSchedule,
@@ -181,7 +187,7 @@ function getTodayDateString(): string {
 const GuruNgaji: React.FC = () => {
   const { t, isRTL } = useTranslation();
   const { firebaseUser, effectiveRole } = useFirebase();
-  const { currentAccount, refreshAccount } = useUserAccount();
+  const { currentAccount, refreshAccount, logoutAccount } = useUserAccount();
 
   // Basic Google Sign-In state (strictly openid, email, profile — no sensitive Workspace scopes)
   const [workspaceUser, setWorkspaceUser] = useState<User | null>(null);
@@ -199,8 +205,10 @@ const GuruNgaji: React.FC = () => {
     currentAccount?.username ||
     activeEmail ||
     null;
-  const hasGoogleOrGmailAccess = isGoogleOrGmailUser(activeGoogleUser, currentAccount);
-  const isAppUserLoggedIn = Boolean(activeGoogleUser || activeEmail);
+  const activeTeacherUid =
+    activeGoogleUser?.uid || currentAccount?.firebaseUid || currentAccount?.id || null;
+  // Allow ALL logged-in users (Google Sign-In AND Email/Password accounts created by Admin)
+  const isAppUserLoggedIn = Boolean(activeGoogleUser || currentAccount || activeEmail);
 
   useEffect(() => {
     setAvatarError(false);
@@ -226,6 +234,7 @@ const GuruNgaji: React.FC = () => {
   const isTeacherOrPrincipal =
     resolvedRole === 'guru_admin' ||
     resolvedRole === 'kepala_sekolah' ||
+    (resolvedRole as string) === 'guru' ||
     (resolvedRole as string) === 'admin';
 
   // Firestore-backed Shared Links State (Tabs 1–6)
@@ -251,6 +260,8 @@ const GuruNgaji: React.FC = () => {
 
   // Kelas Guru-Murid (Tab 7 — Firebase Classroom Monitoring & Evaluation)
   const [assignedStudents, setAssignedStudents] = useState<AssignedStudentLink[]>([]);
+  const [pendingStudentRequests, setPendingStudentRequests] = useState<TeacherStudentRelation[]>([]);
+  const [requestActionUid, setRequestActionUid] = useState<string | null>(null);
   const [selectedStudentUid, setSelectedStudentUid] = useState<string | null>(null);
   const [monitoringLoading, setMonitoringLoading] = useState(false);
   const [monitoringSubmissions, setMonitoringSubmissions] = useState<RecitationSubmissionRecord[]>([]);
@@ -335,8 +346,8 @@ const GuruNgaji: React.FC = () => {
   }, []);
 
   const loadSharedLinks = useCallback(async () => {
-    const uid = firebaseUser?.uid;
-    if (!uid || !firebaseUser.emailVerified) {
+    const uid = activeTeacherUid;
+    if (!uid) {
       setSharedLinks([]);
       return;
     }
@@ -372,13 +383,13 @@ const GuruNgaji: React.FC = () => {
     } finally {
       setSharedLinksLoading(false);
     }
-  }, [firebaseUser?.uid, firebaseUser?.emailVerified, isTeacherOrPrincipal, tr]);
+  }, [activeTeacherUid, isTeacherOrPrincipal, tr]);
 
   useEffect(() => {
-    if (firebaseUser?.uid && firebaseUser.emailVerified) {
+    if (isAppUserLoggedIn && activeTeacherUid) {
       void loadSharedLinks();
     }
-  }, [firebaseUser?.uid, firebaseUser?.emailVerified, loadSharedLinks]);
+  }, [isAppUserLoggedIn, activeTeacherUid, loadSharedLinks]);
 
   const activeKindLinks = useMemo(() => {
     if (!activeLinkKind) return [];
@@ -425,10 +436,12 @@ const GuruNgaji: React.FC = () => {
   };
 
   const handleGoogleLogout = async () => {
-    await googleWorkspaceLogout();
+    await googleWorkspaceLogout().catch(() => undefined);
+    logoutAccount();
     setWorkspaceUser(null);
     setSharedLinks([]);
     setAssignedStudents([]);
+    setPendingStudentRequests([]);
     setTeachingSchedules([]);
     setMonitoringSubmissions([]);
     setSelectedSubmission(null);
@@ -466,7 +479,12 @@ const GuruNgaji: React.FC = () => {
 
   const handleSaveSharedLink = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeLinkKind || !firebaseUser?.uid || !firebaseUser.emailVerified || !isTeacherOrPrincipal) {
+    if (!activeLinkKind || !isTeacherOrPrincipal) {
+      setStatusError(tr('gnErrorPermissionDenied'));
+      return;
+    }
+    const writerUid = firebaseUser?.uid || activeTeacherUid;
+    if (!writerUid) {
       setStatusError(tr('gnErrorPermissionDenied'));
       return;
     }
@@ -521,7 +539,7 @@ const GuruNgaji: React.FC = () => {
     setLinkSaving(true);
     try {
       const saved = await saveTeacherSharedLink({
-        teacherUid: firebaseUser.uid,
+        teacherUid: writerUid,
         linkId: editingLinkId || undefined,
         kind: activeLinkKind,
         title: trimmedTitle,
@@ -548,7 +566,7 @@ const GuruNgaji: React.FC = () => {
           dayLabel: saved.eventDate || undefined,
           timeRange:
             saved.startTime && saved.endTime ? `${saved.startTime} - ${saved.endTime}` : undefined,
-        }).then(() => refreshSavedRecords(firebaseUser.uid));
+        }).then(() => refreshSavedRecords(writerUid));
       }
 
       resetLinkForm();
@@ -611,36 +629,84 @@ const GuruNgaji: React.FC = () => {
     }
   };
 
-  // Tab 7: Kelas Guru-Murid Monitoring & Evaluation (preserved intact)
+  // Tab 7: Kelas Guru-Murid Monitoring & Evaluation + Pending Student Approvals
   const loadTeacherMonitoring = useCallback(async () => {
-    if (!firebaseUser?.uid || !firebaseUser.emailVerified || !isTeacherOrPrincipal) {
+    const tUid = firebaseUser?.uid || activeTeacherUid;
+    if (!tUid || !isTeacherOrPrincipal) {
       return;
     }
     setMonitoringLoading(true);
     try {
-      const [studs, scheds] = await Promise.all([
-        fetchTeacherAssignedStudents(firebaseUser.uid).catch(() => []),
-        fetchTeachingSchedules(firebaseUser.uid).catch(() => []),
+      const [allRels, studsFallback, scheds] = await Promise.all([
+        listTeacherStudentRelations(tUid).catch(() => []),
+        fetchTeacherAssignedStudents(tUid).catch(() => []),
+        fetchTeachingSchedules(tUid).catch(() => []),
       ]);
-      setAssignedStudents(studs);
+      const pending = allRels.filter((r) => r.status === 'pending');
+      const activeFromRels: AssignedStudentLink[] = allRels
+        .filter((r) => r.status === 'active')
+        .map((r) => ({
+          teacherUid: r.teacherUid,
+          studentUid: r.studentUid,
+          studentName: r.studentName,
+          studentEmail: r.studentEmail,
+          studentUsername: r.studentUsername,
+          status: 'active' as const,
+        }));
+      const mergedActive = activeFromRels.length > 0 ? activeFromRels : studsFallback;
+      setPendingStudentRequests(pending);
+      setAssignedStudents(mergedActive);
       setTeachingSchedules(scheds);
       setSelectedStudentUid((prev) => {
-        if (prev && studs.some((s) => s.studentUid === prev)) return prev;
-        return studs[0]?.studentUid || null;
+        if (prev && mergedActive.some((s) => s.studentUid === prev)) return prev;
+        return mergedActive[0]?.studentUid || null;
       });
     } finally {
       setMonitoringLoading(false);
     }
-  }, [firebaseUser?.uid, firebaseUser?.emailVerified, isTeacherOrPrincipal]);
+  }, [firebaseUser?.uid, activeTeacherUid, isTeacherOrPrincipal]);
+
+  const handleApproveRequest = async (studentUid: string) => {
+    if (!firebaseUser?.uid) return;
+    setRequestActionUid(studentUid);
+    setStatusError(null);
+    setStatusSuccess(null);
+    try {
+      await approveStudentRequest(firebaseUser.uid, studentUid);
+      setStatusSuccess(tr('gnRequestApprovedMsg'));
+      await loadTeacherMonitoring();
+    } catch {
+      setStatusError(tr('gnErrorSaveFailed'));
+    } finally {
+      setRequestActionUid(null);
+    }
+  };
+
+  const handleRejectRequest = async (studentUid: string) => {
+    if (!firebaseUser?.uid) return;
+    setRequestActionUid(studentUid);
+    setStatusError(null);
+    setStatusSuccess(null);
+    try {
+      await rejectStudentRequest(firebaseUser.uid, studentUid);
+      setStatusSuccess(tr('gnRequestRejectedMsg'));
+      await loadTeacherMonitoring();
+    } catch {
+      setStatusError(tr('gnErrorSaveFailed'));
+    } finally {
+      setRequestActionUid(null);
+    }
+  };
 
   useEffect(() => {
-    if (activeTab !== 'class_monitoring' || !firebaseUser?.uid || !firebaseUser.emailVerified) {
+    if (activeTab !== 'class_monitoring' || !activeTeacherUid) {
       return;
     }
     if (isTeacherOrPrincipal) {
       void loadTeacherMonitoring();
       return;
     }
+    if (!firebaseUser?.uid || !firebaseUser.emailVerified) return;
     const unsub = listenStudentSubmissions(firebaseUser.uid, (items) => {
       setMonitoringSubmissions(items);
       items.forEach((item) => {
@@ -654,7 +720,7 @@ const GuruNgaji: React.FC = () => {
       });
     });
     return () => unsub();
-  }, [activeTab, firebaseUser?.uid, firebaseUser?.emailVerified, isTeacherOrPrincipal, loadTeacherMonitoring]);
+  }, [activeTab, activeTeacherUid, firebaseUser?.uid, firebaseUser?.emailVerified, isTeacherOrPrincipal, loadTeacherMonitoring]);
 
   useEffect(() => {
     if (
@@ -976,22 +1042,23 @@ const GuruNgaji: React.FC = () => {
                   </p>
                 </div>
               </div>
-              {firebaseUser ? (
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <Link
+                  to="/profil"
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-emerald-dark/30 dark:border-emerald-light/40 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-dark dark:text-emerald-light hover:bg-emerald-100/80 dark:hover:bg-emerald-900/40 text-xs sm:text-sm font-bold transition min-h-[44px] shrink-0"
+                >
+                  <UserIcon size={15} />
+                  <span>{tr('gnMyProfileBtn')}</span>
+                </Link>
                 <button
                   type="button"
                   onClick={() => void handleGoogleLogout()}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-dark-blue-card text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs sm:text-sm font-semibold transition min-h-[44px] w-full sm:w-auto shrink-0"
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-dark-blue-card text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs sm:text-sm font-semibold transition min-h-[44px] shrink-0"
                 >
                   <LogOut size={15} />
-                  <span>{tr('wsSignOutBtn')}</span>
+                  <span>{tr('gnLogoutBtn')}</span>
                 </button>
-              ) : (
-                <GoogleSignInButton
-                  label={tr('wsSignInGoogleBtn')}
-                  loading={isLoggingIn}
-                  onClick={() => void handleGoogleLogin()}
-                />
-              )}
+              </div>
             </>
           ) : (
             <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 w-full">
@@ -1049,44 +1116,8 @@ const GuruNgaji: React.FC = () => {
         </div>
       )}
 
-      {/* Access Control Gate: Guest & Non-Gmail users */}
-      {!hasGoogleOrGmailAccess ? (
-        <div className="bg-white dark:bg-dark-blue-card rounded-3xl border border-amber-200 dark:border-amber-800/70 overflow-hidden shadow-sm">
-          <div className="px-6 py-4 bg-amber-50/70 dark:bg-amber-900/20 border-b border-amber-200/70 dark:border-amber-800/60 flex items-center justify-center gap-2.5">
-            <ShieldAlert size={18} className="text-amber-700 dark:text-amber-300 shrink-0" />
-            <span className="text-sm font-extrabold tracking-wide uppercase text-amber-800 dark:text-amber-200">
-              {tr('wsGoogleGmailOnlyTitle')}
-            </span>
-          </div>
-          <div className="p-6 sm:p-10 text-center space-y-5">
-            <div className="mx-auto w-14 h-14 rounded-2xl bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 flex items-center justify-center">
-              <GraduationCap size={28} />
-            </div>
-            <div className="space-y-2 max-w-lg mx-auto">
-              <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white">
-                {tr('wsGoogleGmailOnlyTitle')}
-              </h2>
-              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                {tr('wsGoogleGmailOnlyDesc')}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-              <GoogleSignInButton
-                label={tr('wsSignInGoogleBtn')}
-                loading={isLoggingIn}
-                onClick={() => void handleGoogleLogin()}
-              />
-              <Link
-                to="/login"
-                className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-dark-blue-card text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-semibold transition min-h-[46px]"
-              >
-                <ArrowLeft size={16} />
-                <span>{tr('wsBackToLoginBtn')}</span>
-              </Link>
-            </div>
-          </div>
-        </div>
-      ) : !isAppUserLoggedIn ? (
+      {/* Access Control Gate: Unauthenticated guests only (ALL signed-in Firebase/Email users allowed) */}
+      {!isAppUserLoggedIn ? (
         <div className="bg-white dark:bg-dark-blue-card rounded-3xl border border-slate-200 dark:border-slate-700 overflow-hidden shadow-sm">
           <div className="px-6 py-4 bg-slate-50/80 dark:bg-slate-900/40 border-b border-slate-200/80 dark:border-slate-700 flex items-center justify-center gap-2.5">
             <img
@@ -1161,7 +1192,7 @@ const GuruNgaji: React.FC = () => {
             const TabIcon = meta.icon;
             return (
               <div className="space-y-4">
-                {!firebaseUser?.uid || !firebaseUser.emailVerified ? (
+                {!isAppUserLoggedIn ? (
                   <div className="bg-white dark:bg-dark-blue-card rounded-3xl border border-slate-200 dark:border-slate-700 p-6 sm:p-8 text-center space-y-4 shadow-sm">
                     <div className="mx-auto w-12 h-12 rounded-2xl bg-emerald-dark/10 text-emerald-dark dark:text-emerald-light flex items-center justify-center">
                       <TabIcon size={24} />
@@ -1172,13 +1203,12 @@ const GuruNgaji: React.FC = () => {
                     <p className="text-sm text-slate-600 dark:text-slate-300 max-w-lg mx-auto">
                       {meta.hint}
                     </p>
-                    <div className="flex justify-center">
-                      <GoogleSignInButton
-                        label={tr('wsSignInGoogleBtn')}
-                        loading={isLoggingIn}
-                        onClick={() => void handleGoogleLogin()}
-                      />
-                    </div>
+                    <Link
+                      to="/login"
+                      className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-dark text-white text-sm font-bold min-h-[44px]"
+                    >
+                      <span>{tr('profileGoToLoginBtn')}</span>
+                    </Link>
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
@@ -1224,12 +1254,12 @@ const GuruNgaji: React.FC = () => {
                                 {tr('gnTeacherUidShareLabel')}
                               </p>
                               <p className="text-xs font-mono font-bold text-slate-800 dark:text-slate-100 truncate">
-                                {firebaseUser.uid}
+                                {activeTeacherUid || '-'}
                               </p>
                             </div>
                             <button
                               type="button"
-                              onClick={() => void handleCopyText(firebaseUser.uid, 'teacher_uid')}
+                              onClick={() => void handleCopyText(activeTeacherUid || '', 'teacher_uid')}
                               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
                             >
                               <Copy size={12} />
@@ -1564,7 +1594,7 @@ const GuruNgaji: React.FC = () => {
                                       )}
                                     </div>
 
-                                    {isTeacherOrPrincipal && item.teacherUid === firebaseUser.uid && (
+                                    {isTeacherOrPrincipal && item.teacherUid === activeTeacherUid && (
                                       <div className="flex items-center gap-1 shrink-0">
                                         <button
                                           type="button"
@@ -1756,7 +1786,7 @@ const GuruNgaji: React.FC = () => {
           {/* TAB 7: KELAS GURU-MURID (FIREBASE VERIFIED CLASSROOM & EVALUATION) */}
           {activeTab === 'class_monitoring' && (
             <div className="space-y-5">
-              {!firebaseUser?.uid || !firebaseUser.emailVerified ? (
+              {!isAppUserLoggedIn ? (
                 <div className="bg-white dark:bg-dark-blue-card rounded-3xl border border-slate-200 dark:border-slate-700 p-6 sm:p-8 text-center space-y-4 shadow-sm">
                   <div className="mx-auto w-12 h-12 rounded-2xl bg-emerald-dark/10 text-emerald-dark dark:text-emerald-light flex items-center justify-center">
                     <ShieldAlert size={24} />
@@ -1765,25 +1795,93 @@ const GuruNgaji: React.FC = () => {
                     {tr('guruMuridTitle')}
                   </h2>
                   <p className="text-sm text-slate-600 dark:text-slate-300 max-w-lg mx-auto">
-                    {tr('wsGoogleGmailOnlyDesc')}
+                    {tr('profileSignInRequiredDesc')}
                   </p>
-                  <div className="flex justify-center">
-                    <GoogleSignInButton
-                      label={tr('wsSignInGoogleBtn')}
-                      loading={isLoggingIn}
-                      onClick={() => void handleGoogleLogin()}
-                    />
-                  </div>
+                  <Link
+                    to="/login"
+                    className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-dark text-white text-sm font-bold min-h-[44px]"
+                  >
+                    <span>{tr('profileGoToLoginBtn')}</span>
+                  </Link>
                 </div>
               ) : isTeacherOrPrincipal ? (
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                  {/* Left Column: Assigned Students & Teaching Schedule */}
+                  {/* Left Column: Pending Requests + Active Students & Teaching Schedule */}
                   <div className="lg:col-span-5 space-y-4">
+                    {/* 1. Permintaan Santri Baru (pending) */}
+                    <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-amber-200 dark:border-amber-800/70 p-4 space-y-3 shadow-sm">
+                      <div className="flex items-center justify-between gap-2">
+                        <h2 className="text-sm font-extrabold text-amber-900 dark:text-amber-200 flex items-center gap-2">
+                          <Clock size={16} className="text-amber-600 dark:text-amber-400" />
+                          <span>{tr('gnPendingRequestsTitle')}</span>
+                          <span className="text-xs font-semibold tabular-nums">
+                            · {pendingStudentRequests.length}
+                          </span>
+                        </h2>
+                        <button
+                          type="button"
+                          onClick={() => void loadTeacherMonitoring()}
+                          disabled={monitoringLoading}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                        >
+                          <RefreshCw size={12} className={monitoringLoading ? 'animate-spin' : ''} />
+                        </button>
+                      </div>
+
+                      {pendingStudentRequests.length === 0 ? (
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          {tr('gnPendingRequestsEmpty')}
+                        </p>
+                      ) : (
+                        <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
+                          {pendingStudentRequests.map((req) => {
+                            const busy = requestActionUid === req.studentUid;
+                            return (
+                              <div
+                                key={req.studentUid}
+                                className="p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-800/60 space-y-2"
+                              >
+                                <div className="min-w-0">
+                                  <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                                    {req.studentName || req.studentUsername || req.studentUid}
+                                  </p>
+                                  <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
+                                    {req.studentEmail}
+                                  </p>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => void handleApproveRequest(req.studentUid)}
+                                    className="flex-1 inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-dark hover:bg-opacity-90 text-white text-xs font-bold transition min-h-[36px] disabled:opacity-60"
+                                  >
+                                    <CheckCircle2 size={13} />
+                                    <span>{tr('gnApproveBtn')}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => void handleRejectRequest(req.studentUid)}
+                                    className="flex-1 inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg border border-red-300 dark:border-red-700 bg-white dark:bg-slate-900 text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-900/20 text-xs font-bold transition min-h-[36px] disabled:opacity-60"
+                                  >
+                                    <X size={13} />
+                                    <span>{tr('gnRejectBtn')}</span>
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 2. Daftar Santri Aktif (active) */}
                     <div className="bg-white dark:bg-dark-blue-card rounded-2xl border border-slate-200 dark:border-slate-700 p-4 space-y-3 shadow-sm">
                       <div className="flex items-center justify-between gap-2">
                         <h2 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
                           <Users size={16} className="text-emerald-dark dark:text-emerald-light" />
-                          <span>{tr('guruMuridAssignedStudentsTitle')}</span>
+                          <span>{tr('gnActiveStudentsTitle')}</span>
                           <span className="text-xs font-semibold text-slate-500 tabular-nums">
                             · {assignedStudents.length}
                           </span>
@@ -1809,25 +1907,38 @@ const GuruNgaji: React.FC = () => {
                           {assignedStudents.map((stu) => {
                             const selected = selectedStudentUid === stu.studentUid;
                             return (
-                              <button
+                              <div
                                 key={stu.studentUid}
-                                type="button"
-                                onClick={() => setSelectedStudentUid(stu.studentUid)}
-                                className={`w-full text-left p-3 rounded-xl border transition ${
+                                className={`p-3 rounded-xl border transition space-y-2 ${
                                   selected
                                     ? 'border-emerald-dark bg-emerald-50/70 dark:bg-emerald-900/25 dark:border-emerald-light'
                                     : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600'
                                 }`}
                               >
-                                <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                                  {stu.studentName || stu.studentUsername || stu.studentUid}
-                                </p>
-                                {stu.studentEmail && (
-                                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                                    {stu.studentEmail}
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedStudentUid(stu.studentUid)}
+                                  className="w-full text-start"
+                                >
+                                  <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                                    {stu.studentName || stu.studentUsername || stu.studentUid}
                                   </p>
-                                )}
-                              </button>
+                                  {stu.studentEmail && (
+                                    <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                                      {stu.studentEmail}
+                                    </p>
+                                  )}
+                                </button>
+                                <div className="flex justify-end">
+                                  <Link
+                                    to={`/profil?studentUid=${encodeURIComponent(stu.studentUid)}`}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 text-[11px] font-bold text-emerald-dark dark:text-emerald-light hover:bg-emerald-50 dark:hover:bg-emerald-900/30 transition"
+                                  >
+                                    <UserIcon size={12} />
+                                    <span>{tr('gnViewProfileBtn')}</span>
+                                  </Link>
+                                </div>
+                              </div>
                             );
                           })}
                         </div>

@@ -24,6 +24,10 @@ import {
   Mail,
   User as UserIcon,
   Lock,
+  MapPin,
+  Globe,
+  Phone,
+  GraduationCap,
 } from 'lucide-react';
 import { useTranslation, languages, TranslationKeys } from '../contexts/LanguageContext';
 import { usePiAuth } from '../contexts/PiAuthContext';
@@ -40,6 +44,12 @@ import {
   queueRegistrationEmail,
   REGISTRATION_EMAIL_SENDER,
 } from '../services/registrationEmailService';
+import {
+  COUNTRY_OPTIONS,
+  createUserProfile,
+  UserGender,
+  validateWhatsappForRole,
+} from '../services/userProfileService';
 import { triggerHaptic } from '../utils/haptics';
 import {
   detectNativeTtsEngine,
@@ -132,6 +142,11 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
   const [regPassword1, setRegPassword1] = useState('');
   const [regPassword2, setRegPassword2] = useState('');
   const [showRegPasswords, setShowRegPasswords] = useState(false);
+  const [regGender, setRegGender] = useState<UserGender>('');
+  const [regCity, setRegCity] = useState('');
+  const [regCountry, setRegCountry] = useState('Indonesia');
+  const [regRole, setRegRole] = useState<'siswa' | 'guru_admin'>('siswa');
+  const [regWhatsapp, setRegWhatsapp] = useState('');
 
   // Reset password fields
   const [resetUsername, setResetUsername] = useState('');
@@ -476,6 +491,9 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
 
     const trimmedUser = regUsername.trim();
     const trimmedEmail = regEmail.trim();
+    const trimmedCity = regCity.trim();
+    const trimmedCountry = regCountry.trim() || 'Indonesia';
+    const trimmedWhatsapp = regWhatsapp.trim();
 
     if (!/^[a-zA-Z0-9._-]{3,32}$/.test(trimmedUser)) {
       setAuthError(t('authErrInvalidUsername' as TranslationKeys));
@@ -483,6 +501,18 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmedEmail)) {
       setAuthError(t('authErrInvalidEmail' as TranslationKeys));
+      return;
+    }
+    if (!regGender) {
+      setAuthError(t('regGenderRequiredError' as TranslationKeys));
+      return;
+    }
+    if (!trimmedCity) {
+      setAuthError(t('regCityRequiredError' as TranslationKeys));
+      return;
+    }
+    if (!validateWhatsappForRole(regRole, trimmedWhatsapp)) {
+      setAuthError(t('regWhatsappRequiredError' as TranslationKeys));
       return;
     }
     if (regPassword1 !== regPassword2) {
@@ -504,12 +534,32 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
       });
 
       let firebaseIdToken: string | null = null;
+      let profileSaveFailed = false;
       try {
         const userCredential = await createUserWithEmailAndPassword(
           firebaseAuth,
           trimmedEmail,
           regPassword1
         );
+        // Save full biodata profile to Cloud Firestore /users/{uid} (ZERO plaintext password!)
+        try {
+          await createUserProfile({
+            uid: userCredential.user.uid,
+            username: trimmedUser,
+            email: trimmedEmail,
+            displayName: trimmedUser,
+            photoURL: userCredential.user.photoURL || '',
+            gender: regGender,
+            city: trimmedCity,
+            country: trimmedCountry,
+            whatsapp: trimmedWhatsapp,
+            role: regRole,
+          });
+        } catch (profileErr) {
+          profileSaveFailed = true;
+          console.warn('[Register] Firestore profile save warning:', profileErr);
+        }
+
         try {
           await sendEmailVerification(userCredential.user, {
             url: 'https://www.iqroquran.online/',
@@ -538,6 +588,9 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
         body: emailBody,
       });
 
+      const welcomeRoleLabel =
+        regRole === 'guru_admin' ? 'Guru / Ustadz (Menunggu Validasi)' : 'Siswa / Santri';
+
       try {
         const bearerToken = getInMemoryUserToken() || firebaseIdToken;
         await fetch('/api/send-welcome-email', {
@@ -549,7 +602,7 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
           body: JSON.stringify({
             username: trimmedUser,
             email: trimmedEmail,
-            role: 'Siswa / Santri',
+            role: welcomeRoleLabel,
             language: currentLanguage,
             locale: currentLanguage,
           }),
@@ -559,14 +612,26 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
       }
 
       triggerHaptic('success');
+      const wasTeacher = regRole === 'guru_admin';
       setLoginUsername(trimmedUser);
       setLoginPassword('');
       setRegUsername('');
       setRegEmail('');
       setRegPassword1('');
       setRegPassword2('');
+      setRegGender('');
+      setRegCity('');
+      setRegCountry('Indonesia');
+      setRegRole('siswa');
+      setRegWhatsapp('');
       setAuthMode('login');
-      setAuthSuccess(t('authRegisterVerifyEmailSuccess' as TranslationKeys));
+      setAuthSuccess(
+        profileSaveFailed
+          ? t('regProfileSaveError' as TranslationKeys)
+          : wasTeacher
+          ? t('regTeacherPendingSuccess' as TranslationKeys)
+          : t('authRegisterVerifyEmailSuccess' as TranslationKeys)
+      );
     } catch (err) {
       setAuthError(mapAccountError(err));
     } finally {
@@ -1045,6 +1110,166 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
                     value={regEmail}
                     onChange={(e) => setRegEmail(e.target.value)}
                     placeholder={t('authEmailPlaceholder' as TranslationKeys)}
+                    className={`w-full ${isRTL ? 'pr-9 pl-3' : 'pl-9 pr-3'} py-2.5 rounded-xl bg-gray-50 dark:bg-dark-blue border border-gray-200 dark:border-gray-700 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-dark`}
+                  />
+                </div>
+              </div>
+
+              {/* Role selector: Siswa / Santri vs Guru / Ustadz */}
+              <div>
+                <span className="block text-xs font-semibold text-gray-700 dark:text-gray-200 mb-1">
+                  {t('regRoleLabel' as TranslationKeys)} *
+                </span>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setRegRole('siswa')}
+                    className={`p-2.5 rounded-xl border text-start transition ${
+                      regRole === 'siswa'
+                        ? 'border-emerald-dark bg-emerald-50 dark:bg-emerald-900/30 text-emerald-900 dark:text-emerald-100 ring-1 ring-emerald-dark'
+                        : 'border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-dark-blue text-gray-700 dark:text-gray-300'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 text-xs font-bold">
+                      <UserIcon size={14} className="shrink-0" />
+                      <span className="truncate">{t('regRoleStudent' as TranslationKeys)}</span>
+                    </div>
+                    <p className="text-[10px] opacity-75 mt-0.5 leading-snug">
+                      {t('regRoleStudentDesc' as TranslationKeys)}
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRegRole('guru_admin')}
+                    className={`p-2.5 rounded-xl border text-start transition ${
+                      regRole === 'guru_admin'
+                        ? 'border-emerald-dark bg-emerald-50 dark:bg-emerald-900/30 text-emerald-900 dark:text-emerald-100 ring-1 ring-emerald-dark'
+                        : 'border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-dark-blue text-gray-700 dark:text-gray-300'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 text-xs font-bold">
+                      <GraduationCap size={14} className="shrink-0" />
+                      <span className="truncate">{t('regRoleTeacher' as TranslationKeys)}</span>
+                    </div>
+                    <p className="text-[10px] opacity-75 mt-0.5 leading-snug">
+                      {t('regRoleTeacherDesc' as TranslationKeys)}
+                    </p>
+                  </button>
+                </div>
+              </div>
+
+              {/* Gender selector */}
+              <div>
+                <span className="block text-xs font-semibold text-gray-700 dark:text-gray-200 mb-1">
+                  {t('regGenderLabel' as TranslationKeys)} *
+                </span>
+                <div className="grid grid-cols-2 gap-2">
+                  {(['Laki-laki', 'Perempuan'] as const).map((g) => (
+                    <button
+                      key={g}
+                      type="button"
+                      onClick={() => setRegGender(g)}
+                      className={`py-2 px-3 rounded-xl border text-xs font-semibold transition ${
+                        regGender === g
+                          ? 'border-emerald-dark bg-emerald-dark text-white'
+                          : 'border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-dark-blue text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {g === 'Laki-laki'
+                        ? t('regGenderMale' as TranslationKeys)
+                        : t('regGenderFemale' as TranslationKeys)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* City & Country */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label
+                    htmlFor="reg-city"
+                    className="block text-xs font-semibold text-gray-700 dark:text-gray-200 mb-1"
+                  >
+                    {t('regCityLabel' as TranslationKeys)} *
+                  </label>
+                  <div className="relative">
+                    <MapPin
+                      size={15}
+                      className={`absolute ${isRTL ? 'right-3' : 'left-3'} top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none`}
+                    />
+                    <input
+                      id="reg-city"
+                      type="text"
+                      required
+                      maxLength={100}
+                      value={regCity}
+                      onChange={(e) => setRegCity(e.target.value)}
+                      placeholder={t('regCityPlaceholder' as TranslationKeys)}
+                      className={`w-full ${isRTL ? 'pr-9 pl-3' : 'pl-9 pr-3'} py-2.5 rounded-xl bg-gray-50 dark:bg-dark-blue border border-gray-200 dark:border-gray-700 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-dark`}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label
+                    htmlFor="reg-country"
+                    className="block text-xs font-semibold text-gray-700 dark:text-gray-200 mb-1"
+                  >
+                    {t('regCountryLabel' as TranslationKeys)} *
+                  </label>
+                  <div className="relative">
+                    <Globe
+                      size={15}
+                      className={`absolute ${isRTL ? 'right-3' : 'left-3'} top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none`}
+                    />
+                    <select
+                      id="reg-country"
+                      required
+                      value={regCountry}
+                      onChange={(e) => setRegCountry(e.target.value)}
+                      className={`w-full ${isRTL ? 'pr-9 pl-3' : 'pl-9 pr-3'} py-2.5 rounded-xl bg-gray-50 dark:bg-dark-blue border border-gray-200 dark:border-gray-700 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-dark`}
+                    >
+                      {COUNTRY_OPTIONS.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              {/* WhatsApp (Optional for Siswa, REQUIRED for Guru / Ustadz) */}
+              <div>
+                <label
+                  htmlFor="reg-whatsapp"
+                  className="block text-xs font-semibold text-gray-700 dark:text-gray-200 mb-1"
+                >
+                  {t('regWhatsappLabel' as TranslationKeys)}{' '}
+                  <span
+                    className={`font-normal ${
+                      regRole === 'guru_admin'
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : 'text-gray-400'
+                    }`}
+                  >
+                    {regRole === 'guru_admin'
+                      ? t('regWhatsappRequired' as TranslationKeys)
+                      : t('regWhatsappOptional' as TranslationKeys)}
+                  </span>
+                </label>
+                <div className="relative">
+                  <Phone
+                    size={15}
+                    className={`absolute ${isRTL ? 'right-3' : 'left-3'} top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none`}
+                  />
+                  <input
+                    id="reg-whatsapp"
+                    type="tel"
+                    required={regRole === 'guru_admin'}
+                    maxLength={32}
+                    value={regWhatsapp}
+                    onChange={(e) => setRegWhatsapp(e.target.value)}
+                    placeholder={t('regWhatsappPlaceholder' as TranslationKeys)}
                     className={`w-full ${isRTL ? 'pr-9 pl-3' : 'pl-9 pr-3'} py-2.5 rounded-xl bg-gray-50 dark:bg-dark-blue border border-gray-200 dark:border-gray-700 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-dark`}
                   />
                 </div>
