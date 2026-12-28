@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { HashRouter, Routes, Route, useLocation, useNavigate, Link, Navigate, Outlet } from 'react-router-dom';
-import { HomeIcon, BookOpen, Mic, Headphones, BookHeart, Menu, X, Cog, Bookmark, Mail, Heart, HeartHandshake, ShieldCheck, FileText, HelpCircle, Users, Accessibility, Award, Download, BarChart3, GraduationCap, ChevronDown, Music, Tv, Globe, Sparkles, LogIn } from 'lucide-react'; // Import icons
+import { HomeIcon, BookOpen, Mic, Headphones, BookHeart, Menu, X, Cog, Bookmark, Mail, Heart, HeartHandshake, ShieldCheck, FileText, HelpCircle, Users, Accessibility, Award, Download, BarChart3, GraduationCap, ChevronDown, Music, Tv, Globe, Sparkles, LogIn, User as UserIcon } from 'lucide-react'; // Import icons
 
 import { ThemeProvider, useTheme } from './contexts/ThemeContext';
 import { BookmarkProvider } from './contexts/BookmarkContext';
@@ -40,6 +40,7 @@ import AdminLogin from './pages/AdminLogin';
 import Donation from './pages/Donation';
 import ProgresBelajar from './pages/ProgresBelajar';
 import GuruNgaji from './pages/GuruNgaji';
+import Profile from './pages/Profile';
 import IqroSignIn from './pages/IqroSignIn';
 import IqroAdminUsers from './pages/IqroAdminUsers';
 import Review from './pages/Review';
@@ -295,6 +296,7 @@ const AppRoutes: React.FC = () => {
           <Route path="/setoran-berhadiah" element={<SetoranBerhadiah />} /> {/* NEW ROUTE */}
           <Route path="/progres-belajar" element={<ProgresBelajar />} />
           <Route path="/guru-ngaji" element={<GuruNgaji />} />
+          <Route path="/profil" element={<Profile />} />
           <Route path="/bookmarks" element={<Bookmarks />} />
           <Route path="/privacy" element={<PrivacyPolicy />} />
           <Route path="/terms" element={<TermsOfService />} />
@@ -466,7 +468,19 @@ interface HeaderProps {
 
 const Header: React.FC<HeaderProps> = ({ onMenuClick, onSettingsClick, onOpenGuide, isSettingsOpen, setSettingsOpen, isLoggedIn, handleLogout, installPrompt, setInstallPrompt }) => {
     const { t, isRTL } = useTranslation(); // Use translation hook
+    const { firebaseUser } = useFirebase();
+    const { currentAccount } = useUserAccount();
     const [showInstallHint, setShowInstallHint] = useState(true);
+    const activeAvatarUser = Boolean(firebaseUser || currentAccount);
+    const activeAvatarPhoto = firebaseUser?.photoURL || '';
+    const activeAvatarInitial = (
+      firebaseUser?.displayName ||
+      currentAccount?.displayName ||
+      currentAccount?.username ||
+      firebaseUser?.email ||
+      currentAccount?.email ||
+      'U'
+    )[0].toUpperCase();
 
     useEffect(() => {
         if (!installPrompt) return;
@@ -562,6 +576,27 @@ const Header: React.FC<HeaderProps> = ({ onMenuClick, onSettingsClick, onOpenGui
                 <Link to="/" className="p-1.5 sm:p-2 rounded-full hover:bg-gray-200 dark:hover:bg-dark-blue-card min-h-[36px] min-w-[36px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center" aria-label={t('goToHomePage' as TranslationKeys)}>
                     <HomeIcon className="h-5 w-5 sm:h-6 sm:w-6 text-emerald-dark dark:text-emerald-light" />
                 </Link>
+                {activeAvatarUser && (
+                    <Link
+                        to="/profil"
+                        className="p-0.5 rounded-full hover:ring-2 hover:ring-emerald-dark/40 dark:hover:ring-emerald-light/50 min-h-[36px] min-w-[36px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center transition"
+                        aria-label={t('profileNavLabel' as TranslationKeys)}
+                        title={t('profileNavLabel' as TranslationKeys)}
+                    >
+                        {activeAvatarPhoto ? (
+                            <img
+                                src={activeAvatarPhoto}
+                                alt={t('profileNavLabel' as TranslationKeys)}
+                                referrerPolicy="no-referrer"
+                                className="w-7 h-7 sm:w-8 sm:h-8 rounded-full object-cover border border-emerald-dark/30 dark:border-emerald-light/40"
+                            />
+                        ) : (
+                            <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-emerald-dark text-white text-xs sm:text-sm font-extrabold flex items-center justify-center shadow-xs">
+                                {activeAvatarInitial}
+                            </span>
+                        )}
+                    </Link>
+                )}
                 <div className="relative">
                     <button onClick={onSettingsClick} className="p-1.5 sm:p-2 rounded-full hover:bg-gray-200 dark:hover:bg-dark-blue-card min-h-[36px] min-w-[36px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center" aria-label={t('openSettings' as TranslationKeys)}>
                         <Cog className="h-5 w-5 sm:h-6 sm:w-6 text-emerald-dark dark:text-emerald-light" />
@@ -628,6 +663,7 @@ const Sidebar: React.FC<{ isSidebarOpen: boolean; setSidebarOpen: (isOpen: boole
     const currentDonationTab = 'socialbuzz';
 
     const navItems = [
+        { path: '/profil', icon: UserIcon, label: t('profileNavLabel' as TranslationKeys) },
         { path: '/', icon: HomeIcon, label: t('dashboard' as TranslationKeys) },
         { path: '/iqro', icon: SpeakingHeadIcon, label: t('learnIqro' as TranslationKeys), isIqroDropdown: true },
         { path: '/guru-ngaji', icon: GraduationCap, label: t('guruNgajiNav' as TranslationKeys) },

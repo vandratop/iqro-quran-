@@ -44,11 +44,27 @@ service cloud.firestore {
         );
     }
 
+    function isAdminUser() {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/userRoles/$(request.auth.uid))
+        && get(/databases/$(database)/documents/userRoles/$(request.auth.uid)).data.status == 'active'
+        && (
+          get(/databases/$(database)/documents/userRoles/$(request.auth.uid)).data.role == 'admin'
+          || get(/databases/$(database)/documents/userRoles/$(request.auth.uid)).data.role == 'kepala_sekolah'
+        );
+    }
+
     function hasActiveStudentLink(studentUid) {
       return isActiveTeacher()
         && isValidId(studentUid)
         && exists(/databases/$(database)/documents/teachers/$(request.auth.uid)/students/$(studentUid))
         && get(/databases/$(database)/documents/teachers/$(request.auth.uid)/students/$(studentUid)).data.status == 'active';
+    }
+
+    function hasTeacherStudentRelation(studentUid) {
+      return isActiveTeacher()
+        && isValidId(studentUid)
+        && exists(/databases/$(database)/documents/teachers/$(request.auth.uid)/students/$(studentUid));
     }
 
     function hasStudentAssignedTeacher(teacherUid) {
@@ -117,6 +133,134 @@ service cloud.firestore {
         && data.email.size() <= 160
         && data.photoURL is string
         && data.photoURL.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserDirectoryProfileBase(data, userId) {
+      return !data.keys().hasAny(['password', 'passwordHash', 'passwordSalt'])
+        && data.keys().hasAll([
+          'uid',
+          'username',
+          'email',
+          'displayName',
+          'photoURL',
+          'gender',
+          'city',
+          'country',
+          'whatsapp',
+          'role',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'username',
+          'email',
+          'displayName',
+          'photoURL',
+          'gender',
+          'city',
+          'country',
+          'whatsapp',
+          'role',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.username is string
+        && data.username.size() >= 3
+        && data.username.size() <= 36
+        && data.email is string
+        && data.email.size() <= 160
+        && data.displayName is string
+        && data.displayName.size() <= 120
+        && data.photoURL is string
+        && data.photoURL.size() <= 500
+        && data.gender is string
+        && (data.gender == 'Laki-laki' || data.gender == 'Perempuan' || data.gender == '')
+        && data.city is string
+        && data.city.size() <= 100
+        && data.country is string
+        && data.country.size() <= 100
+        && data.whatsapp is string
+        && data.whatsapp.size() <= 32
+        && data.role is string
+        && (
+          data.role == 'siswa'
+          || data.role == 'guru'
+          || data.role == 'guru_admin'
+          || data.role == 'kepala_sekolah'
+          || data.role == 'admin'
+        )
+        && data.status is string
+        && (
+          data.status == 'active'
+          || data.status == 'pending'
+          || data.status == 'rejected'
+          || data.status == 'suspended'
+        )
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserDirectoryProfileCreate(data, userId) {
+      return isValidUserDirectoryProfileBase(data, userId)
+        && (
+          (data.role == 'siswa' && data.status == 'active')
+          || (
+            (data.role == 'guru' || data.role == 'guru_admin')
+            && data.status == 'pending'
+            && data.whatsapp.size() >= 8
+          )
+        );
+    }
+
+    function isValidTeacherStudentRequestCreate(data, teacherUid, studentUid) {
+      return !data.keys().hasAny(['password'])
+        && data.keys().hasAll([
+          'teacherUid',
+          'studentUid',
+          'studentName',
+          'studentEmail',
+          'studentUsername',
+          'status',
+          'assignedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'teacherUid',
+          'studentUid',
+          'studentName',
+          'studentEmail',
+          'studentUsername',
+          'status',
+          'assignedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.teacherUid is string
+        && isValidId(data.teacherUid)
+        && data.teacherUid == teacherUid
+        && data.studentUid is string
+        && isValidId(data.studentUid)
+        && data.studentUid == studentUid
+        && data.studentUid == request.auth.uid
+        && data.studentName is string
+        && data.studentName.size() <= 120
+        && data.studentEmail is string
+        && data.studentEmail.size() <= 160
+        && data.studentUsername is string
+        && data.studentUsername.size() <= 64
+        && data.status == 'pending'
+        && data.assignedBy is string
+        && data.assignedBy == request.auth.uid
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -782,6 +926,56 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // User Directory Profile (/users/{uid}):
+    // - Owner can read/create/edit own biodata (no plaintext password, role/email/status immutable after create).
+    // - Verified users can read/list ONLY active teacher profiles (for "Pilih Guru Pembimbing").
+    // - Student profiles are readable ONLY by owner, Admin, or teacher with a relation doc.
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (
+        (isSignedIn() && request.auth.uid == uid)
+        || (
+          isVerifiedUser()
+          && resource != null
+          && (existing().role == 'guru' || existing().role == 'guru_admin' || existing().role == 'kepala_sekolah')
+          && existing().status == 'active'
+        )
+        || hasTeacherStudentRelation(uid)
+        || isAdminUser()
+      );
+      allow list: if (
+        isVerifiedUser()
+        && (existing().role == 'guru' || existing().role == 'guru_admin' || existing().role == 'kepala_sekolah')
+        && existing().status == 'active'
+      ) || isAdminUser();
+      allow create: if isSignedIn()
+        && isValidId(uid)
+        && request.auth.uid == uid
+        && isValidUserDirectoryProfileCreate(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(uid)
+        && request.auth.uid == uid
+        && isValidUserDirectoryProfileBase(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().role == existing().role
+        && incoming().status == existing().status
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'username',
+          'displayName',
+          'photoURL',
+          'gender',
+          'city',
+          'country',
+          'whatsapp',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
     // PII Isolation: Private Profile Document
     match /users/{userId}/private/profile {
       allow get: if isOwner(userId) && (resource == null || existing().uid == request.auth.uid);
@@ -1062,14 +1256,42 @@ service cloud.firestore {
         ]);
     }
 
-    // Verified Teacher-Student Relationships (Managed strictly via Admin SDK)
+    // Verified Teacher-Student Relationships:
+    // - Student can request guidance by creating a 'pending' doc for themselves.
+    // - Active teacher can approve ('active'), reject ('rejected'), or remove links directed to them.
     match /teachers/{teacherUid}/students/{studentUid} {
       allow get: if (isOwner(teacherUid) || isOwner(studentUid))
         && isValidId(studentUid)
         && (resource == null || (existing().teacherUid == teacherUid && existing().studentUid == studentUid));
       allow list: if isOwner(teacherUid)
         && existing().teacherUid == teacherUid;
-      allow create, update, delete: if false;
+      allow create: if isOwner(studentUid)
+        && isValidId(teacherUid)
+        && teacherUid != studentUid
+        && isValidTeacherStudentRequestCreate(incoming(), teacherUid, studentUid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(teacherUid)
+        && isActiveTeacher()
+        && isValidId(studentUid)
+        && incoming().teacherUid == existing().teacherUid
+        && incoming().studentUid == existing().studentUid
+        && incoming().assignedBy == existing().assignedBy
+        && incoming().createdAt == existing().createdAt
+        && (incoming().status == 'active' || incoming().status == 'rejected')
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if (
+          isOwner(teacherUid)
+          && isActiveTeacher()
+          && isValidId(studentUid)
+          && existing().teacherUid == teacherUid
+        ) || (
+          isOwner(studentUid)
+          && isValidId(teacherUid)
+          && existing().studentUid == studentUid
+          && existing().status == 'pending'
+        );
     }
 
     // Verified Teacher Class Schedules (Readable by teacher and actively assigned students)
@@ -1145,11 +1367,10 @@ service cloud.firestore {
         && existing().teacherUid == teacherUid;
     }
 
-    // Scoped collectionGroup lookup so verified students can discover ONLY their own active teacher assignments.
+    // Scoped collectionGroup lookup so verified students can discover ONLY their own teacher requests/assignments.
     match /{path=**}/students/{studentUid} {
       allow list: if isVerifiedUser()
-        && existing().studentUid == request.auth.uid
-        && existing().status == 'active';
+        && existing().studentUid == request.auth.uid;
     }
 
     // Write-once App Reviews (No client read/list/update/delete to protect user feedback privacy)

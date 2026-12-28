@@ -40,6 +40,84 @@
       },
       "required": ["uid", "displayName", "email", "photoURL", "createdAt", "updatedAt"]
     },
+    "UserDirectoryProfile": {
+      "title": "User Directory Profile",
+      "description": "Biodata profile for IQRO QURAN users. Active teacher profiles are readable by verified users; student profiles are strictly restricted to owner, admin, and linked teachers. Never stores plaintext passwords.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 36
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "gender": {
+          "type": "string",
+          "enum": ["Laki-laki", "Perempuan", ""]
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "country": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "whatsapp": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "role": {
+          "type": "string",
+          "enum": ["siswa", "guru", "guru_admin", "kepala_sekolah", "admin"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "pending", "rejected", "suspended"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "username",
+        "email",
+        "displayName",
+        "photoURL",
+        "gender",
+        "city",
+        "country",
+        "whatsapp",
+        "role",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "UserRoleRecord": {
       "title": "Verified User Role & Status Record",
       "description": "Server/Admin-authoritative role and account status record used by Firestore rules and Guru Ngaji.",
@@ -167,7 +245,7 @@
         },
         "status": {
           "type": "string",
-          "enum": ["active", "inactive"],
+          "enum": ["pending", "active", "rejected", "inactive"],
           "maxLength": 24
         },
         "assignedBy": {
@@ -729,6 +807,10 @@
     "/users/{userId}/private/profile": {
       "schema": { "$ref": "#/entities/UserPrivateProfile" },
       "description": "Private user PII profile document isolated strictly to its verified owner."
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserDirectoryProfile" },
+      "description": "User biodata profile. Active teacher profiles are readable by verified users; student profiles are private to owner, admin, and linked teachers."
     },
     "/users/{userId}/learningProgress/summary": {
       "schema": { "$ref": "#/entities/LearningProgressSummary" },
