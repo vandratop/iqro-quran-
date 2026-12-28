@@ -74,7 +74,7 @@ export interface AssignedStudentLink {
   studentName: string;
   studentEmail: string;
   studentUsername: string;
-  status: 'active' | 'inactive';
+  status: 'pending' | 'active' | 'rejected' | 'inactive';
   createdAt?: unknown;
 }
 

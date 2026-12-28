@@ -94,6 +94,16 @@ export const RETURN_ROUTE_STORAGE_KEY = 'iqro_return_route';
 export const GOOGLE_REDIRECT_PENDING_KEY = 'iqro_google_redirect_pending_v1';
 export const PENDING_WORKSPACE_FEATURE_KEY = 'iqro_pending_ws_feature';
 
+export const isMobileBrowser = (): boolean => {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const mobileUa = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(ua);
+  const narrowTouch =
+    window.innerWidth <= 768 &&
+    (navigator.maxTouchPoints > 0 || 'ontouchstart' in window);
+  return mobileUa || narrowTouch;
+};
+
 const VALID_WORKSPACE_FEATURES = new Set<WorkspaceFeature>([
   'classroom',
   'meet',
@@ -525,14 +535,33 @@ export const googleWorkspaceSignIn = async (
     );
   }
   const originalHref = prepareRootAuthUrl(options?.returnRoute);
+  const feature = options?.feature;
+  let didRedirect = false;
   try {
     isSigningIn = true;
-    const feature = options?.feature;
     // Main Google login strictly uses basic scopes (openid, email, profile) only.
     // Sensitive Workspace scopes are ONLY requested via requestWorkspaceFeatureAccess(feature).
     const provider = feature
       ? createFeatureGoogleProvider(feature, loginHint, options?.forceConsent ?? true)
       : createBasicGoogleProvider(loginHint, Boolean(options?.forceConsent));
+
+    // Use full-page redirect on mobile browsers to prevent blank /__/auth/handler popups
+    if (!feature && isMobileBrowser()) {
+      try {
+        sessionStorage.setItem(GOOGLE_REDIRECT_PENDING_KEY, '1');
+        sessionStorage.removeItem(PENDING_WORKSPACE_FEATURE_KEY);
+      } catch {
+        // Ignore storage error
+      }
+      didRedirect = true;
+      await signInWithRedirect(auth, provider);
+      throw new WorkspaceAuthError(
+        'auth/redirect-initiated',
+        'Mengalihkan ke halaman login Google...',
+        true
+      );
+    }
+
     const result = await signInWithPopup(auth, provider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) {
@@ -552,9 +581,32 @@ export const googleWorkspaceSignIn = async (
     );
     return { user: result.user, accessToken: credential.accessToken };
   } catch (err: any) {
+    const errCode = getWorkspaceAuthErrorCode(err);
+    if (
+      !feature &&
+      (errCode === 'auth/popup-blocked' ||
+        errCode === 'auth/internal-error' ||
+        (errCode === 'auth/popup-closed-by-user' && isMobileBrowser()))
+    ) {
+      try {
+        sessionStorage.setItem(GOOGLE_REDIRECT_PENDING_KEY, '1');
+        sessionStorage.removeItem(PENDING_WORKSPACE_FEATURE_KEY);
+        didRedirect = true;
+        await signInWithRedirect(auth, createBasicGoogleProvider(loginHint, Boolean(options?.forceConsent)));
+        throw new WorkspaceAuthError(
+          'auth/redirect-initiated',
+          'Mengalihkan ke halaman login Google...',
+          true
+        );
+      } catch (redirErr) {
+        throw mapWorkspaceAuthError(redirErr);
+      }
+    }
     throw mapWorkspaceAuthError(err);
   } finally {
-    restoreAuthUrl(originalHref);
+    if (!didRedirect) {
+      restoreAuthUrl(originalHref);
+    }
     isSigningIn = false;
   }
 };
