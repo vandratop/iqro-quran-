@@ -652,6 +652,302 @@ async function runTests() {
     passed++;
   }
 
+  // 23. Same-Origin Firebase Proxy Rewrites & Runtime authDomain Override
+  {
+    const vercelParsed = JSON.parse(fs.readFileSync(path.join(root, 'vercel.json'), 'utf8')) as {
+      rewrites?: { source: string; destination: string }[];
+    };
+    const rewrites = vercelParsed.rewrites || [];
+    const authRewrite = rewrites.find((r) => r.source === '/__/auth/:path*');
+    const fbRewrite = rewrites.find((r) => r.source === '/__/firebase/:path*');
+    assert.ok(authRewrite, 'vercel.json must rewrite /__/auth/:path*');
+    assert.equal(
+      authRewrite?.destination,
+      'https://gen-lang-client-0034257006.firebaseapp.com/__/auth/:path*'
+    );
+    assert.ok(fbRewrite, 'vercel.json must rewrite /__/firebase/:path*');
+    assert.equal(
+      fbRewrite?.destination,
+      'https://gen-lang-client-0034257006.firebaseapp.com/__/firebase/:path*'
+    );
+
+    const { resolveRuntimeFirebaseConfig } = await import('../services/firebase.js');
+    const baseCfg = { authDomain: 'gen-lang-client-0034257006.firebaseapp.com', projectId: 'test' };
+    assert.equal(
+      resolveRuntimeFirebaseConfig(baseCfg, 'www.iqroquran.online').authDomain,
+      'www.iqroquran.online'
+    );
+    assert.equal(
+      resolveRuntimeFirebaseConfig(baseCfg, 'iqroquran.online').authDomain,
+      'iqroquran.online'
+    );
+    assert.equal(
+      resolveRuntimeFirebaseConfig(baseCfg, 'ais-dev-example.run.app').authDomain,
+      'gen-lang-client-0034257006.firebaseapp.com'
+    );
+
+    console.log('✓ 23. Same-origin /__/auth and /__/firebase rewrites + runtime authDomain override verified');
+    passed++;
+  }
+
+  // 24. EN Locale Strings & Dynamic Translation Key State in Login.tsx
+  {
+    const { enStrings } = await import('../locales/en.js');
+    assert.match(enStrings.regProfileSaveError, /Account created/i);
+    assert.match(enStrings.regTeacherPendingSuccess, /Registration submitted/i);
+    assert.match(enStrings.gnErrorPermissionDenied, /Only active verified teachers/i);
+
+    const loginSrc = fs.readFileSync(path.join(root, 'pages', 'Login.tsx'), 'utf8');
+    assert.ok(loginSrc.includes('authSuccessKey'), 'Login.tsx must track authSuccessKey for live language switching');
+    assert.ok(loginSrc.includes('syncUserProfileViaBackend'), 'Login.tsx must fall back to verified backend profile sync');
+    console.log('✓ 24. EN strings verified and Login.tsx re-translates status alerts dynamically');
+    passed++;
+  }
+
+  // 25. Backend Shared Links Authorization & Validation + Unauth/Forbidden HTTP Checks
+  {
+    const {
+      canManageSharedLinksRole,
+      validateSharedLinkPayload,
+      normalizeProfileSyncPayload,
+      handleAuthSharedLinks,
+      handleAuthSyncProfile,
+    } = await import('../api/_accountCore.js');
+
+    assert.equal(canManageSharedLinksRole('guru_admin', 'active'), true);
+    assert.equal(canManageSharedLinksRole('kepala_sekolah', 'active'), true);
+    assert.equal(canManageSharedLinksRole('siswa', 'active'), false);
+    assert.equal(canManageSharedLinksRole('guru_admin', 'suspended'), false);
+
+    assert.equal(
+      validateSharedLinkPayload({ kind: 'classroom', title: 'Kelas A', externalUrl: 'https://classroom.google.com/c/123' }).ok,
+      true
+    );
+    assert.equal(
+      validateSharedLinkPayload({ kind: 'classroom', title: 'Kelas A', externalUrl: 'javascript:alert(1)' }).ok,
+      false
+    );
+    assert.equal(
+      validateSharedLinkPayload({ kind: 'classroom', title: 'Kelas A', externalUrl: 'http://insecure.example' }).ok,
+      false
+    );
+    assert.equal(
+      validateSharedLinkPayload({ kind: 'invalid', title: 'Kelas A', externalUrl: '' }).ok,
+      false
+    );
+    assert.equal(
+      validateSharedLinkPayload({ kind: 'meet', title: '   ', externalUrl: 'https://meet.google.com/abc' }).ok,
+      false
+    );
+
+    const teacherCreate = normalizeProfileSyncPayload(
+      {
+        username: 'Ustadz_Baru',
+        gender: 'Laki-laki',
+        city: 'Bandung',
+        country: 'Indonesia',
+        whatsapp: '+628123456789',
+        role: 'guru_admin',
+        status: 'active', // attempt to self-escalate must be ignored!
+        password: 'should-never-be-stored',
+      },
+      { uid: 'u1', username: 'Ustadz_Baru', email: 'u1@example.com' },
+      false
+    );
+    assert.equal(teacherCreate.ok, true);
+    if (teacherCreate.ok) {
+      assert.equal(teacherCreate.data.role, 'guru_admin');
+      assert.equal(teacherCreate.data.status, 'pending', 'Self-registered teachers must always start pending');
+      assert.equal('password' in teacherCreate.data, false, 'No plaintext password allowed');
+    }
+
+    const teacherUpdate = normalizeProfileSyncPayload(
+      {
+        username: 'Ustadz_Baru',
+        gender: 'Laki-laki',
+        city: 'Jakarta',
+        country: 'Indonesia',
+        role: 'kepala_sekolah', // attempt to escalate on update must be dropped!
+        status: 'active',
+      },
+      { uid: 'u1', username: 'Ustadz_Baru', email: 'u1@example.com' },
+      true
+    );
+    assert.equal(teacherUpdate.ok, true);
+    if (teacherUpdate.ok) {
+      assert.equal('role' in teacherUpdate.data, false, 'Role must remain immutable on update');
+      assert.equal('status' in teacherUpdate.data, false, 'Status must remain immutable on update');
+      assert.equal('email' in teacherUpdate.data, false, 'Email must remain immutable on update');
+    }
+
+    // Unauthenticated HTTP calls must return 401
+    const unauthLinksRes = createMockResponse();
+    await handleAuthSharedLinks(
+      { method: 'POST', url: '/api/auth/shared-links', headers: {}, body: {}, socket: { remoteAddress: '127.0.0.91' } },
+      unauthLinksRes
+    );
+    assert.equal(unauthLinksRes.statusCode, 401);
+
+    const unauthProfileRes = createMockResponse();
+    await handleAuthSyncProfile(
+      { method: 'POST', url: '/api/auth/sync-profile', headers: {}, body: {}, socket: { remoteAddress: '127.0.0.92' } },
+      unauthProfileRes
+    );
+    assert.equal(unauthProfileRes.statusCode, 401);
+
+    console.log('✓ 25. Backend shared-links & profile-sync RBAC, URL validation, immutability, and 401 guards verified');
+    passed++;
+  }
+
+  // 26. Teacher Active Status Evaluation & Unverified Email Reason
+  {
+    const { evaluateTeacherStatus } = await import('../utils/teacherAuth.js');
+    assert.equal(
+      evaluateTeacherStatus({ role: 'guru', status: 'aktif', emailVerified: true }).isActiveTeacher,
+      true
+    );
+    assert.equal(
+      evaluateTeacherStatus({ role: 'guru_admin', status: 'active', emailVerified: true }).isActiveTeacher,
+      true
+    );
+    assert.equal(
+      evaluateTeacherStatus({ role: 'ustadz', status: 'active', emailVerified: true }).isActiveTeacher,
+      true
+    );
+    const unverified = evaluateTeacherStatus({
+      role: 'guru_admin',
+      status: 'active',
+      emailVerified: false,
+    });
+    assert.equal(unverified.isActiveTeacher, false);
+    assert.equal(unverified.reason, 'EMAIL_NOT_VERIFIED');
+    assert.equal(
+      evaluateTeacherStatus({ role: 'siswa', status: 'active', emailVerified: true }).reason,
+      'NOT_TEACHER'
+    );
+    assert.equal(
+      evaluateTeacherStatus({ role: 'guru', status: 'pending', emailVerified: true }).reason,
+      'INACTIVE'
+    );
+
+    console.log('✓ 26. evaluateTeacherStatus handles dual roles/statuses and EMAIL_NOT_VERIFIED');
+    passed++;
+  }
+
+  // 27. Female Photo Protection, Gender Matching, Photo Sanitizer & i18n
+  {
+    const {
+      canViewerSeeTeacherPhoto,
+      canStudentSelectTeacher,
+      sanitizePhotoUrlValue,
+    } = await import('../services/userProfileService.js');
+    const { getProfileStrings } = await import('../i18n/profileTeacherI18n.js');
+
+    // Photo protection: female teacher photo hidden from male & unset viewers
+    assert.equal(canViewerSeeTeacherPhoto('Laki-laki', 'Perempuan'), false);
+    assert.equal(canViewerSeeTeacherPhoto('male', 'female'), false);
+    assert.equal(canViewerSeeTeacherPhoto('', 'Perempuan'), false);
+    assert.equal(canViewerSeeTeacherPhoto('Perempuan', 'Perempuan'), true);
+    assert.equal(canViewerSeeTeacherPhoto('Laki-laki', 'Laki-laki'), true);
+    assert.equal(canViewerSeeTeacherPhoto('Perempuan', 'Laki-laki'), true);
+
+    // Gender matching: male->male only, female->female only
+    assert.equal(canStudentSelectTeacher('Laki-laki', 'Laki-laki').allowed, true);
+    assert.equal(canStudentSelectTeacher('Laki-laki', 'Perempuan').reason, 'MISMATCH_MALE');
+    assert.equal(canStudentSelectTeacher('Perempuan', 'Perempuan').allowed, true);
+    assert.equal(canStudentSelectTeacher('Perempuan', 'Laki-laki').reason, 'MISMATCH_FEMALE');
+    assert.equal(canStudentSelectTeacher('', 'Laki-laki').reason, 'GENDER_REQUIRED');
+
+    // Photo sanitizer: allow https & JPEG/PNG/WebP data URLs, block SVG/javascript
+    assert.equal(
+      sanitizePhotoUrlValue('https://example.com/avatar.jpg'),
+      'https://example.com/avatar.jpg'
+    );
+    const jpegData = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+    assert.equal(sanitizePhotoUrlValue(jpegData), jpegData);
+    assert.equal(sanitizePhotoUrlValue('data:image/svg+xml;base64,PHN2Zz4='), '');
+    assert.equal(sanitizePhotoUrlValue('javascript:alert(1)'), '');
+
+    // i18n default EN & exact ID protected photo string
+    assert.equal(getProfileStrings('zz').saveChanges, 'Save Changes');
+    assert.equal(
+      getProfileStrings('id').protectedFemalePhoto,
+      'Mohon maaf foto profil di proteksi untuk kaum Adam (pria)'
+    );
+
+    console.log('✓ 27. Female photo protection, gender matching, photo sanitizer, and profile i18n verified');
+    passed++;
+  }
+
+  // 28. Updated firestore.rules & Backend Profile Sync Teacher Fields + Photo XSS Guard
+  {
+    const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
+    assert.ok(
+      rules.includes('get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in'),
+      'isActiveTeacher must check users/{uid} fallback alongside userRoles/{uid}'
+    );
+    assert.ok(
+      rules.includes('function isValidPhotoUrl(url)'),
+      'firestore.rules must validate photoURL format strictly'
+    );
+    assert.ok(
+      rules.includes('match /teacherRatings/{ratingId}'),
+      'firestore.rules must protect teacherRatings collection'
+    );
+    assert.ok(
+      rules.includes('incoming().studentUid == request.auth.uid'),
+      'teacherRatings must enforce studentUid == request.auth.uid'
+    );
+
+    const { normalizeProfileSyncPayload } = await import('../api/_accountCore.js');
+    const safeJpeg = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+    const updated = normalizeProfileSyncPayload(
+      {
+        username: 'Ustadz_A',
+        gender: 'male',
+        photoURL: safeJpeg,
+        city: 'Jakarta',
+        country: 'Indonesia',
+        lastEducation: 'S1 Pendidikan Agama',
+        hasCertificate: 'yes',
+        certificateInstitution: 'LPTQ',
+        teachingExperiences: Array.from({ length: 25 }, (_, i) => ({
+          placeType: 'TPA',
+          institution: `Inst ${i}`,
+        })),
+        teachingMode: 'both',
+        teachingSchedules: [{ mode: 'Online', day: 'Monday', timeSlot: '18:30 - 20:00' }],
+        role: 'admin',
+        status: 'active',
+      },
+      { uid: 't1', username: 'Ustadz_A', email: 't1@example.com' },
+      true
+    );
+    assert.equal(updated.ok, true);
+    if (updated.ok) {
+      assert.equal(updated.data.photoURL, safeJpeg);
+      assert.equal((updated.data.teachingExperiences as unknown[]).length, 20, 'Max 20 teaching experience rows');
+      assert.equal('role' in updated.data, false, 'Role must remain immutable');
+      assert.equal('status' in updated.data, false, 'Status must remain immutable');
+    }
+
+    const svgBlocked = normalizeProfileSyncPayload(
+      {
+        username: 'Ustadz_A',
+        photoURL: 'data:image/svg+xml;base64,PHN2Zz4=',
+      },
+      { uid: 't1', username: 'Ustadz_A', email: 't1@example.com' },
+      true
+    );
+    assert.equal(svgBlocked.ok, true);
+    if (svgBlocked.ok) {
+      assert.equal(svgBlocked.data.photoURL, '', 'SVG data URLs must be rejected');
+    }
+
+    console.log('✓ 28. Updated firestore.rules (dual teacher lookup, teacherRatings, photo guard) & backend sync verified');
+    passed++;
+  }
+
   console.log(`\nALL ${passed} SECURITY & MULTI-DEVICE SYNC VERIFICATIONS PASSED.`);
 }
 
