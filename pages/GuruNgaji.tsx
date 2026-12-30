@@ -248,7 +248,11 @@ const GuruNgaji: React.FC = () => {
     .trim()
     .toLowerCase();
   const isTeacherOrPrincipal =
-    TEACHER_ROLES.has(resolvedRole) || Boolean(teacherCheck?.isActiveTeacher);
+    TEACHER_ROLES.has(resolvedRole) ||
+    Boolean(teacherCheck?.isActiveTeacher) ||
+    (Boolean(teacherCheck?.role) &&
+      TEACHER_ROLES.has(teacherCheck.role) &&
+      (teacherCheck.status === 'active' || teacherCheck.status === 'aktif'));
 
   // Firestore-backed Shared Links State (Tabs 1–6)
   const [sharedLinks, setSharedLinks] = useState<GuruNgajiSharedLink[]>([]);
@@ -392,6 +396,7 @@ const GuruNgaji: React.FC = () => {
       await refreshAccount();
       const fbUser = activeGoogleUser || null;
       if (fbUser) {
+        await fbUser.getIdToken(true).catch(() => null);
         const [freshCheck, freshProfile] = await Promise.all([
           checkIsActiveTeacher(fbUser, true),
           getUserProfile(fbUser.uid, true).catch(() => null),
@@ -400,7 +405,11 @@ const GuruNgaji: React.FC = () => {
         if (freshProfile) {
           setViewerGender(freshProfile.gender || '');
         }
-        if (freshCheck.isActiveTeacher) {
+        const dbActiveTeacher =
+          freshCheck.isActiveTeacher ||
+          (TEACHER_ROLES.has(freshCheck.role) &&
+            (freshCheck.status === 'active' || freshCheck.status === 'aktif'));
+        if (dbActiveTeacher) {
           setStatusSuccess(pt.statusRefreshedActive);
         } else if (freshCheck.reason === 'EMAIL_NOT_VERIFIED') {
           setStatusError(pt.emailNotVerifiedTeacher);
@@ -622,7 +631,7 @@ const GuruNgaji: React.FC = () => {
 
     setLinkSaving(true);
     try {
-      const saved = await saveTeacherSharedLink({
+      const linkPayload = {
         teacherUid: writerUid,
         linkId: editingLinkId || undefined,
         kind: activeLinkKind,
@@ -634,7 +643,20 @@ const GuruNgaji: React.FC = () => {
         eventDate: activeLinkKind === 'calendar' ? linkEventDate : '',
         startTime: activeLinkKind === 'calendar' ? linkStartTime : '',
         endTime: activeLinkKind === 'calendar' ? linkEndTime : '',
-      });
+      };
+
+      let saved: GuruNgajiSharedLink;
+      try {
+        saved = await saveTeacherSharedLink(linkPayload);
+      } catch (firstErr) {
+        const firstMsg = firstErr instanceof Error ? firstErr.message : '';
+        if ((firstMsg === 'PERMISSION_DENIED' || /permission/i.test(firstMsg)) && firebaseUser) {
+          await firebaseUser.getIdToken(true).catch(() => null);
+          saved = await saveTeacherSharedLink(linkPayload);
+        } else {
+          throw firstErr;
+        }
+      }
 
       const historyKind = mapSharedLinkKindToHistoryKind(activeLinkKind);
       if (historyKind) {
@@ -663,8 +685,11 @@ const GuruNgaji: React.FC = () => {
       } else if (msg === 'TITLE_REQUIRED') {
         setStatusError(tr('gnTitleRequired'));
       } else if (msg === 'PERMISSION_DENIED' || /permission/i.test(msg)) {
+        const activeInDb =
+          TEACHER_ROLES.has(teacherCheck?.role || '') &&
+          (teacherCheck?.status === 'active' || teacherCheck?.status === 'aktif');
         setStatusError(
-          teacherCheck?.reason === 'EMAIL_NOT_VERIFIED'
+          !activeInDb && teacherCheck?.reason === 'EMAIL_NOT_VERIFIED'
             ? pt.emailNotVerifiedTeacher
             : pt.onlyActiveTeacher
         );

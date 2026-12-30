@@ -26,7 +26,10 @@ import { useFirebase } from '../contexts/FirebaseContext';
 import { useUserAccount } from '../contexts/UserAccountContext';
 import { getProfileStrings } from '../i18n/profileTeacherI18n';
 import TeacherDirectory from '../components/TeacherDirectory';
-import { syncUserProfileViaBackend } from '../services/accountAuthService';
+import {
+  getInMemoryUserToken,
+  syncUserProfileViaBackend,
+} from '../services/accountAuthService';
 import {
   compressAvatarFileToDataUrl,
   COUNTRY_OPTIONS,
@@ -257,58 +260,76 @@ const Profile: React.FC = () => {
         : {};
 
       let saved = false;
-      if (firebaseUser?.uid) {
-        try {
-          if (profile) {
-            await updateOwnUserProfile(firebaseUser.uid, {
+      let firestoreErr: unknown = null;
+      const basePatch = {
+        username: cleanUsername,
+        displayName: cleanDisplayName,
+        photoURL: photoURL || '',
+        gender: gender || '',
+        city: cleanCity,
+        country: cleanCountry,
+        whatsapp: cleanWhatsapp,
+        ...teacherPatch,
+      };
+
+      const saveDirectToFirestore = async () => {
+        if (!firebaseUser?.uid) return;
+        if (profile) {
+          await updateOwnUserProfile(firebaseUser.uid, basePatch);
+        } else {
+          const safeRole =
+            effectiveAccountRole === 'guru_admin' ||
+            (effectiveAccountRole as string) === 'guru' ||
+            (effectiveAccountRole as string) === 'ustadz' ||
+            (effectiveAccountRole as string) === 'ustadzah' ||
+            (effectiveAccountRole as string) === 'teacher' ||
+            (effectiveAccountRole as string) === 'kepala_sekolah' ||
+            (effectiveAccountRole as string) === 'admin'
+              ? 'guru_admin'
+              : 'siswa';
+          try {
+            const created = await createUserProfile({
+              uid: firebaseUser.uid,
               username: cleanUsername,
+              email: authEmail || '',
               displayName: cleanDisplayName,
-              photoURL,
-              gender,
+              photoURL: photoURL || '',
+              gender: gender || '',
               city: cleanCity,
               country: cleanCountry,
               whatsapp: cleanWhatsapp,
-              ...teacherPatch,
+              role: safeRole,
             });
-          } else {
-            const safeRole =
-              effectiveAccountRole === 'guru_admin' ||
-              (effectiveAccountRole as string) === 'guru'
-                ? 'guru_admin'
-                : 'siswa';
+            if (isTeacherProfile) {
+              await updateOwnUserProfile(firebaseUser.uid, teacherPatch);
+            }
+            setProfile(created);
+          } catch (createErr) {
+            console.warn('[Profile] createUserProfile failed, retrying merge update:', createErr);
+            await updateOwnUserProfile(firebaseUser.uid, basePatch);
+          }
+        }
+      };
+
+      if (firebaseUser?.uid) {
+        try {
+          await saveDirectToFirestore();
+          saved = true;
+        } catch (err) {
+          firestoreErr = err;
+          console.error('[Profile] Direct Firestore save failed:', err);
+          const errCode = (err as { code?: string })?.code || '';
+          if (errCode === 'permission-denied') {
             try {
-              const created = await createUserProfile({
-                uid: firebaseUser.uid,
-                username: cleanUsername,
-                email: authEmail,
-                displayName: cleanDisplayName,
-                photoURL,
-                gender,
-                city: cleanCity,
-                country: cleanCountry,
-                whatsapp: cleanWhatsapp,
-                role: safeRole,
-              });
-              if (isTeacherProfile) {
-                await updateOwnUserProfile(firebaseUser.uid, teacherPatch);
-              }
-              setProfile(created);
-            } catch {
-              await updateOwnUserProfile(firebaseUser.uid, {
-                username: cleanUsername,
-                displayName: cleanDisplayName,
-                photoURL,
-                gender,
-                city: cleanCity,
-                country: cleanCountry,
-                whatsapp: cleanWhatsapp,
-                ...teacherPatch,
-              });
+              await firebaseUser.getIdToken(true);
+              await saveDirectToFirestore();
+              saved = true;
+              firestoreErr = null;
+            } catch (retryErr) {
+              firestoreErr = retryErr;
+              console.error('[Profile] Firestore retry after token refresh failed:', retryErr);
             }
           }
-          saved = true;
-        } catch {
-          // Fall back to verified backend profile sync below
         }
       }
 
@@ -316,27 +337,39 @@ const Profile: React.FC = () => {
         const fbToken = firebaseUser
           ? await firebaseUser.getIdToken().catch(() => null)
           : null;
-        await syncUserProfileViaBackend(
-          {
-            username: cleanUsername,
-            displayName: cleanDisplayName,
-            photoURL,
-            gender,
-            city: cleanCity,
-            country: cleanCountry,
-            whatsapp: cleanWhatsapp,
-            role: isTeacherProfile ? 'guru_admin' : 'siswa',
-            ...teacherPatch,
-            firebaseIdToken: fbToken,
-          },
-          fbToken
-        );
+        const backendToken = fbToken || getInMemoryUserToken();
+        if (backendToken) {
+          try {
+            await syncUserProfileViaBackend(
+              {
+                ...basePatch,
+                role: isTeacherProfile ? 'guru_admin' : 'siswa',
+                firebaseIdToken: fbToken,
+              },
+              backendToken
+            );
+            saved = true;
+          } catch (backendErr) {
+            console.error('[Profile] Backend syncUserProfile failed:', backendErr);
+            if (!firestoreErr) {
+              throw backendErr;
+            }
+          }
+        }
+        if (!saved) {
+          throw firestoreErr || new Error('AUTH_REQUIRED');
+        }
       }
 
       await loadProfileData();
       setSuccessMsg(pt.saveSuccess);
-    } catch {
-      setErrorMsg(pt.saveError);
+    } catch (err) {
+      console.error('[Profile] handleSaveProfile failed:', err);
+      const fbErr = err as { code?: string; message?: string };
+      const detail = fbErr?.code
+        ? `${fbErr.code}${fbErr.message ? `: ${fbErr.message}` : ''}`
+        : fbErr?.message || '';
+      setErrorMsg(detail ? `${pt.saveError} (${detail})` : pt.saveError);
     } finally {
       setSaving(false);
     }
