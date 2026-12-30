@@ -28,7 +28,7 @@ export interface StoredUserAccount {
   email: string;
   emailLower: string;
   displayName?: string;
-  authProvider: 'local' | 'google';
+  authProvider: 'local' | 'google' | 'facebook';
   firebaseUid?: string;
   passwordHash?: string;
   passwordSalt?: string;
@@ -44,7 +44,7 @@ export interface PublicUserAccount {
   username: string;
   email: string;
   displayName?: string;
-  authProvider: 'local' | 'google';
+  authProvider: 'local' | 'google' | 'facebook';
   firebaseUid?: string;
   role: IqroUserRole;
   status: IqroUserStatus;
@@ -498,7 +498,12 @@ async function hydrateStoreFromFirestoreAdmin(): Promise<AccountStoreData> {
         email: String(d.email),
         emailLower: String(d.emailLower || d.email).toLowerCase(),
         ...(d.displayName ? { displayName: String(d.displayName) } : {}),
-        authProvider: d.authProvider === 'google' ? 'google' : 'local',
+        authProvider:
+          d.authProvider === 'google'
+            ? 'google'
+            : d.authProvider === 'facebook'
+            ? 'facebook'
+            : 'local',
         ...(d.firebaseUid ? { firebaseUid: String(d.firebaseUid) } : {}),
         ...(d.passwordHash ? { passwordHash: String(d.passwordHash) } : {}),
         ...(d.passwordSalt ? { passwordSalt: String(d.passwordSalt) } : {}),
@@ -551,7 +556,12 @@ async function hydrateStoreFromFirestoreAdmin(): Promise<AccountStoreData> {
         ...(typeof r.displayName === 'string' && r.displayName
           ? { displayName: r.displayName }
           : {}),
-        authProvider: r.authProvider === 'local' ? 'local' : 'google',
+        authProvider:
+          r.authProvider === 'local'
+            ? 'local'
+            : r.authProvider === 'facebook'
+            ? 'facebook'
+            : 'google',
         firebaseUid: uid,
         role: VALID_ROLES.includes(r.role as IqroUserRole)
           ? (r.role as IqroUserRole)
