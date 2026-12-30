@@ -87,6 +87,16 @@ export async function checkIsActiveTeacher(
     };
   }
 
+  let emailVerified = Boolean(user.emailVerified);
+  if (forceServer || !emailVerified) {
+    try {
+      await user.getIdToken(true);
+      emailVerified = Boolean(user.emailVerified);
+    } catch {
+      // Keep current emailVerified value if token refresh fails offline
+    }
+  }
+
   const readDoc = forceServer ? getDocFromServer : getDoc;
   let role = '';
   let status = '';
@@ -102,22 +112,29 @@ export async function checkIsActiveTeacher(
     // Fall back cleanly to users/{uid}
   }
 
-  if (!role || !status) {
+  const roleSnapIsActiveTeacher =
+    TEACHER_ROLES.has(role) && (status === 'active' || status === 'aktif');
+
+  if (!roleSnapIsActiveTeacher) {
     try {
       const userSnap = await readDoc(doc(db, 'users', user.uid));
       if (userSnap.exists()) {
         const data = userSnap.data();
-        if (!role) role = String(data.role || '').trim().toLowerCase();
-        if (!status) status = String(data.status || '').trim().toLowerCase();
+        const uRole = String(data.role || '').trim().toLowerCase();
+        const uStatus = String(data.status || '').trim().toLowerCase();
+        const uIsActiveTeacher =
+          TEACHER_ROLES.has(uRole) && (uStatus === 'active' || uStatus === 'aktif');
+        if (uIsActiveTeacher || !role) role = uRole;
+        if (uIsActiveTeacher || !status) status = uStatus;
       }
     } catch {
-      // Leave default empty role/status
+      // Leave existing role/status values
     }
   }
 
   return evaluateTeacherStatus({
     role,
     status,
-    emailVerified: user.emailVerified,
+    emailVerified,
   });
 }
