@@ -1082,6 +1082,61 @@ async function runTests() {
     passed++;
   }
 
+  // 31. Clean BrowserRouter URLs, Dynamic SEO + Sitemap/Robots, and Facebook Login Support
+  {
+    const appSrc = fs.readFileSync(path.join(root, 'App.tsx'), 'utf8');
+    assert.ok(appSrc.includes('BrowserRouter'), 'App.tsx must use BrowserRouter for clean URLs');
+    assert.equal(appSrc.includes('HashRouter'), false, 'App.tsx must not use HashRouter');
+    assert.ok(appSrc.includes('LegacyHashRedirect'), 'App.tsx must redirect legacy #/ links cleanly');
+    assert.ok(appSrc.includes('<RouteSEO />'), 'App.tsx must mount RouteSEO');
+
+    const vercelParsed = JSON.parse(fs.readFileSync(path.join(root, 'vercel.json'), 'utf8')) as {
+      rewrites?: { source: string; destination: string }[];
+      headers?: { headers?: { key: string; value: string }[] }[];
+    };
+    const rewrites = vercelParsed.rewrites || [];
+    assert.ok(
+      rewrites.some((r) => r.destination === '/index.html'),
+      'vercel.json must include SPA rewrite to /index.html'
+    );
+    const cspValue = (vercelParsed.headers || [])
+      .flatMap((h) => h.headers || [])
+      .find((h) => h.key.toLowerCase() === 'content-security-policy')?.value || '';
+    assert.ok(
+      cspValue.includes('https://www.facebook.com') && cspValue.includes('https://graph.facebook.com'),
+      'vercel.json CSP connect-src must allow Facebook domains'
+    );
+
+    const pageSeoSrc = fs.readFileSync(path.join(root, 'components', 'PageSEO.tsx'), 'utf8');
+    assert.ok(pageSeoSrc.includes('https://www.iqroquran.online'), 'PageSEO must use canonical iqroquran.online origin');
+    const routeSeoSrc = fs.readFileSync(path.join(root, 'components', 'RouteSEO.tsx'), 'utf8');
+    assert.ok(routeSeoSrc.includes('/mushaf') && routeSeoSrc.includes('/guru-ngaji') && routeSeoSrc.includes('/doa'), 'RouteSEO must cover core clean routes');
+
+    const robotsTxt = fs.readFileSync(path.join(root, 'public', 'robots.txt'), 'utf8');
+    assert.ok(robotsTxt.includes('https://www.iqroquran.online/sitemap.xml'), 'robots.txt must point to sitemap.xml');
+    const sitemapXml = fs.readFileSync(path.join(root, 'public', 'sitemap.xml'), 'utf8');
+    assert.ok(sitemapXml.includes('<loc>https://www.iqroquran.online/mushaf</loc>'), 'sitemap.xml must list clean /mushaf URL');
+    assert.equal(sitemapXml.includes('/#/'), false, 'sitemap.xml must not contain hash URLs');
+
+    const indexHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+    assert.ok(indexHtml.includes('rel="canonical"') && indexHtml.includes('https://www.iqroquran.online/'), 'index.html must include canonical URL');
+
+    const fbSvcSrc = fs.readFileSync(path.join(root, 'services', 'firebase.ts'), 'utf8');
+    assert.ok(fbSvcSrc.includes('FacebookAuthProvider'), 'services/firebase.ts must import FacebookAuthProvider');
+    assert.ok(fbSvcSrc.includes('export async function signInWithFacebook'), 'services/firebase.ts must export signInWithFacebook');
+    assert.ok(fbSvcSrc.includes("provider: 'facebook'"), 'services/firebase.ts must persist provider: facebook');
+
+    const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
+    assert.ok(rules.includes("'facebook'"), 'firestore.rules must allow facebook authProvider/provider');
+
+    const loginSrc = fs.readFileSync(path.join(root, 'pages', 'Login.tsx'), 'utf8');
+    assert.ok(loginSrc.includes('#1877F2'), 'Login.tsx must style Facebook button with #1877F2');
+    assert.ok(loginSrc.includes('Lanjutkan dengan Facebook') && loginSrc.includes('Sign in with Facebook'), 'Login.tsx must display localized Facebook button copy');
+
+    console.log('✓ 31. Clean BrowserRouter URLs, dynamic SEO/robots/sitemap, Facebook Auth rules & Login button verified');
+    passed++;
+  }
+
   console.log(`\nALL ${passed} SECURITY & MULTI-DEVICE SYNC VERIFICATIONS PASSED.`);
 }
 
