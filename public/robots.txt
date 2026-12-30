@@ -1,4 +1,8 @@
 User-agent: *
 Allow: /
+Disallow: /admin/
+Disallow: /iqro-admin-users
+Disallow: /iqro-sign-in
+Disallow: /profil
 
-Sitemap: https://iqroquran.online/sitemap.xml
+Sitemap: https://www.iqroquran.online/sitemap.xml
