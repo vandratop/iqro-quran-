@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import { HashRouter, Routes, Route, useLocation, useNavigate, Link, Navigate, Outlet } from 'react-router-dom';
 import { HomeIcon, BookOpen, Mic, Headphones, BookHeart, Menu, X, Cog, Bookmark, Mail, Heart, HeartHandshake, ShieldCheck, FileText, HelpCircle, Users, Accessibility, Award, Download, BarChart3, GraduationCap, ChevronDown, Music, Tv, Globe, Sparkles, LogIn } from 'lucide-react'; // Import icons
 
@@ -35,22 +35,24 @@ import PopupEntry from './pages/PopupEntry';
 import FamilyPrayerPopup from './components/ui/FamilyPrayerPopup';
 import SetoranBerhadiah from './pages/SetoranBerhadiah'; // Import new SetoranBerhadiah page
 import CertificatePage from './pages/CertificatePage'; // NEW IMPORT
-import AdminStats from './pages/AdminStats';
-import AdminLogin from './pages/AdminLogin';
 import Donation from './pages/Donation';
 import ProgresBelajar from './pages/ProgresBelajar';
-import GuruNgaji from './pages/GuruNgaji';
-import Profile from './pages/Profile';
-import IqroSignIn from './pages/IqroSignIn';
-import IqroAdminUsers from './pages/IqroAdminUsers';
 import Review from './pages/Review';
 import AiLab from './pages/AiLab';
-import Makhraj3D from './pages/Makhraj3D';
 import HijaiyahPage from './pages/HijaiyahPage';
 import OfflineIndicator from './components/ui/OfflineIndicator';
 import MenuGuideModal, { MenuGuideTab } from './components/ui/MenuGuideModal';
 import AskIqdSvgIcon from './components/ui/AskIqdIcon';
 import TtsSetupModal from './components/ui/TtsSetupModal';
+import PageLoader from './components/ui/PageLoader';
+
+const Makhraj3D = React.lazy(() => import('./pages/Makhraj3D'));
+const GuruNgaji = React.lazy(() => import('./pages/GuruNgaji'));
+const Profile = React.lazy(() => import('./pages/Profile'));
+const IqroSignIn = React.lazy(() => import('./pages/IqroSignIn'));
+const IqroAdminUsers = React.lazy(() => import('./pages/IqroAdminUsers'));
+const AdminStats = React.lazy(() => import('./pages/AdminStats'));
+const AdminLogin = React.lazy(() => import('./pages/AdminLogin'));
 
 // Custom Emoji Icon component for 🗣️
 const SpeakingHeadIcon: React.FC<{ className?: string }> = ({ className }) => (
@@ -265,58 +267,63 @@ const AppRoutes: React.FC = () => {
 
   if (isPrivateAdminRoute) {
     return (
-      <Routes>
-        <Route path="/iqro-sign-in" element={<IqroSignIn />} />
-        <Route path="/iqro-admin-users" element={<IqroAdminUsers />} />
-      </Routes>
+      <Suspense fallback={<PageLoader />}>
+        <Routes>
+          <Route path="/iqro-sign-in" element={<IqroSignIn />} />
+          <Route path="/iqro-admin-users" element={<IqroAdminUsers />} />
+        </Routes>
+      </Suspense>
     );
   }
 
   return (
     <div className="h-full">
-      <Routes>
-        <Route element={<MainLayout isLoggedIn={isLoggedIn} handleLogout={handleLogout} />}>
-          <Route path="/" element={<Dashboard />} />
-          <Route path="/login" element={<Login onLogin={handleLogin} />} />
-          <Route path="/mushaf" element={<Mushaf />} />
-          <Route path="/surah/:number" element={<SurahDetail />} />
-          <Route path="/juz/:number" element={<JuzDetail />} />
-          <Route path="/iqro" element={<Iqro />} />
-          <Route path="/iqro/hijaiyah" element={<HijaiyahPage />} />
-          <Route path="/iqro/makhraj-3d" element={<Makhraj3D />} />
-          <Route path="/iqro/:levelNumber" element={<IqroDetail />} />
-          <Route path="/iqro/:levelNumber/certificate" element={<CertificatePage />} />
-          <Route path="/iqro/:levelNumber/certificate/:score" element={<CertificatePage />} />
-          <Route path="/murotal" element={<Murotal />} />
-          <Route path="/tafsir" element={<Tafsir />} />
-          <Route path="/doa" element={<DoaPage />} />
-          <Route path="/rekam" element={<Rekam />} />
-          <Route path="/ai-lab" element={<AiLab />} />
-          <Route path="/makhraj-3d" element={<Makhraj3D />} />
-          <Route path="/setoran-berhadiah" element={<SetoranBerhadiah />} /> {/* NEW ROUTE */}
-          <Route path="/progres-belajar" element={<ProgresBelajar />} />
-          <Route path="/guru-ngaji" element={<GuruNgaji />} />
-          <Route path="/profil" element={<Profile />} />
-          <Route path="/bookmarks" element={<Bookmarks />} />
-          <Route path="/privacy" element={<PrivacyPolicy />} />
-          <Route path="/terms" element={<TermsOfService />} />
-          <Route path="/faq" element={<FAQ />} />
-          <Route path="/donation" element={<Donation />} />
-          <Route path="/donation/socialbuzz" element={<Donation />} />
-          <Route path="/review" element={<Review />} />
-          <Route path="/doa-keluarga" element={<PopupEntry />} />
-          <Route path="/admin/login" element={<AdminLogin />} />
-          <Route 
-            path="/admin/stats" 
-            element={
-              localStorage.getItem('isAdminLoggedIn') === 'true' 
-                ? <AdminStats /> 
-                : <Navigate to="/admin/login" />
-            } 
-          />
-        </Route>
-        <Route path="*" element={<Navigate to="/" />} />
-      </Routes>
+      <Suspense fallback={<PageLoader />}>
+        <Routes>
+          <Route element={<MainLayout isLoggedIn={isLoggedIn} handleLogout={handleLogout} />}>
+            <Route path="/" element={<Dashboard />} />
+            <Route path="/login" element={<Login onLogin={handleLogin} />} />
+            <Route path="/mushaf" element={<Mushaf />} />
+            <Route path="/surah/:number" element={<SurahDetail />} />
+            <Route path="/juz/:number" element={<JuzDetail />} />
+            <Route path="/iqro" element={<Iqro />} />
+            <Route path="/iqro/hijaiyah" element={<HijaiyahPage />} />
+            <Route path="/iqro/makhraj-3d" element={<Makhraj3D />} />
+            <Route path="/iqro/:levelNumber" element={<IqroDetail />} />
+            <Route path="/iqro/:levelNumber/certificate" element={<CertificatePage />} />
+            <Route path="/iqro/:levelNumber/certificate/:score" element={<CertificatePage />} />
+            <Route path="/murotal" element={<Murotal />} />
+            <Route path="/tafsir" element={<Tafsir />} />
+            <Route path="/doa" element={<DoaPage />} />
+            <Route path="/rekam" element={<Rekam />} />
+            <Route path="/ai-lab" element={<AiLab />} />
+            <Route path="/makhraj-3d" element={<Makhraj3D />} />
+            <Route path="/setoran-berhadiah" element={<SetoranBerhadiah />} /> {/* NEW ROUTE */}
+            <Route path="/progres-belajar" element={<ProgresBelajar />} />
+            <Route path="/guru-ngaji" element={<GuruNgaji />} />
+            <Route path="/profil" element={<Profile />} />
+            <Route path="/bookmarks" element={<Bookmarks />} />
+            <Route path="/privacy" element={<PrivacyPolicy />} />
+            <Route path="/terms" element={<TermsOfService />} />
+            <Route path="/faq" element={<FAQ />} />
+            <Route path="/donation" element={<Donation />} />
+            <Route path="/donation/socialbuzz" element={<Donation />} />
+            <Route path="/review" element={<Review />} />
+            <Route path="/doa-keluarga" element={<PopupEntry />} />
+            <Route path="/admin" element={<Navigate to="/iqro-admin-users" replace />} />
+            <Route path="/admin/login" element={<AdminLogin />} />
+            <Route 
+              path="/admin/stats" 
+              element={
+                localStorage.getItem('isAdminLoggedIn') === 'true' 
+                  ? <AdminStats /> 
+                  : <Navigate to="/admin/login" />
+              } 
+            />
+          </Route>
+          <Route path="*" element={<Navigate to="/" />} />
+        </Routes>
+      </Suspense>
     </div>
   );
 };
