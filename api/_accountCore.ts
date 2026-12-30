@@ -381,6 +381,34 @@ async function syncUserToFirestoreAdmin(user: StoredUserAccount): Promise<void> 
       3500
     );
 
+    // Ensure /users/{effectiveUid} exists so Admin-created accounts (especially teachers)
+    // appear immediately in Daftar Guru and can update their own profile without failing create rules.
+    const usersDocRef = db.collection('users').doc(effectiveUid);
+    const existingUserDoc = await withFirestoreTimeout(usersDocRef.get(), 3000).catch(() => null);
+    if (!existingUserDoc || !existingUserDoc.exists) {
+      await withFirestoreTimeout(
+        usersDocRef.set(
+          {
+            uid: effectiveUid,
+            username: (user.username || effectiveUid.slice(0, 16)).slice(0, 36),
+            email: (user.email || '').slice(0, 160),
+            displayName: (user.displayName || user.username || '').slice(0, 120),
+            photoURL: '',
+            gender: '',
+            city: '',
+            country: 'Indonesia',
+            whatsapp: '',
+            role: cleanRole,
+            status: cleanStatus,
+            createdAt: ts,
+            updatedAt: ts,
+          },
+          { merge: true }
+        ),
+        3500
+      );
+    }
+
     if (user.firebaseUid) {
       const adminAuth = await getAdminAuth();
       if (adminAuth) {
@@ -2897,4 +2925,157 @@ export async function handleAuthSharedLinks(
     });
   }
 }
+
+const ACTIVE_TEACHER_ROLES = new Set([
+  'guru',
+  'teacher',
+  'guru_admin',
+  'admin',
+  'kepala_sekolah',
+  'ustadz',
+  'ustadzah',
+]);
+
+export async function handleAuthActiveTeachers(
+  req: AccountRequest,
+  res: ServerResponse,
+  sessionSecret = getSharedSessionSecret()
+): Promise<void> {
+  if (req.method !== 'GET') {
+    sendAccountJson(res, 405, { error: 'Method not allowed.' });
+    return;
+  }
+  if (!checkRateLimit(req, 'active-teachers', 60, 15 * 60 * 1000)) {
+    sendAccountJson(res, 429, {
+      code: 'TOO_MANY_ATTEMPTS',
+      error: 'Too many requests. Please wait a moment and try again.',
+    });
+    return;
+  }
+
+  const caller = await verifyAuthenticatedAccountCaller(req, sessionSecret);
+  if (!caller) {
+    sendAccountJson(res, 401, {
+      code: 'UNAUTHORIZED',
+      error: 'Authentication required.',
+    });
+    return;
+  }
+
+  const byUid = new Map<string, Record<string, unknown>>();
+  const isActiveStatus = (s: unknown) => {
+    const v = String(s || '').trim().toLowerCase();
+    return v === 'active' || v === 'aktif';
+  };
+  const isTeacherRole = (r: unknown) => ACTIVE_TEACHER_ROLES.has(String(r || '').trim().toLowerCase());
+
+  const mergeEntry = (uid: string, raw: Record<string, unknown>, preferIncoming: boolean) => {
+    const cleanUid = String(uid || '').trim();
+    if (!SAFE_DOC_ID_REGEX.test(cleanUid)) return;
+    const prev = byUid.get(cleanUid);
+    const base: Record<string, unknown> = prev ? { ...prev } : { uid: cleanUid };
+    const safePick = (key: string, fallback: unknown = '') => {
+      const incomingVal = raw[key];
+      if (preferIncoming && incomingVal !== undefined && incomingVal !== null && incomingVal !== '') {
+        base[key] = incomingVal;
+      } else if (base[key] === undefined || base[key] === null || base[key] === '') {
+        base[key] = incomingVal !== undefined && incomingVal !== null ? incomingVal : fallback;
+      }
+    };
+    safePick('username');
+    safePick('displayName');
+    safePick('photoURL');
+    safePick('gender');
+    safePick('city');
+    safePick('country');
+    safePick('role', 'guru_admin');
+    safePick('status', 'active');
+    safePick('lastEducation');
+    safePick('hasCertificate');
+    safePick('certificateInstitution');
+    safePick('teachingMode');
+    if (Array.isArray(raw.teachingExperiences) && (preferIncoming || !Array.isArray(base.teachingExperiences))) {
+      base.teachingExperiences = raw.teachingExperiences.slice(0, 20);
+    } else if (!Array.isArray(base.teachingExperiences)) {
+      base.teachingExperiences = [];
+    }
+    if (Array.isArray(raw.teachingSchedules) && (preferIncoming || !Array.isArray(base.teachingSchedules))) {
+      base.teachingSchedules = raw.teachingSchedules.slice(0, 20);
+    } else if (!Array.isArray(base.teachingSchedules)) {
+      base.teachingSchedules = [];
+    }
+    base.email = '';
+    base.whatsapp = '';
+    base.createdAtIso = serializeAdminTimestamp(raw.createdAt || base.createdAtIso);
+    base.updatedAtIso = serializeAdminTimestamp(raw.updatedAt || base.updatedAtIso);
+    byUid.set(cleanUid, base);
+  };
+
+  // 1. Seed from account store (Admin-created teachers always included even before saving /users)
+  for (const acc of caller.store.users) {
+    if (isTeacherRole(acc.role) && isActiveStatus(acc.status)) {
+      const effUid = getEffectiveUid(acc);
+      mergeEntry(
+        effUid,
+        {
+          username: acc.username,
+          displayName: acc.displayName || acc.username,
+          role: acc.role,
+          status: acc.status,
+          createdAt: acc.createdAt,
+          updatedAt: acc.updatedAt,
+        },
+        false
+      );
+    }
+  }
+
+  // 2. Merge authoritative Firestore userRoles + users profiles if Admin DB is available
+  const db = await getAdminDb();
+  if (db) {
+    try {
+      const roleList = Array.from(ACTIVE_TEACHER_ROLES);
+      const [rolesSnap, usersSnap] = await Promise.all([
+        withFirestoreTimeout(
+          db.collection('userRoles').where('role', 'in', roleList).limit(100).get(),
+          5000
+        ).catch(() => null),
+        withFirestoreTimeout(
+          db.collection('users').where('role', 'in', roleList).limit(100).get(),
+          5000
+        ).catch(() => null),
+      ]);
+
+      if (rolesSnap) {
+        rolesSnap.docs.forEach((d) => {
+          const data = d.data() as Record<string, unknown>;
+          if (isTeacherRole(data.role) && isActiveStatus(data.status)) {
+            mergeEntry(String(data.uid || d.id), data, false);
+          }
+        });
+      }
+      if (usersSnap) {
+        usersSnap.docs.forEach((d) => {
+          const data = d.data() as Record<string, unknown>;
+          if (isTeacherRole(data.role) && isActiveStatus(data.status)) {
+            mergeEntry(String(data.uid || d.id), data, true);
+          }
+        });
+      }
+    } catch (err) {
+      console.warn('[auth/active-teachers] Firestore merge warning:', err);
+    }
+  }
+
+  const teachers = Array.from(byUid.values())
+    .filter((t) => isTeacherRole(t.role) && isActiveStatus(t.status))
+    .sort((a, b) =>
+      String(a.displayName || a.username || '').localeCompare(
+        String(b.displayName || b.username || '')
+      )
+    );
+
+  sendAccountJson(res, 200, { teachers });
+}
+
 
