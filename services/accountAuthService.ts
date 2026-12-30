@@ -12,6 +12,19 @@ export interface AccountUser {
   status?: IqroUserStatus;
   createdAt: string;
   updatedAt: string;
+  photoURL?: string;
+  gender?: string;
+  city?: string;
+  country?: string;
+  whatsapp?: string;
+  emailVerified?: boolean;
+  profileStatus?: string;
+  lastEducation?: string;
+  hasCertificate?: string;
+  certificateInstitution?: string;
+  teachingExperiences?: Array<{ placeType: string; institution: string }>;
+  teachingMode?: string;
+  teachingSchedules?: Array<{ mode: string; day: string; timeSlot: string }>;
 }
 
 export interface AdminUserSummary {
@@ -419,6 +432,31 @@ export async function fetchAdminDevGuruNgajiRecords(): Promise<{
     firestoreDiagnostic?: FirebaseAdminDiagnostic;
     firestoreRuntimeError?: string | null;
   }>(res);
+}
+
+export interface AdminDevBackupResponse {
+  project: string;
+  app: string;
+  exportedAt: string;
+  source: 'firestore' | 'local_store';
+  counts: Record<string, number>;
+  data: Record<string, unknown[]>;
+}
+
+export async function fetchAdminDevBackup(): Promise<AdminDevBackupResponse> {
+  if (!inMemoryAdminDevToken) {
+    throw new AccountApiError('ADMIN_UNAUTHORIZED', 'Admin session required.', 401);
+  }
+  const res = await fetch('/api/admin-dev/backup', {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${inMemoryAdminDevToken}`,
+    },
+  });
+  if (res.status === 401) {
+    inMemoryAdminDevToken = null;
+  }
+  return parseJsonOrThrow<AdminDevBackupResponse>(res);
 }
 
 export async function createAdminDevUser(payload: {
