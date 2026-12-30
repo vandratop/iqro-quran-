@@ -50,6 +50,19 @@ export interface PublicUserAccount {
   status: IqroUserStatus;
   createdAt: string;
   updatedAt: string;
+  photoURL?: string;
+  gender?: string;
+  city?: string;
+  country?: string;
+  whatsapp?: string;
+  emailVerified?: boolean;
+  profileStatus?: string;
+  lastEducation?: string;
+  hasCertificate?: string;
+  certificateInstitution?: string;
+  teachingExperiences?: Array<{ placeType: string; institution: string }>;
+  teachingMode?: string;
+  teachingSchedules?: Array<{ mode: string; day: string; timeSlot: string }>;
 }
 
 export interface TeacherStudentRelationship {
@@ -1564,6 +1577,34 @@ export function handleAdminDevMe(
   });
 }
 
+const BACKUP_SECRET_KEYS = new Set(['password', 'passwordHash', 'passwordSalt']);
+
+function stripSecretsAndSerialize(value: unknown): unknown {
+  if (value === null || value === undefined) return value;
+  if (
+    typeof value === 'object' &&
+    typeof (value as { toDate?: () => Date }).toDate === 'function'
+  ) {
+    try {
+      return (value as { toDate: () => Date }).toDate().toISOString();
+    } catch {
+      return null;
+    }
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => stripSecretsAndSerialize(item));
+  }
+  if (typeof value === 'object') {
+    const clean: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (BACKUP_SECRET_KEYS.has(k)) continue;
+      clean[k] = stripSecretsAndSerialize(v);
+    }
+    return clean;
+  }
+  return value;
+}
+
 export async function handleAdminDevUsers(
   req: AccountRequest,
   res: ServerResponse,
@@ -1581,9 +1622,131 @@ export async function handleAdminDevUsers(
   if (!verified) return;
 
   const store = await hydrateStoreFromFirestoreAdmin();
+  const profileByUid = new Map<string, Record<string, unknown>>();
+  const profileByEmail = new Map<string, Record<string, unknown>>();
+  const roleByUid = new Map<string, Record<string, unknown>>();
+  const roleByEmail = new Map<string, Record<string, unknown>>();
+
+  const db = await getAdminDb();
+  if (db) {
+    const [usersSnap, rolesSnap] = await Promise.all([
+      withFirestoreTimeout(db.collection('users').limit(1000).get(), 6000, null, (err) => {
+        recordFirestoreRuntimeError(err);
+      }),
+      withFirestoreTimeout(db.collection('userRoles').limit(1000).get(), 6000, null, (err) => {
+        recordFirestoreRuntimeError(err);
+      }),
+    ]);
+
+    if (usersSnap) {
+      for (const docSnap of usersSnap.docs) {
+        const d = docSnap.data() as Record<string, unknown>;
+        profileByUid.set(docSnap.id, d);
+        if (typeof d.email === 'string' && d.email.trim()) {
+          profileByEmail.set(d.email.trim().toLowerCase(), d);
+        }
+      }
+    }
+    if (rolesSnap) {
+      for (const docSnap of rolesSnap.docs) {
+        const d = docSnap.data() as Record<string, unknown>;
+        roleByUid.set(docSnap.id, d);
+        if (typeof d.email === 'string' && d.email.trim()) {
+          roleByEmail.set(d.email.trim().toLowerCase(), d);
+        }
+      }
+    }
+  }
+
   const sorted = [...store.users]
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-    .map(sanitizeUser);
+    .map((u) => {
+      const base = sanitizeUser(u);
+      const effectiveUid = getEffectiveUid(u);
+      const emailKey = (u.emailLower || u.email || '').trim().toLowerCase();
+      const profileDoc =
+        profileByUid.get(effectiveUid) ||
+        profileByUid.get(u.id) ||
+        (emailKey ? profileByEmail.get(emailKey) : undefined);
+      const roleDoc =
+        roleByUid.get(effectiveUid) ||
+        roleByUid.get(u.id) ||
+        (emailKey ? roleByEmail.get(emailKey) : undefined);
+
+      const safePhoto =
+        profileDoc && typeof profileDoc.photoURL === 'string' ? profileDoc.photoURL : '';
+      const teachingExperiences =
+        profileDoc && Array.isArray(profileDoc.teachingExperiences)
+          ? profileDoc.teachingExperiences
+              .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+              .slice(0, 20)
+              .map((item) => ({
+                placeType: String(item.placeType || ''),
+                institution: String(item.institution || ''),
+              }))
+          : undefined;
+      const teachingSchedules =
+        profileDoc && Array.isArray(profileDoc.teachingSchedules)
+          ? profileDoc.teachingSchedules
+              .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+              .slice(0, 30)
+              .map((item) => ({
+                mode: String(item.mode || ''),
+                day: String(item.day || ''),
+                timeSlot: String(item.timeSlot || ''),
+              }))
+          : undefined;
+
+      const emailVerified =
+        typeof roleDoc?.emailVerified === 'boolean'
+          ? roleDoc.emailVerified
+          : typeof profileDoc?.emailVerified === 'boolean'
+          ? profileDoc.emailVerified
+          : undefined;
+
+      const profileStatus =
+        typeof profileDoc?.status === 'string' && profileDoc.status.trim()
+          ? profileDoc.status.trim()
+          : typeof roleDoc?.status === 'string' && roleDoc.status.trim()
+          ? roleDoc.status.trim()
+          : base.status;
+
+      return {
+        ...base,
+        ...(safePhoto ? { photoURL: safePhoto } : {}),
+        ...(typeof profileDoc?.gender === 'string' && profileDoc.gender.trim()
+          ? { gender: profileDoc.gender.trim() }
+          : {}),
+        ...(typeof profileDoc?.city === 'string' && profileDoc.city.trim()
+          ? { city: profileDoc.city.trim() }
+          : {}),
+        ...(typeof profileDoc?.country === 'string' && profileDoc.country.trim()
+          ? { country: profileDoc.country.trim() }
+          : {}),
+        ...(typeof profileDoc?.whatsapp === 'string' && profileDoc.whatsapp.trim()
+          ? { whatsapp: profileDoc.whatsapp.trim() }
+          : {}),
+        ...(emailVerified !== undefined ? { emailVerified } : {}),
+        ...(profileStatus ? { profileStatus } : {}),
+        ...(typeof profileDoc?.lastEducation === 'string' && profileDoc.lastEducation.trim()
+          ? { lastEducation: profileDoc.lastEducation.trim() }
+          : {}),
+        ...(typeof profileDoc?.hasCertificate === 'string' && profileDoc.hasCertificate.trim()
+          ? { hasCertificate: profileDoc.hasCertificate.trim() }
+          : {}),
+        ...(typeof profileDoc?.certificateInstitution === 'string' &&
+        profileDoc.certificateInstitution.trim()
+          ? { certificateInstitution: profileDoc.certificateInstitution.trim() }
+          : {}),
+        ...(teachingExperiences && teachingExperiences.length > 0
+          ? { teachingExperiences }
+          : {}),
+        ...(typeof profileDoc?.teachingMode === 'string' && profileDoc.teachingMode.trim()
+          ? { teachingMode: profileDoc.teachingMode.trim() }
+          : {}),
+        ...(teachingSchedules && teachingSchedules.length > 0 ? { teachingSchedules } : {}),
+      } satisfies PublicUserAccount;
+    });
 
   const summary = {
     total: sorted.length,
@@ -1600,6 +1763,160 @@ export async function handleAdminDevUsers(
     firestoreDiagnostic: getFirebaseAdminDiagnostic(),
     firestoreRuntimeError: getFirestoreRuntimeError(),
     firestoreConfigSummary: getFirebaseAdminConfigSummary(),
+  });
+}
+
+export async function handleAdminDevBackup(
+  req: AccountRequest,
+  res: ServerResponse,
+  sessionSecret = getSharedSessionSecret()
+): Promise<void> {
+  if (req.method !== 'GET') {
+    sendAccountJson(res, 405, { error: 'Method not allowed.' });
+    return;
+  }
+  const verified = requireAdminDevPayload(req, res, sessionSecret);
+  if (!verified) return;
+
+  if (!checkRateLimit(req, 'admin-backup', 10, 15 * 60 * 1000)) {
+    sendAccountJson(res, 429, {
+      code: 'TOO_MANY_ATTEMPTS',
+      error: 'Too many backup requests. Please wait a few minutes and try again.',
+    });
+    return;
+  }
+
+  const exportedAt = new Date().toISOString();
+  const db = await getAdminDb();
+
+  if (db) {
+    try {
+      const readCollection = async (name: string, maxDocs = 2000) => {
+        const snap = await withFirestoreTimeout(
+          db.collection(name).limit(maxDocs).get(),
+          8000,
+          null,
+          (err) => {
+            recordFirestoreRuntimeError(err);
+          }
+        );
+        if (!snap) return [];
+        return snap.docs.map((d) => ({
+          id: d.id,
+          ...(stripSecretsAndSerialize(d.data()) as Record<string, unknown>),
+        }));
+      };
+
+      const readGroup = async (groupName: string, maxDocs = 2000) => {
+        const snap = await withFirestoreTimeout(
+          db.collectionGroup(groupName).limit(maxDocs).get(),
+          8000,
+          null,
+          (err) => {
+            recordFirestoreRuntimeError(err);
+          }
+        );
+        if (!snap) return [];
+        return snap.docs.map((d) => ({
+          id: d.id,
+          _path: d.ref.path,
+          ...(stripSecretsAndSerialize(d.data()) as Record<string, unknown>),
+        }));
+      };
+
+      const [
+        users,
+        userRoles,
+        teachers,
+        teacherRatings,
+        studentsGroup,
+        sharedLinksGroup,
+        teachingScheduleGroup,
+        guruNgajiRecordsGroup,
+      ] = await Promise.all([
+        readCollection('users'),
+        readCollection('userRoles'),
+        readCollection('teachers'),
+        readCollection('teacherRatings'),
+        readGroup('students'),
+        readGroup('sharedLinks'),
+        readGroup('teachingSchedule'),
+        readGroup('guruNgajiRecords'),
+      ]);
+
+      const data: Record<string, unknown[]> = {
+        users,
+        userRoles,
+        teachers,
+        teacherRatings,
+        students_group: studentsGroup,
+        sharedLinks_group: sharedLinksGroup,
+        teachingSchedule_group: teachingScheduleGroup,
+        guruNgajiRecords_group: guruNgajiRecordsGroup,
+      };
+
+      const counts: Record<string, number> = {};
+      for (const [k, list] of Object.entries(data)) {
+        counts[k] = list.length;
+      }
+
+      await logAdminAudit('admin_backup_export', verified.sub, 'firestore', {
+        counts,
+      });
+
+      sendAccountJson(res, 200, {
+        project: 'gen-lang-client-0034257006',
+        app: 'IQRO Quran Digital',
+        exportedAt,
+        source: 'firestore',
+        counts,
+        data,
+      });
+      return;
+    } catch (err) {
+      recordFirestoreRuntimeError(err);
+      sendAccountJson(res, 500, {
+        code: 'BACKUP_FAILED',
+        error: 'Unable to export Cloud Firestore backup right now.',
+      });
+      return;
+    }
+  }
+
+  // Fallback when Firebase Admin SDK is unavailable (local development)
+  const store = await hydrateStoreFromFirestoreAdmin();
+  const safeUsers = store.users.map((u) => stripSecretsAndSerialize(sanitizeUser(u)));
+  const safeRelationships = store.relationships.map((r) => stripSecretsAndSerialize(r));
+  const data: Record<string, unknown[]> = {
+    users: safeUsers,
+    userRoles: safeUsers,
+    teachers: safeUsers.filter(
+      (u) =>
+        u &&
+        typeof u === 'object' &&
+        ((u as { role?: string }).role === 'guru_admin' ||
+          (u as { role?: string }).role === 'kepala_sekolah')
+    ),
+    teacherRatings: [],
+    students_group: safeRelationships,
+    sharedLinks_group: [],
+    teachingSchedule_group: [],
+    guruNgajiRecords_group: [],
+  };
+  const counts: Record<string, number> = {};
+  for (const [k, list] of Object.entries(data)) {
+    counts[k] = list.length;
+  }
+
+  await logAdminAudit('admin_backup_export', verified.sub, 'local_store', { counts });
+
+  sendAccountJson(res, 200, {
+    project: 'gen-lang-client-0034257006',
+    app: 'IQRO Quran Digital',
+    exportedAt,
+    source: 'local_store',
+    counts,
+    data,
   });
 }
 
