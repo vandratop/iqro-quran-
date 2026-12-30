@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import PageSEO from '../components/PageSEO';
 import {
   Play,
   Pause,
@@ -522,6 +523,12 @@ const JuzDetail: React.FC = () => {
         isSepia ? 'bg-[#f6efe2] text-[#2b2116] py-2' : !isDarkGlobal ? `${softTheme.cssClass} py-2` : ''
       }`}
     >
+      <PageSEO
+        title={`Al-Qur'an Juz ${number || '1'} – Mushaf Digital & Terjemahan - IQRO QURAN`}
+        description={`Baca Al-Qur'an Juz ${number || '1'} (halaman ${juzMeta.startPage}–${juzMeta.endPage}) lengkap dengan teks Utsmani, terjemahan, audio tilawah, dan bookmark ayat.`}
+        keywords={`juz ${number || '1'}, alquran juz ${number || '1'}, mushaf digital, baca quran online, terjemahan alquran, iqro quran`}
+        path={`/juz/${number || '1'}`}
+      />
       <MushafHeaderBar
         titleLabel={headerTitleLabel}
         pageLabel={`${mushafUi.pageLabel} ${readingMode === 'flipbook' ? flipbookPage : juzMeta.startPage}`}

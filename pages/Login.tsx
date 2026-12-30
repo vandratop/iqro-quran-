@@ -39,7 +39,11 @@ import {
   signOut as firebaseSignOut,
 } from 'firebase/auth';
 import { auth as firebaseAuth } from '../services/firebase';
-import { AccountApiError, getInMemoryUserToken } from '../services/accountAuthService';
+import {
+  AccountApiError,
+  getInMemoryUserToken,
+  syncUserProfileViaBackend,
+} from '../services/accountAuthService';
 import {
   queueRegistrationEmail,
   REGISTRATION_EMAIL_SENDER,
@@ -97,6 +101,17 @@ const GoogleLogoSvg: React.FC = () => (
   </svg>
 );
 
+const FacebookLogoSvg: React.FC = () => (
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 24 24"
+    className="w-5 h-5 shrink-0 fill-current"
+    aria-hidden="true"
+  >
+    <path d="M22.675 0H1.325C.593 0 0 .593 0 1.325v21.351C0 23.407.593 24 1.325 24h11.495v-9.294H9.691V11.08h3.129V8.413c0-3.1 1.893-4.788 4.659-4.788 1.325 0 2.463.099 2.795.143v3.24l-1.918.001c-1.504 0-1.795.715-1.795 1.763v2.313h3.587l-.467 3.626h-3.12V24h6.116c.73 0 1.323-.593 1.323-1.325V1.325C24 .593 23.407 0 22.675 0z" />
+  </svg>
+);
+
 const Login: React.FC<LoginProps> = ({ onLogin }) => {
   const navigate = useNavigate();
   const {
@@ -112,6 +127,8 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
     firebaseUser,
     signInWithGoogleWithResult,
     isSigningIn: isFirebaseGoogleSigningIn,
+    signInWithFacebookWithResult,
+    isFacebookSigningIn: isFirebaseFacebookSigningIn,
   } = useFirebase();
   const {
     loginWithUsername,
@@ -128,8 +145,27 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
   // Auth form view & state
   const [authMode, setAuthMode] = useState<AuthViewMode>('login');
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authErrorKey, setAuthErrorKey] = useState<TranslationKeys | null>(null);
   const [authSuccess, setAuthSuccess] = useState<string | null>(null);
+  const [authSuccessKey, setAuthSuccessKey] = useState<TranslationKeys | null>(null);
   const [isSubmittingAuth, setIsSubmittingAuth] = useState(false);
+
+  const showAuthErrorMessage = (message: string) => {
+    setAuthErrorKey(null);
+    setAuthError(message);
+  };
+  const showAuthErrorKey = (key: TranslationKeys) => {
+    setAuthError(null);
+    setAuthErrorKey(key);
+  };
+  const clearAuthAlerts = () => {
+    setAuthError(null);
+    setAuthErrorKey(null);
+    setAuthSuccess(null);
+    setAuthSuccessKey(null);
+  };
+  const displayedAuthError = authErrorKey ? t(authErrorKey) : authError;
+  const displayedAuthSuccess = authSuccessKey ? t(authSuccessKey) : authSuccess;
 
   // Username login fields
   const [loginUsername, setLoginUsername] = useState('');
@@ -396,8 +432,7 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
 
   const switchAuthMode = (mode: AuthViewMode) => {
     triggerHaptic('tap');
-    setAuthError(null);
-    setAuthSuccess(null);
+    clearAuthAlerts();
     setAuthMode(mode);
   };
 
@@ -460,14 +495,67 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
     }
   };
 
-  const handleUsernameLoginSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleFacebookSignIn = async () => {
     triggerHaptic('tap');
     setAuthError(null);
     setAuthSuccess(null);
+    setIsSubmittingAuth(true);
+    try {
+      const result = await signInWithFacebookWithResult(currentLanguage);
+      if (!result.user) {
+        if (
+          result.errorCode !== 'auth/popup-closed-by-user' &&
+          result.errorCode !== 'auth/cancelled-popup-request'
+        ) {
+          setAuthError(
+            result.errorMessage ||
+              (currentLanguage === 'id'
+                ? 'Login dengan Facebook gagal. Silakan coba lagi.'
+                : 'Facebook sign-in failed. Please try again.')
+          );
+        }
+        return;
+      }
+
+      try {
+        if (!localStorage.getItem('user_name_for_certificate')) {
+          const fallbackName =
+            result.user.displayName?.trim() ||
+            result.user.email?.split('@')[0]?.trim() ||
+            '';
+          if (fallbackName) {
+            localStorage.setItem('user_name_for_certificate', fallbackName.slice(0, 120));
+          }
+        }
+      } catch {
+        // Ignore storage errors
+      }
+
+      if (result.user.email) {
+        await syncFirebaseGoogleUser(result.user).catch(() => undefined);
+      }
+      triggerHaptic('success');
+      completeSignIn();
+    } catch (err) {
+      setAuthError(
+        err instanceof AccountApiError
+          ? mapAccountError(err)
+          : currentLanguage === 'id'
+          ? 'Login dengan Facebook gagal. Silakan coba lagi.'
+          : 'Facebook sign-in failed. Please try again.'
+      );
+    } finally {
+      setIsSubmittingAuth(false);
+    }
+  };
+
+  const handleUsernameLoginSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    triggerHaptic('tap');
+    clearAuthAlerts();
 
     if (!loginUsername.trim() || !loginPassword) {
-      setAuthError(t('authErrInvalidCredentials' as TranslationKeys));
+      showAuthErrorKey('authErrInvalidCredentials' as TranslationKeys);
       return;
     }
 
@@ -477,7 +565,7 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
       triggerHaptic('success');
       completeSignIn();
     } catch (err) {
-      setAuthError(mapAccountError(err));
+      showAuthErrorMessage(mapAccountError(err));
     } finally {
       setIsSubmittingAuth(false);
     }
@@ -486,8 +574,7 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     triggerHaptic('tap');
-    setAuthError(null);
-    setAuthSuccess(null);
+    clearAuthAlerts();
 
     const trimmedUser = regUsername.trim();
     const trimmedEmail = regEmail.trim();
@@ -496,31 +583,31 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
     const trimmedWhatsapp = regWhatsapp.trim();
 
     if (!/^[a-zA-Z0-9._-]{3,32}$/.test(trimmedUser)) {
-      setAuthError(t('authErrInvalidUsername' as TranslationKeys));
+      showAuthErrorKey('authErrInvalidUsername' as TranslationKeys);
       return;
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmedEmail)) {
-      setAuthError(t('authErrInvalidEmail' as TranslationKeys));
+      showAuthErrorKey('authErrInvalidEmail' as TranslationKeys);
       return;
     }
     if (!regGender) {
-      setAuthError(t('regGenderRequiredError' as TranslationKeys));
+      showAuthErrorKey('regGenderRequiredError' as TranslationKeys);
       return;
     }
     if (!trimmedCity) {
-      setAuthError(t('regCityRequiredError' as TranslationKeys));
+      showAuthErrorKey('regCityRequiredError' as TranslationKeys);
       return;
     }
     if (!validateWhatsappForRole(regRole, trimmedWhatsapp)) {
-      setAuthError(t('regWhatsappRequiredError' as TranslationKeys));
+      showAuthErrorKey('regWhatsappRequiredError' as TranslationKeys);
       return;
     }
     if (regPassword1 !== regPassword2) {
-      setAuthError(t('authErrPasswordMismatch' as TranslationKeys));
+      showAuthErrorKey('authErrPasswordMismatch' as TranslationKeys);
       return;
     }
     if (!regChecks.minLength || !regChecks.hasUpper || !regChecks.hasDigit || !regChecks.hasSymbol) {
-      setAuthError(t('authErrPasswordWeak' as TranslationKeys));
+      showAuthErrorKey('authErrPasswordWeak' as TranslationKeys);
       return;
     }
 
@@ -534,6 +621,7 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
       });
 
       let firebaseIdToken: string | null = null;
+      let profileSaved = false;
       let profileSaveFailed = false;
       try {
         const userCredential = await createUserWithEmailAndPassword(
@@ -541,6 +629,7 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
           trimmedEmail,
           regPassword1
         );
+        firebaseIdToken = await userCredential.user.getIdToken().catch(() => null);
         // Save full biodata profile to Cloud Firestore /users/{uid} (ZERO plaintext password!)
         try {
           await createUserProfile({
@@ -555,9 +644,9 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
             whatsapp: trimmedWhatsapp,
             role: regRole,
           });
+          profileSaved = true;
         } catch (profileErr) {
-          profileSaveFailed = true;
-          console.warn('[Register] Firestore profile save warning:', profileErr);
+          console.warn('[Register] Direct Firestore profile save failed, trying verified backend fallback:', profileErr);
         }
 
         try {
@@ -567,11 +656,33 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
         } catch (verifyErr) {
           console.warn('[Register] sendEmailVerification skipped (non-blocking):', verifyErr);
         }
-        firebaseIdToken = await userCredential.user.getIdToken().catch(() => null);
         // Keep session clean until the user verifies their email address
         await firebaseSignOut(firebaseAuth).catch(() => undefined);
       } catch (fbErr) {
         console.warn('[Register] Firebase Auth email user sync skipped (non-blocking):', fbErr);
+      }
+
+      // Guaranteed server-side biodata persistence fallback (uses Admin SDK, ZERO plaintext password)
+      if (!profileSaved) {
+        try {
+          await syncUserProfileViaBackend(
+            {
+              username: trimmedUser,
+              displayName: trimmedUser,
+              gender: regGender,
+              city: trimmedCity,
+              country: trimmedCountry,
+              whatsapp: trimmedWhatsapp,
+              role: regRole,
+              firebaseIdToken,
+            },
+            getInMemoryUserToken() || firebaseIdToken
+          );
+          profileSaved = true;
+        } catch (backendProfileErr) {
+          profileSaveFailed = true;
+          console.warn('[Register] Backend profile sync fallback failed:', backendProfileErr);
+        }
       }
 
       const emailSubject = t('regEmailSubject' as TranslationKeys);
@@ -589,7 +700,13 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
       });
 
       const welcomeRoleLabel =
-        regRole === 'guru_admin' ? 'Guru / Ustadz (Menunggu Validasi)' : 'Siswa / Santri';
+        regRole === 'guru_admin'
+          ? currentLanguage === 'id'
+            ? 'Guru / Ustadz (Menunggu Validasi)'
+            : 'Teacher / Ustadz (Pending Validation)'
+          : currentLanguage === 'id'
+          ? 'Siswa / Santri'
+          : 'Student';
 
       try {
         const bearerToken = getInMemoryUserToken() || firebaseIdToken;
@@ -625,15 +742,18 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
       setRegRole('siswa');
       setRegWhatsapp('');
       setAuthMode('login');
-      setAuthSuccess(
+      setAuthError(null);
+      setAuthErrorKey(null);
+      setAuthSuccess(null);
+      setAuthSuccessKey(
         profileSaveFailed
-          ? t('regProfileSaveError' as TranslationKeys)
+          ? ('regProfileSaveError' as TranslationKeys)
           : wasTeacher
-          ? t('regTeacherPendingSuccess' as TranslationKeys)
-          : t('authRegisterVerifyEmailSuccess' as TranslationKeys)
+          ? ('regTeacherPendingSuccess' as TranslationKeys)
+          : ('authRegisterVerifyEmailSuccess' as TranslationKeys)
       );
     } catch (err) {
-      setAuthError(mapAccountError(err));
+      showAuthErrorMessage(mapAccountError(err));
     } finally {
       setIsSubmittingAuth(false);
     }
@@ -890,23 +1010,23 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
           )}
 
           {/* Feedback Banners */}
-          {authError && (
+          {displayedAuthError && (
             <div
               role="alert"
               className="flex items-start gap-2 p-3 rounded-xl bg-red-50 dark:bg-red-900/25 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-xs text-start"
             >
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span className="leading-snug">{authError}</span>
+              <span className="leading-snug">{displayedAuthError}</span>
             </div>
           )}
 
-          {authSuccess && (
+          {displayedAuthSuccess && (
             <div
               role="status"
               className="flex items-start gap-2 p-3 rounded-xl bg-emerald-50 dark:bg-emerald-900/25 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs text-start"
             >
               <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-              <span className="leading-snug">{authSuccess}</span>
+              <span className="leading-snug">{displayedAuthSuccess}</span>
             </div>
           )}
 
@@ -929,10 +1049,10 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
                 <button
                   type="button"
                   onClick={() => void handleGoogleSignIn()}
-                  disabled={isSubmittingAuth || isFirebaseGoogleSigningIn}
+                  disabled={isSubmittingAuth || isFirebaseGoogleSigningIn || isFirebaseFacebookSigningIn}
                   className="w-full flex items-center justify-center gap-2.5 py-3 px-4 rounded-xl bg-white dark:bg-slate-800 text-slate-800 dark:text-white border border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 font-semibold text-sm shadow-sm transition min-h-[46px] disabled:opacity-60"
                 >
-                  {isFirebaseGoogleSigningIn || isSubmittingAuth ? (
+                  {isFirebaseGoogleSigningIn || (isSubmittingAuth && !isFirebaseFacebookSigningIn) ? (
                     <Loader2 className="w-4 h-4 animate-spin shrink-0" />
                   ) : (
                     <GoogleLogoSvg />
@@ -941,6 +1061,29 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
                     {isFirebaseGoogleSigningIn
                       ? t('authGoogleSigningIn' as TranslationKeys)
                       : t('authGoogleLoginBtn' as TranslationKeys)}
+                  </span>
+                </button>
+
+                {/* Login with Facebook (Firebase Auth) */}
+                <button
+                  type="button"
+                  onClick={() => void handleFacebookSignIn()}
+                  disabled={isSubmittingAuth || isFirebaseGoogleSigningIn || isFirebaseFacebookSigningIn}
+                  className="w-full flex items-center justify-center gap-2.5 py-3 px-4 rounded-xl bg-[#1877F2] hover:bg-[#166FE5] active:bg-[#1565D8] text-white font-semibold text-sm shadow-sm transition min-h-[46px] disabled:opacity-60"
+                >
+                  {isFirebaseFacebookSigningIn ? (
+                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                  ) : (
+                    <FacebookLogoSvg />
+                  )}
+                  <span>
+                    {isFirebaseFacebookSigningIn
+                      ? currentLanguage === 'id'
+                        ? 'Menghubungkan Facebook...'
+                        : 'Signing in with Facebook...'
+                      : currentLanguage === 'id'
+                      ? 'Lanjutkan dengan Facebook'
+                      : 'Sign in with Facebook'}
                   </span>
                 </button>
               </div>

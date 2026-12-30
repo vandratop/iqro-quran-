@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import PageSEO from '../components/PageSEO';
 import {
   Play,
   Pause,
@@ -673,6 +674,12 @@ const SurahDetail: React.FC = () => {
         isSepia ? 'bg-[#f6efe2] text-[#2b2116] py-2' : !isDarkGlobal ? `${softTheme.cssClass} py-2` : ''
       }`}
     >
+      <PageSEO
+        title={`Surah ${surahDisplayName} (${activeFlipbookSurahNum}) – Mushaf & Terjemahan - IQRO QURAN`}
+        description={`Baca Surah ${surahDisplayName} lengkap dengan teks Arab Utsmani, 4 mode baca Mushaf, terjemahan multi-bahasa, bookmark, dan audio murottal per ayat.`}
+        keywords={`surah ${surahDisplayName}, surah ${activeFlipbookSurahNum}, baca alquran, terjemahan ${surahDisplayName}, mushaf digital, audio murottal, iqro quran`}
+        path={`/surah/${activeFlipbookSurahNum}`}
+      />
       {/* Redesigned Mushaf Header Bar */}
       <MushafHeaderBar
         titleLabel={`${activeFlipbookSurahNum}. ${surahDisplayName}`}

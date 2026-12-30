@@ -1164,8 +1164,8 @@ const SetoranBerhadiah: React.FC = () => {
             const imageFile = new File([blob], fileName, { type: 'image/png' });
             const sharePageUrl =
                 typeof window !== 'undefined'
-                    ? `${window.location.origin}/#/setoran-berhadiah`
-                    : 'https://iqroquran.online/#/setoran-berhadiah';
+                    ? `${window.location.origin}/setoran-berhadiah`
+                    : 'https://www.iqroquran.online/setoran-berhadiah';
             const shareText = t('setoranShareRecapText' as TranslationKeys, {
                 surah: selectedRecapSurah.surahName,
                 url: sharePageUrl,

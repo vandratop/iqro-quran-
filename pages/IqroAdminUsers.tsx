@@ -1251,7 +1251,11 @@ const IqroAdminUsers: React.FC = () => {
                                 </div>
                                 <div className={`text-xs truncate ${mutedCls}`}>
                                   @{user.username} ·{' '}
-                                  {user.authProvider === 'google' ? 'Google' : 'Email/User'}
+                                  {user.authProvider === 'google'
+                                    ? 'Google'
+                                    : user.authProvider === 'facebook'
+                                      ? 'Facebook'
+                                      : 'Email/User'}
                                 </div>
                               </div>
                             </div>
