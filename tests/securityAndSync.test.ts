@@ -948,6 +948,50 @@ async function runTests() {
     passed++;
   }
 
+  // 29. Vercel authDomain, SettingsDropdown Profile move, single-in teacher query, rules & active-teachers 401 guard
+  {
+    const { resolveRuntimeFirebaseConfig } = await import('../services/firebase.js');
+    const baseCfg = { authDomain: 'gen-lang-client-0034257006.firebaseapp.com', projectId: 'test' };
+    assert.equal(
+      resolveRuntimeFirebaseConfig(baseCfg, 'iqroalquran.vercel.app').authDomain,
+      'iqroalquran.vercel.app'
+    );
+    assert.equal(
+      resolveRuntimeFirebaseConfig(baseCfg, 'preview-123.vercel.app').authDomain,
+      'preview-123.vercel.app'
+    );
+
+    const vercelCfg = fs.readFileSync(path.join(root, 'vercel.json'), 'utf8');
+    assert.ok(vercelCfg.includes('https://iqroalquran.vercel.app'), 'vercel.json CSP must allow iqroalquran.vercel.app');
+
+    const appSrc = fs.readFileSync(path.join(root, 'App.tsx'), 'utf8');
+    assert.equal(/navItems\s*=\s*\[[\s\S]*?path:\s*'\/profil'/.test(appSrc), false, 'Sidebar navItems must not contain /profil');
+
+    const settingsSrc = fs.readFileSync(path.join(root, 'components', 'SettingsDropdown.tsx'), 'utf8');
+    const profileLinkIdx = settingsSrc.indexOf('to="/profil"');
+    const langSelectorIdx = settingsSrc.indexOf('Compact Collapsible Language Selector');
+    assert.ok(profileLinkIdx > 0 && langSelectorIdx > profileLinkIdx, 'SettingsDropdown must place /profil link directly above language selector');
+
+    const profileSvcSrc = fs.readFileSync(path.join(root, 'services', 'userProfileService.ts'), 'utf8');
+    assert.ok(profileSvcSrc.includes("canvas.toDataURL('image/jpeg', 0.7)"), 'Avatar compression quality must be 0.7');
+    assert.equal(/where\('status',\s*'in',\s*\['active',\s*'aktif'\]\)/.test(profileSvcSrc), false, 'listActiveTeachers must not combine two in filters');
+
+    const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
+    assert.match(rules, /function isActiveTeacher\(\)\s*\{\s*return isSignedIn\(\)/, 'isActiveTeacher must use isSignedIn() plus trusted DB check');
+    assert.match(rules, /function isOwnerSignedIn\(userId\)/, 'isOwnerSignedIn helper must be defined');
+
+    const { handleAuthActiveTeachers } = await import('../api/_accountCore.js');
+    const unauthTeachersRes = createMockResponse();
+    await handleAuthActiveTeachers(
+      { method: 'GET', url: '/api/auth/active-teachers', headers: {}, body: {}, socket: { remoteAddress: '127.0.0.93' } },
+      unauthTeachersRes
+    );
+    assert.equal(unauthTeachersRes.statusCode, 401, '/api/auth/active-teachers must reject unauthenticated calls');
+
+    console.log('✓ 29. Vercel authDomain, SettingsDropdown profile move, single-in query, rules & active-teachers 401 guard verified');
+    passed++;
+  }
+
   console.log(`\nALL ${passed} SECURITY & MULTI-DEVICE SYNC VERIFICATIONS PASSED.`);
 }
 
