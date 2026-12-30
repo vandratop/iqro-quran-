@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect, Suspense } from 'react';
-import { HashRouter, Routes, Route, useLocation, useNavigate, Link, Navigate, Outlet } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, useLocation, useNavigate, Link, Navigate, Outlet } from 'react-router-dom';
 import { HomeIcon, BookOpen, Mic, Headphones, BookHeart, Menu, X, Cog, Bookmark, Mail, Heart, HeartHandshake, ShieldCheck, FileText, HelpCircle, Users, Accessibility, Award, Download, BarChart3, GraduationCap, ChevronDown, Music, Tv, Globe, Sparkles, LogIn } from 'lucide-react'; // Import icons
 
 import { ThemeProvider, useTheme } from './contexts/ThemeContext';
@@ -45,6 +45,7 @@ import MenuGuideModal, { MenuGuideTab } from './components/ui/MenuGuideModal';
 import AskIqdSvgIcon from './components/ui/AskIqdIcon';
 import TtsSetupModal from './components/ui/TtsSetupModal';
 import PageLoader from './components/ui/PageLoader';
+import RouteSEO from './components/RouteSEO';
 
 const Makhraj3D = React.lazy(() => import('./pages/Makhraj3D'));
 const GuruNgaji = React.lazy(() => import('./pages/GuruNgaji'));
@@ -167,10 +168,12 @@ const App: React.FC = () => {
                   <PopupProvider>
                     <ApiHealthProvider> {/* NEW: ApiHealthProvider */}
                       <PiAuthProvider>
-                        <HashRouter>
+                        <BrowserRouter>
+                          <LegacyHashRedirect />
+                          <RouteSEO />
                           <AppRoutes />
                           <TtsSetupModal />
-                        </HashRouter>
+                        </BrowserRouter>
                       </PiAuthProvider>
                     </ApiHealthProvider>
                   </PopupProvider>
@@ -182,6 +185,21 @@ const App: React.FC = () => {
       </ThemeProvider>
     </AppErrorBoundary>
   );
+};
+
+const LegacyHashRedirect: React.FC = () => {
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const hash = window.location.hash;
+    if (hash && hash.startsWith('#/')) {
+      const targetPath = hash.slice(1);
+      if (targetPath.startsWith('/') && !targetPath.startsWith('//')) {
+        navigate(targetPath, { replace: true });
+      }
+    }
+  }, [navigate]);
+  return null;
 };
 
 const AppRoutes: React.FC = () => {
