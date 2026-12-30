@@ -9,7 +9,7 @@
         },
         {
           "key": "Content-Security-Policy",
-          "value": "frame-ancestors 'self' https://*.pinet.com https://*.minepi.com https://aistudio.google.com https://*.google.com https://*.googleusercontent.com https://iqroquran.online https://www.iqroquran.online; connect-src 'self' ws: wss: https://socialchain.app https://sdk.minepi.com https://*.minepi.com https://*.pinet.com https://*.googleapis.com https://googleapis.com https://apis.google.com https://accounts.google.com https://www.google.com https://www.googletagmanager.com https://www.google-analytics.com https://*.google-analytics.com https://*.gstatic.com https://*.firebaseapp.com https://*.firebaseio.com https://*.firebase.com https://*.firebasestorage.app https://firebasestorage.googleapis.com https://iqroquran.online https://www.iqroquran.online https://api.alquran.cloud https://api.quran.com https://quranenc.com https://d.quranenc.com https://cdn.islamic.network https://everyayah.com https://api.mp3quran.net https://www.mp3quran.net https://mp3quran.net https://*.mp3quran.net https://win.holol.com https://esm.sh https://raw.githubusercontent.com https://github.com https://fonts.googleapis.com https://fonts.gstatic.com"
+          "value": "frame-ancestors 'self' https://*.pinet.com https://*.minepi.com https://aistudio.google.com https://*.google.com https://*.googleusercontent.com https://iqroquran.online https://www.iqroquran.online https://iqroalquran.vercel.app; connect-src 'self' ws: wss: https://socialchain.app https://sdk.minepi.com https://*.minepi.com https://*.pinet.com https://*.googleapis.com https://googleapis.com https://apis.google.com https://accounts.google.com https://www.google.com https://www.googletagmanager.com https://www.google-analytics.com https://*.google-analytics.com https://*.gstatic.com https://*.firebaseapp.com https://*.firebaseio.com https://*.firebase.com https://*.firebasestorage.app https://firebasestorage.googleapis.com https://iqroquran.online https://www.iqroquran.online https://iqroalquran.vercel.app https://api.alquran.cloud https://api.quran.com https://quranenc.com https://d.quranenc.com https://cdn.islamic.network https://everyayah.com https://api.mp3quran.net https://www.mp3quran.net https://mp3quran.net https://*.mp3quran.net https://win.holol.com https://esm.sh https://raw.githubusercontent.com https://github.com https://fonts.googleapis.com https://fonts.gstatic.com"
         }
       ]
     },
@@ -150,6 +150,10 @@
     {
       "source": "/__/auth/:path*",
       "destination": "https://gen-lang-client-0034257006.firebaseapp.com/__/auth/:path*"
+    },
+    {
+      "source": "/__/firebase/:path*",
+      "destination": "https://gen-lang-client-0034257006.firebaseapp.com/__/firebase/:path*"
     },
     {
       "source": "/((?!api/|assets/|icons/|__|manifest\\.json|sw\\.js|favicon\\.gif|favicon-32x32\\.png|robots\\.txt|sitemap\\.xml|page\\.html|page-i18n\\.js|privacy\\.html|terms\\.html|google[^/]*\\.html).*)",
