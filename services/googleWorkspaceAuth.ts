@@ -147,11 +147,14 @@ function prepareRootAuthUrl(returnRoute?: string): string | null {
   if (typeof window === 'undefined') return null;
   const originalHref = window.location.href;
   const currentHash = window.location.hash || '';
+  const currentCleanPath = `${window.location.pathname || '/'}${window.location.search || ''}`;
   const safeRoute =
     returnRoute && returnRoute.startsWith('/') && !returnRoute.startsWith('//')
       ? returnRoute
       : currentHash.startsWith('#/')
       ? currentHash.slice(1)
+      : currentCleanPath && currentCleanPath !== '/'
+      ? currentCleanPath
       : '';
 
   if (safeRoute) {
@@ -162,9 +165,9 @@ function prepareRootAuthUrl(returnRoute?: string): string | null {
     }
   }
 
-  // Temporarily strip hash route (e.g. /#/guru-ngaji) so Firebase /__/auth/handler
+  // Temporarily normalize to root origin URL so Firebase /__/auth/handler
   // receives clean root origin URL (https://www.iqroquran.online/) as redirectUrl.
-  if (currentHash) {
+  if (currentHash || (window.location.pathname && window.location.pathname !== '/')) {
     try {
       window.history.replaceState(null, '', `${window.location.origin}/`);
     } catch {

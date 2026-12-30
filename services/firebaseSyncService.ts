@@ -448,6 +448,11 @@ export async function ensureUserRoleAndProfile(user: User): Promise<IqroUserRole
       if (rawRole === 'admin' || rawRole === 'teacher') return 'guru_admin';
       return 'siswa';
     }
+    const detectedProvider = user.providerData?.some(
+      (p) => p?.providerId === 'facebook.com'
+    )
+      ? 'facebook'
+      : 'google';
     await setDoc(roleRef, {
       uid: user.uid,
       role: 'siswa',
@@ -455,7 +460,7 @@ export async function ensureUserRoleAndProfile(user: User): Promise<IqroUserRole
       displayName: sanitizeString(user.displayName, 120, 'IQRO Learner') || 'IQRO Learner',
       email: sanitizeString(user.email, 160, ''),
       emailVerified: Boolean(user.emailVerified),
-      authProvider: 'google',
+      authProvider: detectedProvider,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });

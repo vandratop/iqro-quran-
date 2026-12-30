@@ -6,7 +6,7 @@ export interface AccountUser {
   username: string;
   email: string;
   displayName?: string;
-  authProvider: 'local' | 'google';
+  authProvider: 'local' | 'google' | 'facebook';
   firebaseUid?: string;
   role: IqroUserRole;
   status?: IqroUserStatus;
