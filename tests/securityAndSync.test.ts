@@ -992,6 +992,96 @@ async function runTests() {
     passed++;
   }
 
+  // 30. React.lazy + Suspense, Admin Backup API & Secret Stripping, CSV Injection Guard, Theme Switcher & Expanded Admin DB View
+  {
+    const appSrc = fs.readFileSync(path.join(root, 'App.tsx'), 'utf8');
+    assert.ok(appSrc.includes('Suspense'), 'App.tsx must use Suspense');
+    assert.ok(appSrc.includes('PageLoader'), 'App.tsx must render PageLoader fallback');
+    assert.ok(/const\s+Makhraj3D\s*=\s*React\.lazy/.test(appSrc), 'Makhraj3D must be React.lazy');
+    assert.ok(/const\s+GuruNgaji\s*=\s*React\.lazy/.test(appSrc), 'GuruNgaji must be React.lazy');
+    assert.ok(/const\s+Profile\s*=\s*React\.lazy/.test(appSrc), 'Profile must be React.lazy');
+    assert.ok(/const\s+IqroAdminUsers\s*=\s*React\.lazy/.test(appSrc), 'IqroAdminUsers must be React.lazy');
+    assert.ok(appSrc.includes('path="/admin"'), 'App.tsx must route /admin to /iqro-admin-users');
+
+    const {
+      buildBackupFileName,
+      stripBackupSecrets,
+      escapeCsvCell,
+      buildUsersSummaryCsv,
+      ADMIN_THEME_STORAGE_KEY,
+      LAST_BACKUP_STORAGE_KEY,
+    } = await import('../utils/adminBackup.js');
+    assert.equal(ADMIN_THEME_STORAGE_KEY, 'iqro_admin_theme');
+    assert.equal(LAST_BACKUP_STORAGE_KEY, 'iqro_admin_last_backup');
+    assert.match(
+      buildBackupFileName('2026-12-30T10:05:00.000Z', 'json'),
+      /^iqroquran-backup-\d{4}-\d{2}-\d{2}-\d{4}\.json$/
+    );
+
+    const stripped = stripBackupSecrets({
+      id: 'u1',
+      password: 'plain',
+      passwordHash: 'hash',
+      passwordSalt: 'salt',
+      nested: { passwordHash: 'nested-hash', city: 'Jakarta' },
+    }) as Record<string, unknown>;
+    assert.equal('password' in stripped, false);
+    assert.equal('passwordHash' in stripped, false);
+    assert.equal('passwordSalt' in stripped, false);
+    assert.equal('passwordHash' in (stripped.nested as Record<string, unknown>), false);
+    assert.equal((stripped.nested as Record<string, unknown>).city, 'Jakarta');
+
+    assert.equal(escapeCsvCell('=SUM(A1:A2)'), '"\'=SUM(A1:A2)"');
+    assert.equal(escapeCsvCell('+628123'), '"\'+628123"');
+    assert.equal(escapeCsvCell('@evil'), '"\'@evil"');
+
+    const csv = buildUsersSummaryCsv([
+      {
+        id: 'u1',
+        username: 'ustadz',
+        email: 'u@example.com',
+        authProvider: 'local',
+        role: 'guru_admin',
+        status: 'active',
+        gender: 'Laki-laki',
+        city: 'Bandung',
+        country: 'Indonesia',
+        lastEducation: 'S1 PAI',
+        hasCertificate: 'yes',
+        certificateInstitution: 'LPTQ',
+        teachingExperiences: [{ placeType: 'TPA', institution: 'TPA Al-Ikhlas' }],
+        teachingMode: 'both',
+        teachingSchedules: [{ mode: 'Online', day: 'Monday', timeSlot: '18:30 - 20:00' }],
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+    ]);
+    assert.ok(csv.includes('Bandung') && csv.includes('LPTQ') && csv.includes('TPA Al-Ikhlas'));
+
+    const { handleAdminDevBackup } = await import('../api/_accountCore.js');
+    const unauthBackupRes = createMockResponse();
+    await handleAdminDevBackup(
+      { method: 'GET', url: '/api/admin-dev/backup', headers: {}, body: {}, socket: { remoteAddress: '127.0.0.94' } },
+      unauthBackupRes
+    );
+    assert.equal(unauthBackupRes.statusCode, 401, '/api/admin-dev/backup must reject unauthenticated calls');
+
+    const apiAdminSrc = fs.readFileSync(path.join(root, 'api', 'admin-dev.ts'), 'utf8');
+    const serverAuthSrc = fs.readFileSync(path.join(root, 'server', 'accountAuth.ts'), 'utf8');
+    assert.ok(apiAdminSrc.includes("case 'backup':"), 'api/admin-dev.ts must route /backup');
+    assert.ok(serverAuthSrc.includes("'/api/admin-dev/backup'"), 'server/accountAuth.ts must route /api/admin-dev/backup');
+
+    const adminUiSrc = fs.readFileSync(path.join(root, 'pages', 'IqroAdminUsers.tsx'), 'utf8');
+    assert.ok(adminUiSrc.includes('ADMIN_THEME_STORAGE_KEY'), 'Admin UI must persist theme preference');
+    assert.ok(adminUiSrc.includes('adminDevSession && (') && adminUiSrc.includes('Backup ke JSON'), 'Backup panel must be gated behind adminDevSession');
+    assert.ok(adminUiSrc.includes('genderFilter'), 'Admin UI must provide Gender filter');
+    assert.ok(adminUiSrc.includes('lastEducation') && adminUiSrc.includes('certificateInstitution') && adminUiSrc.includes('teachingExperiences') && adminUiSrc.includes('teachingMode') && adminUiSrc.includes('teachingSchedules'), 'Admin UI must display teacher qualifications');
+    assert.ok(adminUiSrc.includes('isSafeAvatarUrl'), 'Admin UI must sanitize avatar URLs');
+
+    console.log('✓ 30. Lazy routes, Admin backup 401 guard, secret stripping, CSV safety, theme switcher & expanded DB view verified');
+    passed++;
+  }
+
   console.log(`\nALL ${passed} SECURITY & MULTI-DEVICE SYNC VERIFICATIONS PASSED.`);
 }
 
