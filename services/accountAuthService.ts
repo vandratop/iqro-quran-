@@ -268,6 +268,22 @@ export async function syncUserProfileViaBackend(
   return parseJsonOrThrow<{ success: boolean; uid: string }>(res);
 }
 
+export async function fetchActiveTeachersViaBackend(
+  bearerOverride?: string | null
+): Promise<Array<Record<string, unknown>>> {
+  const token = bearerOverride || inMemoryUserToken;
+  if (!token) return [];
+  const res = await fetch('/api/auth/active-teachers', {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  if (!res.ok) return [];
+  const data = await res.json().catch(() => ({ teachers: [] }));
+  return Array.isArray(data?.teachers) ? data.teachers : [];
+}
+
 // --- Private Admin Developer ("iqro sign-in") APIs ---
 
 export type FirebaseAdminDiagnostic =

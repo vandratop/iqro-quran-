@@ -48,8 +48,35 @@ function installFirestoreOfflineLogGuard(): void {
 
 installFirestoreOfflineLogGuard();
 
+const SAME_ORIGIN_AUTH_HOSTS = new Set([
+  'iqroquran.online',
+  'www.iqroquran.online',
+  'iqroalquran.vercel.app',
+]);
+
+export function resolveRuntimeFirebaseConfig<T extends { authDomain?: string }>(
+  baseConfig: T,
+  hostname?: string
+): T {
+  const host = (
+    typeof hostname === 'string'
+      ? hostname
+      : typeof window !== 'undefined'
+        ? window.location.hostname
+        : ''
+  )
+    .trim()
+    .toLowerCase();
+  if (host && (SAME_ORIGIN_AUTH_HOSTS.has(host) || host.endsWith('.vercel.app'))) {
+    return { ...baseConfig, authDomain: host };
+  }
+  return baseConfig;
+}
+
+const runtimeFirebaseConfig = resolveRuntimeFirebaseConfig(firebaseConfig);
+
 export const app: FirebaseApp =
-  getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+  getApps().length > 0 ? getApp() : initializeApp(runtimeFirebaseConfig);
 
 function getOrInitAuth(): Auth {
   if (typeof window === 'undefined') {

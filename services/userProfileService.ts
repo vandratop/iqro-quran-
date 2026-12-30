@@ -314,7 +314,7 @@ export function sanitizeTeachingSchedules(raw: unknown): TeachingScheduleSlot[] 
 }
 
 /**
- * Compresses an uploaded image file in-browser via HTMLCanvas to max 256×256px JPEG (quality 0.75).
+ * Compresses an uploaded image file in-browser via HTMLCanvas to max 256×256px JPEG (quality 0.7).
  */
 export function compressAvatarFileToDataUrl(file: File): Promise<string> {
   if (!file.type || !file.type.startsWith('image/')) {
@@ -336,9 +336,9 @@ export function compressAvatarFileToDataUrl(file: File): Promise<string> {
           return;
         }
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.75);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.7);
         if (dataUrl.length > MAX_PHOTO_DATA_URL_LENGTH) {
-          resolve(canvas.toDataURL('image/jpeg', 0.55));
+          resolve(canvas.toDataURL('image/jpeg', 0.5));
         } else {
           resolve(dataUrl);
         }
@@ -466,6 +466,16 @@ export async function getUserProfile(
  * Strictly NEVER stores plaintext passwords or password hashes.
  * Self-registered teachers start with `status: 'pending'` until Admin approval.
  */
+function stripUndefinedFields(payload: Record<string, unknown>): Record<string, unknown> {
+  const clean: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(payload)) {
+    if (val !== undefined) {
+      clean[key] = val;
+    }
+  }
+  return clean;
+}
+
 export async function createUserProfile(
   input: CreateUserProfileInput
 ): Promise<UserDirectoryProfile> {
@@ -483,19 +493,19 @@ export async function createUserProfile(
   const isTeacher = input.role === 'guru' || input.role === 'guru_admin';
   const role: UserDirectoryRole = isTeacher ? 'guru_admin' : 'siswa';
   const status: UserDirectoryStatus = isTeacher ? 'pending' : 'active';
-  const cleanEmail = input.email.trim().slice(0, 160);
+  const cleanEmail = (input.email || '').trim().slice(0, 160);
   const cleanDisplayName = (input.displayName || cleanUsername).trim().slice(0, 120);
   const cleanPhotoURL = sanitizePhotoUrlValue(input.photoURL || '');
   const cleanCity = (input.city || '').trim().slice(0, 100);
   const cleanCountry = (input.country || '').trim().slice(0, 100);
 
-  await setDoc(doc(db, 'users', input.uid), {
+  const createPayload = stripUndefinedFields({
     uid: input.uid,
     username: cleanUsername,
     email: cleanEmail,
     displayName: cleanDisplayName,
     photoURL: cleanPhotoURL,
-    gender: input.gender,
+    gender: input.gender || '',
     city: cleanCity,
     country: cleanCountry,
     whatsapp: cleanWhatsapp,
@@ -504,6 +514,7 @@ export async function createUserProfile(
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
+  await setDoc(doc(db, 'users', input.uid), createPayload);
 
   const nowIso = new Date().toISOString();
   return {
@@ -512,7 +523,7 @@ export async function createUserProfile(
     email: cleanEmail,
     displayName: cleanDisplayName,
     photoURL: cleanPhotoURL,
-    gender: input.gender,
+    gender: input.gender || '',
     city: cleanCity,
     country: cleanCountry,
     whatsapp: cleanWhatsapp,
@@ -591,24 +602,47 @@ export async function updateOwnUserProfile(
   if (Array.isArray(patch.teachingSchedules)) {
     updatePayload.teachingSchedules = sanitizeTeachingSchedules(patch.teachingSchedules);
   }
-  await setDoc(doc(db, 'users', uid), updatePayload, { merge: true });
+  await setDoc(doc(db, 'users', uid), stripUndefinedFields(updatePayload), { merge: true });
 }
 
 /**
  * Lists active verified teachers for the student "Pilih Guru Pembimbing" selector & Teacher Directory.
- * Matches firestore.rules allow list condition (teacher roles && active/aktif status).
+ * Uses two parallel single-`in` queries (`status == 'active'` and `status == 'aktif'`) to avoid
+ * Firestore's restriction against combining multiple `in` operators in a single query.
  */
 export async function listActiveTeachers(): Promise<UserDirectoryProfile[]> {
-  const q = query(
+  const roleList = [...TEACHER_ROLE_LIST];
+  const qActive = query(
     collection(db, 'users'),
-    where('role', 'in', [...TEACHER_ROLE_LIST]),
-    where('status', 'in', ['active', 'aktif']),
+    where('role', 'in', roleList),
+    where('status', '==', 'active'),
     limit(50)
   );
-  const snap = await getDocs(q);
-  return snap.docs
-    .map((d) => mapDocToProfile(d.id, d.data() as Record<string, unknown>))
-    .sort((a, b) => (a.displayName || a.username).localeCompare(b.displayName || b.username));
+  const qAktif = query(
+    collection(db, 'users'),
+    where('role', 'in', roleList),
+    where('status', '==', 'aktif'),
+    limit(50)
+  );
+  const [resActive, resAktif] = await Promise.allSettled([getDocs(qActive), getDocs(qAktif)]);
+  const byUid = new Map<string, UserDirectoryProfile>();
+
+  const collect = (res: PromiseSettledResult<Awaited<ReturnType<typeof getDocs>>>) => {
+    if (res.status === 'fulfilled') {
+      res.value.docs.forEach((d) => {
+        const mapped = mapDocToProfile(d.id, d.data() as Record<string, unknown>);
+        if (mapped.uid) byUid.set(mapped.uid, mapped);
+      });
+    } else {
+      console.warn('[userProfileService] listActiveTeachers query failed:', res.reason);
+    }
+  };
+  collect(resActive);
+  collect(resAktif);
+
+  return Array.from(byUid.values()).sort((a, b) =>
+    (a.displayName || a.username).localeCompare(b.displayName || b.username)
+  );
 }
 
 export async function listTeacherStudentRelations(
