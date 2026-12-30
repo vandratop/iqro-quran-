@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useTheme } from '../contexts/ThemeContext';
 import { useUI } from '../contexts/UIContext';
 import { useTranslation, languages } from '../contexts/LanguageContext';
@@ -19,6 +20,7 @@ import {
   ShieldCheck,
   ChevronDown,
   LogIn,
+  User,
 } from 'lucide-react';
 import { triggerHaptic } from '../utils/haptics';
 import { useFirebase } from '../contexts/FirebaseContext';
@@ -212,6 +214,18 @@ const SettingsDropdown: React.FC<SettingsDropdownProps> = ({
               )}
             </div>
           )}
+
+          {/* My Profile / Profil Saya shortcut (moved from sidebar above Language selector) */}
+          <Link
+            to="/profil"
+            onClick={onClose}
+            className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-gray-100/90 dark:bg-dark-blue border border-gray-200 dark:border-gray-700 hover:border-emerald-dark/50 dark:hover:border-emerald-light/50 transition text-start"
+          >
+            <span className="flex items-center gap-2 text-sm font-semibold text-gray-700 dark:text-gray-200">
+              <User size={16} className="text-emerald-dark dark:text-emerald-light shrink-0" />
+              <span>{t('profileNavLabel' as TranslationKeys)}</span>
+            </span>
+          </Link>
 
           {/* Compact Collapsible Language Selector */}
           <div className="space-y-2">

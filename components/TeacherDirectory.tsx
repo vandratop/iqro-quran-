@@ -13,7 +13,12 @@ import {
   X,
 } from 'lucide-react';
 import { useTranslation } from '../contexts/LanguageContext';
+import { useFirebase } from '../contexts/FirebaseContext';
 import { getProfileStrings } from '../i18n/profileTeacherI18n';
+import {
+  fetchActiveTeachersViaBackend,
+  getInMemoryUserToken,
+} from '../services/accountAuthService';
 import {
   cancelPendingStudentRequest,
   canStudentSelectTeacher,
@@ -24,10 +29,17 @@ import {
   listTeacherRatingSummaries,
   normalizeGenderCategory,
   requestTeacherGuidance,
+  sanitizePhotoUrlValue,
+  sanitizeTeachingExperiences,
+  sanitizeTeachingSchedules,
   submitTeacherRating,
   TeacherRatingSummary,
   TeacherStudentRelation,
+  TeachingModeOption,
   UserDirectoryProfile,
+  UserDirectoryRole,
+  UserDirectoryStatus,
+  UserGender,
 } from '../services/userProfileService';
 
 interface TeacherDirectoryProps {
@@ -50,6 +62,7 @@ const TeacherDirectory: React.FC<TeacherDirectoryProps> = ({
   canInteractFirestore = false,
 }) => {
   const { currentLanguage, isRTL } = useTranslation();
+  const { firebaseUser } = useFirebase();
   const pt = getProfileStrings(currentLanguage);
 
   const [teachers, setTeachers] = useState<UserDirectoryProfile[]>([]);
@@ -72,26 +85,90 @@ const TeacherDirectory: React.FC<TeacherDirectoryProps> = ({
   );
 
   const loadData = useCallback(async () => {
-    if (!canInteractFirestore) {
+    const hasBackendSession = Boolean(getInMemoryUserToken() || firebaseUser);
+    if (!canInteractFirestore && !hasBackendSession) {
       setLoading(false);
       return;
     }
     setLoading(true);
     try {
-      const [teacherList, relList, ratingMap] = await Promise.all([
-        listActiveTeachers().catch(() => []),
-        currentUserUid && isStudent
+      const fbToken = firebaseUser
+        ? await firebaseUser.getIdToken().catch(() => null)
+        : null;
+      const [teacherList, backendTeachers, relList, ratingMap] = await Promise.all([
+        canInteractFirestore
+          ? listActiveTeachers().catch((err) => {
+              console.warn('[TeacherDirectory] listActiveTeachers error:', err);
+              return [];
+            })
+          : Promise.resolve([]),
+        fetchActiveTeachersViaBackend(fbToken).catch((err) => {
+          console.warn('[TeacherDirectory] backend active-teachers fallback error:', err);
+          return [];
+        }),
+        canInteractFirestore && currentUserUid && isStudent
           ? listStudentTeacherRelations(currentUserUid).catch(() => [])
           : Promise.resolve([]),
-        listTeacherRatingSummaries(currentUserUid).catch(() => ({})),
+        canInteractFirestore
+          ? listTeacherRatingSummaries(currentUserUid).catch(() => ({}))
+          : Promise.resolve({}),
       ]);
-      setTeachers(teacherList.filter((tc) => tc.uid !== currentUserUid));
+
+      const mergedByUid = new Map<string, UserDirectoryProfile>();
+      for (const raw of backendTeachers) {
+        const uid = String(raw.uid || '').trim();
+        if (!uid) continue;
+        const rawGender = String(raw.gender || '');
+        const gender: UserGender =
+          rawGender === 'Laki-laki' ||
+          rawGender === 'Perempuan' ||
+          rawGender === 'male' ||
+          rawGender === 'female'
+            ? rawGender
+            : '';
+        const rawMode = String(raw.teachingMode || '');
+        const teachingMode: TeachingModeOption =
+          rawMode === 'online' || rawMode === 'offline' || rawMode === 'both' ? rawMode : '';
+        mergedByUid.set(uid, {
+          uid,
+          username: String(raw.username || ''),
+          email: '',
+          displayName: String(raw.displayName || raw.username || ''),
+          photoURL: sanitizePhotoUrlValue(String(raw.photoURL || '')),
+          gender,
+          city: String(raw.city || ''),
+          country: String(raw.country || ''),
+          whatsapp: '',
+          role: String(raw.role || 'guru_admin') as UserDirectoryRole,
+          status: String(raw.status || 'active') as UserDirectoryStatus,
+          lastEducation: typeof raw.lastEducation === 'string' ? raw.lastEducation : '',
+          hasCertificate:
+            raw.hasCertificate === 'yes' || raw.hasCertificate === 'no'
+              ? raw.hasCertificate
+              : '',
+          certificateInstitution:
+            typeof raw.certificateInstitution === 'string' ? raw.certificateInstitution : '',
+          teachingExperiences: sanitizeTeachingExperiences(raw.teachingExperiences),
+          teachingMode,
+          teachingSchedules: sanitizeTeachingSchedules(raw.teachingSchedules),
+          createdAtIso: String(raw.createdAtIso || new Date().toISOString()),
+          updatedAtIso: String(raw.updatedAtIso || new Date().toISOString()),
+        });
+      }
+      for (const tc of teacherList) {
+        mergedByUid.set(tc.uid, tc);
+      }
+      const mergedList = Array.from(mergedByUid.values())
+        .filter((tc) => tc.uid !== currentUserUid)
+        .sort((a, b) => (a.displayName || a.username).localeCompare(b.displayName || b.username));
+
+      setTeachers(mergedList);
       setRelations(relList);
       setRatings(ratingMap);
     } finally {
       setLoading(false);
     }
-  }, [canInteractFirestore, currentUserUid, isStudent]);
+  }, [canInteractFirestore, currentUserUid, firebaseUser, isStudent]);
 
   useEffect(() => {
     void loadData();
