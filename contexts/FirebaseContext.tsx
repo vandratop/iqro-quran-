@@ -8,7 +8,7 @@ import {
   signOut,
   User,
 } from 'firebase/auth';
-import { auth } from '../services/firebase';
+import { auth, FacebookSignInResult, signInWithFacebook as firebaseSignInWithFacebook } from '../services/firebase';
 import {
   clearSensitiveUserSessionCaches,
   ensureUserRoleAndProfile,
@@ -41,6 +41,7 @@ interface FirebaseContextValue {
   firebaseUser: User | null;
   authReady: boolean;
   isSigningIn: boolean;
+  isFacebookSigningIn: boolean;
   isSyncingCloud: boolean;
   syncStatus: SyncStatusMode;
   effectiveRole: IqroUserRole;
@@ -48,6 +49,8 @@ interface FirebaseContextValue {
   lastCloudSyncAt: string | null;
   signInWithGoogle: () => Promise<User | null>;
   signInWithGoogleWithResult: () => Promise<GoogleSignInResult>;
+  signInWithFacebook: () => Promise<User | null>;
+  signInWithFacebookWithResult: (language?: string) => Promise<FacebookSignInResult>;
   signOutFirebase: () => Promise<void>;
   syncNowWithCloud: () => Promise<boolean>;
 }
@@ -87,6 +90,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [isSigningIn, setIsSigningIn] = useState(false);
+  const [isFacebookSigningIn, setIsFacebookSigningIn] = useState(false);
   const [isSyncingCloud, setIsSyncingCloud] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatusMode>(() =>
     typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'synced'
@@ -157,7 +161,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               result.user.email || result.user.providerData?.[0]?.email || null
             );
           }
-          // Restore hash route (e.g. /guru-ngaji) cleanly after redirect sign-in
+          // Restore clean route (e.g. /guru-ngaji) after redirect sign-in
           try {
             const savedRoute = sessionStorage.getItem(RETURN_ROUTE_STORAGE_KEY);
             sessionStorage.removeItem(RETURN_ROUTE_STORAGE_KEY);
@@ -167,9 +171,9 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               !savedRoute.startsWith('//') &&
               typeof window !== 'undefined'
             ) {
-              const targetHash = `#${savedRoute}`;
-              if (window.location.hash !== targetHash) {
-                window.history.replaceState(null, '', `${window.location.origin}/${targetHash}`);
+              const targetUrl = `${window.location.origin}${savedRoute}`;
+              if (`${window.location.pathname}${window.location.search}` !== savedRoute) {
+                window.history.replaceState(null, '', targetUrl);
               }
             }
           } catch {
@@ -309,21 +313,25 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setCloudSyncError(null);
     let originalHref: string | null = null;
     try {
-      // Save current hash route and strip hash so Firebase /__/auth/handler receives clean root URL
-      if (typeof window !== 'undefined' && window.location.hash) {
-        originalHref = window.location.href;
-        const hashRoute = window.location.hash.startsWith('#/')
-          ? window.location.hash.slice(1)
-          : '/';
-        try {
-          sessionStorage.setItem(RETURN_ROUTE_STORAGE_KEY, hashRoute);
-        } catch {
-          // Ignore storage error
-        }
-        try {
-          window.history.replaceState(null, '', `${window.location.origin}/`);
-        } catch {
-          // Ignore history error
+      // Save current clean route (or legacy hash) and normalize to root so Firebase /__/auth/handler receives clean root URL
+      if (typeof window !== 'undefined') {
+        const currentHash = window.location.hash || '';
+        const currentCleanPath = `${window.location.pathname || '/'}${window.location.search || ''}`;
+        if (currentHash || currentCleanPath !== '/') {
+          originalHref = window.location.href;
+          const returnRoute = currentHash.startsWith('#/')
+            ? currentHash.slice(1)
+            : currentCleanPath;
+          try {
+            sessionStorage.setItem(RETURN_ROUTE_STORAGE_KEY, returnRoute);
+          } catch {
+            // Ignore storage error
+          }
+          try {
+            window.history.replaceState(null, '', `${window.location.origin}/`);
+          } catch {
+            // Ignore history error
+          }
         }
       }
 
@@ -444,6 +452,41 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return res.user;
   }, [signInWithGoogleWithResult]);
 
+  const signInWithFacebookWithResult = useCallback(
+    async (language: string = 'id'): Promise<FacebookSignInResult> => {
+      if (isSigningInRef.current) {
+        return { user: null, errorCode: 'auth/cancelled-popup-request' };
+      }
+      isSigningInRef.current = true;
+      setIsFacebookSigningIn(true);
+      setCloudSyncError(null);
+      try {
+        const res = await firebaseSignInWithFacebook(language);
+        if (res.user) {
+          setWorkspaceLoginHint(
+            res.user.email || res.user.providerData?.[0]?.email || null
+          );
+        } else if (
+          res.errorMessage &&
+          res.errorCode !== 'auth/popup-closed-by-user' &&
+          res.errorCode !== 'auth/cancelled-popup-request'
+        ) {
+          setCloudSyncError(res.errorMessage);
+        }
+        return res;
+      } finally {
+        isSigningInRef.current = false;
+        setIsFacebookSigningIn(false);
+      }
+    },
+    []
+  );
+
+  const signInWithFacebook = useCallback(async (): Promise<User | null> => {
+    const res = await signInWithFacebookWithResult();
+    return res.user;
+  }, [signInWithFacebookWithResult]);
+
   const signOutFirebase = useCallback(async () => {
     setCloudSyncError(null);
     initialMergedUidRef.current = null;
@@ -461,6 +504,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         firebaseUser,
         authReady,
         isSigningIn,
+        isFacebookSigningIn,
         isSyncingCloud,
         syncStatus,
         effectiveRole,
@@ -468,6 +512,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         lastCloudSyncAt,
         signInWithGoogle,
         signInWithGoogleWithResult,
+        signInWithFacebook,
+        signInWithFacebookWithResult,
         signOutFirebase,
         syncNowWithCloud,
       }}

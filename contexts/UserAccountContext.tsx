@@ -51,12 +51,15 @@ function buildFallbackGoogleAccount(user: User): AccountUser {
     .slice(0, 24);
   const username = rawBase.length >= 3 ? rawBase : `user_${user.uid.slice(0, 6)}`;
   const nowIso = new Date().toISOString();
+  const isFacebook = Boolean(
+    user.providerData?.some((p) => p?.providerId === 'facebook.com')
+  );
   return {
     id: user.uid,
     username,
     email,
     ...(user.displayName ? { displayName: user.displayName } : {}),
-    authProvider: 'google',
+    authProvider: isFacebook ? 'facebook' : 'google',
     role: 'siswa',
     createdAt: nowIso,
     updatedAt: nowIso,
@@ -118,7 +121,9 @@ export const UserAccountProvider: React.FC<{ children: React.ReactNode }> = ({
   useEffect(() => {
     if (!authReady) return;
     if (!firebaseUser) {
-      setCurrentAccount((prev) => (prev?.authProvider === 'google' ? null : prev));
+      setCurrentAccount((prev) =>
+        prev?.authProvider === 'google' || prev?.authProvider === 'facebook' ? null : prev
+      );
       return;
     }
 
