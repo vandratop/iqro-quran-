@@ -177,7 +177,7 @@
         },
         "authProvider": {
           "type": "string",
-          "enum": ["local", "google"],
+          "enum": ["local", "google", "facebook"],
           "maxLength": 16
         },
         "createdAt": {
