@@ -496,6 +496,9 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
   };
 
   const handleFacebookSignIn = async () => {
+    if (isSubmittingAuth || isFirebaseGoogleSigningIn || isFirebaseFacebookSigningIn) {
+      return;
+    }
     triggerHaptic('tap');
     setAuthError(null);
     setAuthSuccess(null);
@@ -1038,7 +1041,7 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
                 <button
                   type="button"
                   onClick={handleGuestSignIn}
-                  disabled={isSubmittingAuth || isFirebaseGoogleSigningIn}
+                  disabled={isSubmittingAuth || isFirebaseGoogleSigningIn || isFirebaseFacebookSigningIn}
                   className="w-full flex items-center justify-center gap-2 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 font-semibold py-2.5 px-4 rounded-xl hover:bg-slate-200 dark:hover:bg-slate-700 text-xs sm:text-sm shadow-sm transition min-h-[44px] disabled:opacity-60"
                 >
                   <UserIcon className="w-4 h-4 shrink-0 text-slate-500 dark:text-slate-300" />
@@ -1069,6 +1072,7 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
                   type="button"
                   onClick={() => void handleFacebookSignIn()}
                   disabled={isSubmittingAuth || isFirebaseGoogleSigningIn || isFirebaseFacebookSigningIn}
+                  aria-busy={isFirebaseFacebookSigningIn}
                   className="w-full flex items-center justify-center gap-2.5 py-3 px-4 rounded-xl bg-[#1877F2] hover:bg-[#166FE5] active:bg-[#1565D8] text-white font-semibold text-sm shadow-sm transition min-h-[46px] disabled:opacity-60"
                 >
                   {isFirebaseFacebookSigningIn ? (
