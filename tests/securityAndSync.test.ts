@@ -1103,8 +1103,10 @@ async function runTests() {
       .flatMap((h) => h.headers || [])
       .find((h) => h.key.toLowerCase() === 'content-security-policy')?.value || '';
     assert.ok(
-      cspValue.includes('https://www.facebook.com') && cspValue.includes('https://graph.facebook.com'),
-      'vercel.json CSP connect-src must allow Facebook domains'
+      cspValue.includes('https://www.facebook.com') &&
+        cspValue.includes('https://graph.facebook.com') &&
+        cspValue.includes('https://connect.facebook.net'),
+      'vercel.json CSP connect-src must allow Facebook domains including connect.facebook.net'
     );
 
     const pageSeoSrc = fs.readFileSync(path.join(root, 'components', 'PageSEO.tsx'), 'utf8');
@@ -1120,10 +1122,19 @@ async function runTests() {
 
     const indexHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
     assert.ok(indexHtml.includes('rel="canonical"') && indexHtml.includes('https://www.iqroquran.online/'), 'index.html must include canonical URL');
+    assert.ok(indexHtml.includes("appId      : '1700073458524781'"), 'index.html must initialize Facebook SDK with App ID 1700073458524781');
+    assert.ok(indexHtml.includes("version    : 'v21.0'"), 'index.html must use Facebook Graph API version v21.0');
+    assert.ok(indexHtml.includes('https://connect.facebook.net/en_US/sdk.js'), 'index.html must load Facebook JS SDK asynchronously');
 
     const fbSvcSrc = fs.readFileSync(path.join(root, 'services', 'firebase.ts'), 'utf8');
     assert.ok(fbSvcSrc.includes('FacebookAuthProvider'), 'services/firebase.ts must import FacebookAuthProvider');
+    assert.ok(fbSvcSrc.includes('signInWithCredential'), 'services/firebase.ts must import signInWithCredential');
+    assert.ok(fbSvcSrc.includes("provider.addScope('email')") && fbSvcSrc.includes("provider.addScope('public_profile')"), 'services/firebase.ts must request email and public_profile scopes');
     assert.ok(fbSvcSrc.includes('export async function signInWithFacebook'), 'services/firebase.ts must export signInWithFacebook');
+    assert.ok(fbSvcSrc.includes('signInWithPopup(auth, provider)'), 'services/firebase.ts must use signInWithPopup for Facebook');
+    assert.equal(fbSvcSrc.includes('signInWithRedirect'), false, 'services/firebase.ts must not use signInWithRedirect');
+    assert.ok(fbSvcSrc.includes('export async function checkFacebookLoginState'), 'services/firebase.ts must export checkFacebookLoginState');
+    assert.ok(fbSvcSrc.includes('FB?.getLoginStatus') && fbSvcSrc.includes('FacebookAuthProvider.credential'), 'checkFacebookLoginState must exchange connected FB token via credential');
     assert.ok(fbSvcSrc.includes("provider: 'facebook'"), 'services/firebase.ts must persist provider: facebook');
 
     const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
@@ -1132,8 +1143,10 @@ async function runTests() {
     const loginSrc = fs.readFileSync(path.join(root, 'pages', 'Login.tsx'), 'utf8');
     assert.ok(loginSrc.includes('#1877F2'), 'Login.tsx must style Facebook button with #1877F2');
     assert.ok(loginSrc.includes('Lanjutkan dengan Facebook') && loginSrc.includes('Sign in with Facebook'), 'Login.tsx must display localized Facebook button copy');
+    assert.equal(loginSrc.includes('fb:login-button'), false, 'Login.tsx must keep custom Facebook button instead of raw <fb:login-button>');
+    assert.ok(loginSrc.includes('aria-busy={isFirebaseFacebookSigningIn}'), 'Login.tsx must expose loading state on Facebook button');
 
-    console.log('✓ 31. Clean BrowserRouter URLs, dynamic SEO/robots/sitemap, Facebook Auth rules & Login button verified');
+    console.log('✓ 31. Clean BrowserRouter URLs, dynamic SEO/robots/sitemap, Facebook SDK v21.0 + Auth rules & Login button verified');
     passed++;
   }
 
