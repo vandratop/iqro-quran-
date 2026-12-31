@@ -8,6 +8,7 @@ import {
   getAuth,
   indexedDBLocalPersistence,
   initializeAuth,
+  signInWithCredential,
   signInWithPopup,
   User,
 } from 'firebase/auth';
@@ -286,159 +287,231 @@ function scheduleConnectionTest(): void {
   }
 }
 
+export const FACEBOOK_APP_ID = '1700073458524781';
+export const FACEBOOK_SDK_VERSION = 'v21.0';
+
+export interface FacebookAuthResponse {
+  accessToken?: string;
+  userID?: string;
+  expiresIn?: number;
+  signedRequest?: string;
+}
+
+export interface FacebookLoginStatusResponse {
+  status: 'connected' | 'not_authorized' | 'unknown' | string;
+  authResponse?: FacebookAuthResponse | null;
+}
+
+declare global {
+  interface Window {
+    fbAsyncInit?: () => void;
+    FB?: {
+      init: (params: {
+        appId: string;
+        cookie?: boolean;
+        xfbml?: boolean;
+        version: string;
+      }) => void;
+      getLoginStatus: (callback: (response: FacebookLoginStatusResponse) => void) => void;
+      AppEvents?: {
+        logPageView: () => void;
+      };
+    };
+  }
+}
+
 export interface FacebookSignInResult {
   user: User | null;
   errorCode?: string;
   errorMessage?: string;
 }
 
+async function persistFacebookUserRecord(user: User): Promise<void> {
+  if (!user?.uid) return;
+  const displayName = (user.displayName || user.providerData?.[0]?.displayName || 'IQRO Learner').slice(0, 120);
+  const email = (user.email || user.providerData?.[0]?.email || '').slice(0, 160);
+  const photoURL = (user.photoURL || user.providerData?.[0]?.photoURL || '').slice(0, 500);
+
+  try {
+    const profileRef = doc(db, 'users', user.uid, 'private', 'profile');
+    const profileSnap = await getDoc(profileRef);
+    if (!profileSnap.exists()) {
+      await setDoc(profileRef, {
+        uid: user.uid,
+        displayName,
+        email,
+        photoURL,
+        provider: 'facebook',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(profileRef, {
+        displayName,
+        email,
+        photoURL,
+        provider: 'facebook',
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch {
+    // Non-blocking when offline or when Facebook account email is unverified under rules
+  }
+
+  try {
+    const roleRef = doc(db, 'userRoles', user.uid);
+    const roleSnap = await getDoc(roleRef);
+    if (!roleSnap.exists()) {
+      await setDoc(roleRef, {
+        uid: user.uid,
+        role: 'siswa',
+        status: 'active',
+        displayName,
+        email,
+        emailVerified: Boolean(user.emailVerified),
+        authProvider: 'facebook',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch {
+    // Non-blocking when offline or when role document already exists / rules block write
+  }
+}
+
+function formatFacebookAuthError(err: unknown, language: string = 'id'): FacebookSignInResult {
+  const isId = language.toLowerCase().startsWith('id');
+  const code =
+    typeof (err as { code?: unknown })?.code === 'string'
+      ? (err as { code: string }).code
+      : '';
+
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return {
+      user: null,
+      errorCode: code,
+      errorMessage: isId
+        ? 'Login Facebook dibatalkan sebelum selesai.'
+        : 'Facebook sign-in popup was closed before completing.',
+    };
+  }
+
+  if (code === 'auth/account-exists-with-different-credential') {
+    return {
+      user: null,
+      errorCode: code,
+      errorMessage: isId
+        ? 'Email ini sudah terdaftar menggunakan metode login lain (misalnya Google atau Email/Password). Silakan masuk menggunakan metode tersebut terlebih dahulu.'
+        : 'An account already exists with this email using a different sign-in method (such as Google or Email/Password). Please sign in with that method first.',
+    };
+  }
+
+  if (code === 'auth/popup-blocked') {
+    return {
+      user: null,
+      errorCode: code,
+      errorMessage: isId
+        ? 'Popup login diblokir oleh browser. Izinkan popup untuk melanjutkan login dengan Facebook.'
+        : 'Sign-in popup was blocked by the browser. Please allow popups and try again.',
+    };
+  }
+
+  if (code === 'auth/operation-not-allowed') {
+    return {
+      user: null,
+      errorCode: code,
+      errorMessage: isId
+        ? 'Metode login Facebook belum diaktifkan di Firebase Console.'
+        : 'Facebook sign-in provider is not yet enabled in Firebase Console.',
+    };
+  }
+
+  if (code === 'auth/unauthorized-domain') {
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    return {
+      user: null,
+      errorCode: code,
+      errorMessage: isId
+        ? `Domain (${origin}) belum didaftarkan di Authorized Domains Firebase Authentication.`
+        : `Domain (${origin}) is not authorized in Firebase Authentication.`,
+    };
+  }
+
+  if (code === 'auth/network-request-failed') {
+    return {
+      user: null,
+      errorCode: code,
+      errorMessage: isId
+        ? 'Koneksi internet bermasalah saat menghubungi Facebook. Silakan coba lagi.'
+        : 'Network error during Facebook sign-in. Please check your connection and try again.',
+    };
+  }
+
+  return {
+    user: null,
+    errorCode: code || 'auth/facebook-failed',
+    errorMessage: isId
+      ? 'Login dengan Facebook gagal diselesaikan. Silakan coba lagi.'
+      : 'Facebook sign-in could not be completed. Please try again.',
+  };
+}
+
 /**
- * Signs the user in with Facebook OAuth via Firebase Authentication popup,
- * persists/updates their basic profile document in Firestore (aligned with
- * Google OAuth user records including `provider: 'facebook'`), and returns
- * user-friendly error messages for common Facebook/Firebase error codes.
+ * Signs the user in with Facebook OAuth via Firebase Authentication popup
+ * (`signInWithPopup` avoids `missing initial state` / `sessionStorage` errors
+ * on mobile browsers), persists/updates their basic profile in Firestore
+ * (`provider: 'facebook'`), and returns friendly error messages.
  */
 export async function signInWithFacebook(
   language: string = 'id'
 ): Promise<FacebookSignInResult> {
-  const isId = language.toLowerCase().startsWith('id');
   const provider = new FacebookAuthProvider();
   provider.addScope('email');
   provider.addScope('public_profile');
+  provider.setCustomParameters({ display: 'popup' });
 
   try {
     const result = await signInWithPopup(auth, provider);
-    const user = result.user;
-
-    // Persist/update basic profile in Firestore aligned with Google OAuth structure
-    if (user?.uid) {
-      const displayName = (user.displayName || user.providerData?.[0]?.displayName || 'IQRO Learner').slice(0, 120);
-      const email = (user.email || user.providerData?.[0]?.email || '').slice(0, 160);
-      const photoURL = (user.photoURL || user.providerData?.[0]?.photoURL || '').slice(0, 500);
-
-      try {
-        const profileRef = doc(db, 'users', user.uid, 'private', 'profile');
-        const profileSnap = await getDoc(profileRef);
-        if (!profileSnap.exists()) {
-          await setDoc(profileRef, {
-            uid: user.uid,
-            displayName,
-            email,
-            photoURL,
-            provider: 'facebook',
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        } else {
-          await updateDoc(profileRef, {
-            displayName,
-            email,
-            photoURL,
-            provider: 'facebook',
-            updatedAt: serverTimestamp(),
-          });
-        }
-      } catch {
-        // Non-blocking when offline or when Facebook account email is unverified under rules
-      }
-
-      try {
-        const roleRef = doc(db, 'userRoles', user.uid);
-        const roleSnap = await getDoc(roleRef);
-        if (!roleSnap.exists()) {
-          await setDoc(roleRef, {
-            uid: user.uid,
-            role: 'siswa',
-            status: 'active',
-            displayName,
-            email,
-            emailVerified: Boolean(user.emailVerified),
-            authProvider: 'facebook',
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        }
-      } catch {
-        // Non-blocking when offline or when role document already exists / rules block write
-      }
-    }
-
-    return { user };
+    await persistFacebookUserRecord(result.user);
+    return { user: result.user };
   } catch (err: unknown) {
-    const code =
-      typeof (err as { code?: unknown })?.code === 'string'
-        ? (err as { code: string }).code
-        : '';
-
-    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-      return {
-        user: null,
-        errorCode: code,
-        errorMessage: isId
-          ? 'Login Facebook dibatalkan sebelum selesai.'
-          : 'Facebook sign-in popup was closed before completing.',
-      };
-    }
-
-    if (code === 'auth/account-exists-with-different-credential') {
-      return {
-        user: null,
-        errorCode: code,
-        errorMessage: isId
-          ? 'Email ini sudah terdaftar menggunakan metode login lain (misalnya Google atau Email/Password). Silakan masuk menggunakan metode tersebut terlebih dahulu.'
-          : 'An account already exists with this email using a different sign-in method (such as Google or Email/Password). Please sign in with that method first.',
-      };
-    }
-
-    if (code === 'auth/popup-blocked') {
-      return {
-        user: null,
-        errorCode: code,
-        errorMessage: isId
-          ? 'Popup login diblokir oleh browser. Izinkan popup untuk melanjutkan login dengan Facebook.'
-          : 'Sign-in popup was blocked by the browser. Please allow popups and try again.',
-      };
-    }
-
-    if (code === 'auth/operation-not-allowed') {
-      return {
-        user: null,
-        errorCode: code,
-        errorMessage: isId
-          ? 'Metode login Facebook belum diaktifkan di Firebase Console.'
-          : 'Facebook sign-in provider is not yet enabled in Firebase Console.',
-      };
-    }
-
-    if (code === 'auth/unauthorized-domain') {
-      const origin = typeof window !== 'undefined' ? window.location.origin : '';
-      return {
-        user: null,
-        errorCode: code,
-        errorMessage: isId
-          ? `Domain (${origin}) belum didaftarkan di Authorized Domains Firebase Authentication.`
-          : `Domain (${origin}) is not authorized in Firebase Authentication.`,
-      };
-    }
-
-    if (code === 'auth/network-request-failed') {
-      return {
-        user: null,
-        errorCode: code,
-        errorMessage: isId
-          ? 'Koneksi internet bermasalah saat menghubungi Facebook. Silakan coba lagi.'
-          : 'Network error during Facebook sign-in. Please check your connection and try again.',
-      };
-    }
-
-    return {
-      user: null,
-      errorCode: code || 'auth/facebook-failed',
-      errorMessage: isId
-        ? 'Login dengan Facebook gagal diselesaikan. Silakan coba lagi.'
-        : 'Facebook sign-in could not be completed. Please try again.',
-    };
+    return formatFacebookAuthError(err, language);
   }
+}
+
+/**
+ * Checks Facebook SDK login status (`FB.getLoginStatus`) and, if the user is
+ * already `'connected'`, exchanges the Facebook accessToken for a Firebase
+ * credential via `FacebookAuthProvider.credential` + `signInWithCredential`.
+ */
+export async function checkFacebookLoginState(
+  language: string = 'id'
+): Promise<FacebookSignInResult> {
+  if (typeof window === 'undefined' || typeof window.FB?.getLoginStatus !== 'function') {
+    return { user: null };
+  }
+
+  return new Promise<FacebookSignInResult>((resolve) => {
+    try {
+      window.FB?.getLoginStatus((response) => {
+        if (response?.status === 'connected' && response.authResponse?.accessToken) {
+          const credential = FacebookAuthProvider.credential(response.authResponse.accessToken);
+          void signInWithCredential(auth, credential)
+            .then(async (result) => {
+              await persistFacebookUserRecord(result.user);
+              resolve({ user: result.user });
+            })
+            .catch((err: unknown) => {
+              resolve(formatFacebookAuthError(err, language));
+            });
+          return;
+        }
+        resolve({ user: null });
+      });
+    } catch (err: unknown) {
+      resolve(formatFacebookAuthError(err, language));
+    }
+  });
 }
 
 scheduleConnectionTest();
