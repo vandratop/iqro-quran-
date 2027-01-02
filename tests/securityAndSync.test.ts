@@ -1150,6 +1150,65 @@ async function runTests() {
     passed++;
   }
 
+  // 32. Bengali (বাংলা) Support for Bangladesh (bn-BD) & India (bn-IN)
+  {
+    const {
+      getQuranEditionForLanguage,
+      needsDynamicMeaningTranslation,
+      isRtlLanguage,
+      getLanguageDisplayName,
+    } = await import('../utils/quranTranslations.js');
+
+    assert.equal(getQuranEditionForLanguage('bn'), 'bn.bengali');
+    assert.equal(getQuranEditionForLanguage('bn-BD'), 'bn.bengali');
+    assert.equal(getQuranEditionForLanguage('bn-IN'), 'bn.bengali');
+    assert.equal(isRtlLanguage('bn'), false);
+    assert.equal(isRtlLanguage('bn-BD'), false);
+    assert.equal(isRtlLanguage('bn-IN'), false);
+    assert.equal(
+      needsDynamicMeaningTranslation('bn'),
+      false,
+      'Must NEVER use AI/Gemini to translate official Bengali Quran text'
+    );
+    assert.equal(needsDynamicMeaningTranslation('bn-BD'), false);
+    assert.equal(needsDynamicMeaningTranslation('bn-IN'), false);
+    assert.ok(getLanguageDisplayName('bn').includes('বাংলা'));
+
+    const quranSvc = await import('../services/quranService.js');
+    assert.deepEqual(
+      quranSvc.getQuranEncKeysForEdition('bn.bengali'),
+      ['bengali_zakaria', 'bengali_mokhtasar'],
+      'bn.bengali must prioritize QuranEnc bengali_zakaria with bengali_mokhtasar fallback'
+    );
+
+    const apiQuranSrc = fs.readFileSync(path.join(root, 'api', 'quran.ts'), 'utf8');
+    assert.ok(apiQuranSrc.includes("bengali_zakaria: 'translation'"), 'api/quran.ts proxy must allow bengali_zakaria');
+    assert.ok(apiQuranSrc.includes("bengali_mokhtasar: 'translation'"), 'api/quran.ts proxy must allow bengali_mokhtasar');
+
+    const indexHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+    assert.ok(indexHtml.includes('Noto+Sans+Bengali'), 'index.html must load Noto Sans Bengali font');
+
+    const globalsCss = fs.readFileSync(path.join(root, 'styles', 'globals.css'), 'utf8');
+    assert.ok(globalsCss.includes("'Noto Sans Bengali'"), 'styles/globals.css must declare Noto Sans Bengali fallback');
+
+    const langCtxSrc = fs.readFileSync(path.join(root, 'contexts', 'LanguageContext.tsx'), 'utf8');
+    assert.ok(langCtxSrc.includes("{ code: 'bn', name: 'বাংলা (Bengali)' }"), 'LanguageContext must list Bengali');
+    assert.ok(langCtxSrc.includes('bn-BD') && langCtxSrc.includes('bn-IN'), 'LanguageContext must support bn-BD and bn-IN');
+    assert.ok(langCtxSrc.includes("BD: 'bn'"), 'LanguageContext must map Bangladesh (BD) to bn');
+
+    const settingsSrc = fs.readFileSync(path.join(root, 'components', 'SettingsDropdown.tsx'), 'utf8');
+    assert.ok(settingsSrc.includes('বাংলাদেশ (bn-BD)') && settingsSrc.includes('ভারত (bn-IN)'), 'SettingsDropdown must offer compact bn-BD / bn-IN toggle');
+
+    const routeSeoSrc = fs.readFileSync(path.join(root, 'components', 'RouteSEO.tsx'), 'utf8');
+    assert.ok(routeSeoSrc.includes('resolveBengaliRouteSeo') && routeSeoSrc.includes('ডিজিটাল কুরআন মুসহাফ'), 'RouteSEO must serve Bengali meta tags');
+
+    const bnLocale = await import('../locales/bn.js');
+    assert.ok(bnLocale.bnStrings.mushaf && bnLocale.bnStrings.seoTitle && bnLocale.bnStrings.home);
+
+    console.log('✓ 32. Bengali (বাংলা) bn/bn-BD/bn-IN, Noto Sans Bengali, QuranEnc/AlQuran.cloud mapping, static dict & SEO verified');
+    passed++;
+  }
+
   console.log(`\nALL ${passed} SECURITY & MULTI-DEVICE SYNC VERIFICATIONS PASSED.`);
 }
 
