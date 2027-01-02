@@ -491,6 +491,7 @@ export const QURANENC_AUDIO_KEY_BY_LANG: Record<string, string> = {
   tr: 'turkish_shaban',
   ur: 'urdu_junagarhi',
   hi: 'hindi_omari',
+  bn: 'bengali_zakaria',
   fa: 'persian_ih',
   ms: 'indonesian_complex',
   zh: 'chinese_makin',
