@@ -333,6 +333,11 @@ const SetoranBerhadiah: React.FC = () => {
             qoriSessionRef.current += 1;
             if (qoriAudioRef.current) {
                 qoriAudioRef.current.pause();
+                try {
+                    qoriAudioRef.current.currentTime = 0;
+                } catch {
+                    // Ignore reset error
+                }
                 qoriAudioRef.current = null;
             }
             surahCompleteSpeakStopRef.current?.();
@@ -901,7 +906,8 @@ const SetoranBerhadiah: React.FC = () => {
                 lang: locale,
                 isArabic:
                     currentLanguage === 'ar' && /[\u0600-\u06FF]/.test(resolvedAnalysisFeedback),
-                rate: 0.94,
+                rate: 0.78,
+                pitch: 1.0,
             });
         })();
 
@@ -2791,6 +2797,9 @@ const SetoranBerhadiah: React.FC = () => {
                     </div>
                 </div>
             )}
+            <p className="text-center text-[10px] sm:text-[11px] text-slate-500/85 dark:text-slate-400/85 px-2 pt-4">
+                Teks &amp; Terjemahan: QuranEnc.com / IslamHouse · Audio: MP3Quran.net v4
+            </p>
         </div>
     );
 };

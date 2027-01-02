@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { fetchAllSurahs } from '../services/quranService';
+import { fetchAllSurahs, fetchMp3QuranV4Reciters } from '../services/quranService';
 import { Surah } from '../types';
 import {
   Play,
@@ -142,20 +142,20 @@ const Murotal: React.FC = () => {
     try {
       setIsLoading(true);
       setError(null);
-      const [surahData, reciterData] = await Promise.all([
+      const [surahData, recitersList] = await Promise.all([
         fetchAllSurahs(),
-        fetch('https://www.mp3quran.net/api/v3/reciters?language=eng').then(res => res.json())
+        fetchMp3QuranV4Reciters('eng')
       ]);
       
       setSurahs(surahData);
-      setReciters(reciterData.reciters);
-      saveMurotalCatalogCache(surahData, reciterData.reciters);
+      setReciters(recitersList);
+      saveMurotalCatalogCache(surahData, recitersList);
       
       if (surahData.length > 0) setSelectedSurah(prev => prev || surahData[0]);
-      if (reciterData.reciters.length > 0) {
+      if (recitersList.length > 0) {
         setSelectedReciter(prev => {
           if (prev) return prev;
-          return reciterData.reciters.find((r: Reciter) => r.name.includes('Mishary')) || reciterData.reciters[0];
+          return recitersList.find((r: Reciter) => r.name.includes('Mishary')) || recitersList[0];
         });
       }
     } catch (err: any) {
@@ -222,6 +222,11 @@ const Murotal: React.FC = () => {
 
     if (audioRef.current) {
       audioRef.current.pause();
+      try {
+        audioRef.current.currentTime = 0;
+      } catch {
+        // Ignore reset errors
+      }
       audioRef.current = null;
     }
     setAudioElement(null);
@@ -859,6 +864,9 @@ const Murotal: React.FC = () => {
           <LiveTvMurotal t={t} />
         </div>
       )}
+      <p className="text-center text-[10px] sm:text-[11px] text-slate-500/85 dark:text-slate-400/85 px-2 pt-2">
+        Teks &amp; Terjemahan: QuranEnc.com / IslamHouse · Audio: MP3Quran.net v4
+      </p>
     </div>
   );
 };

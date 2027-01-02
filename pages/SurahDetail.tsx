@@ -55,15 +55,13 @@ import {
   getLanguageDisplayName,
 } from '../utils/quranTranslations';
 import {
-  isExplicitLanguageSelected,
-  resolveAccentLocale,
-  speakWithWebSpeech,
-  stopWebSpeech,
-} from '../utils/webSpeech';
-import {
   buildQuranAyahAudioCandidates,
   playAudioWithFallback,
 } from '../utils/mediaPlayback';
+import {
+  playTranslationAudioWithFallback,
+  stopActiveTranslationAudio,
+} from '../services/translationAudioService';
 import { recordLastSurah } from '../utils/lastLearning';
 import {
   SURAH_META_MAP,
@@ -166,9 +164,16 @@ const SurahDetail: React.FC = () => {
   // Sync flipbook page & clean up audio when surah changes
   useEffect(() => {
     audioSessionRef.current += 1;
-    audioRef.current?.pause();
-    audioRef.current = null;
-    stopWebSpeech();
+    if (audioRef.current) {
+      audioRef.current.pause();
+      try {
+        audioRef.current.currentTime = 0;
+      } catch {
+        // Ignore media reset error
+      }
+      audioRef.current = null;
+    }
+    stopActiveTranslationAudio();
     setPlayingAyah(null);
     setPlayingTTS(null);
     setIsPaused(false);
@@ -195,8 +200,16 @@ const SurahDetail: React.FC = () => {
     return () => {
       audioSessionRef.current += 1;
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-      audioRef.current?.pause();
-      stopWebSpeech();
+      if (audioRef.current) {
+        audioRef.current.pause();
+        try {
+          audioRef.current.currentTime = 0;
+        } catch {
+          // Ignore media reset error
+        }
+        audioRef.current = null;
+      }
+      stopActiveTranslationAudio();
     };
   }, []);
 
@@ -300,9 +313,16 @@ const SurahDetail: React.FC = () => {
 
   const stopAudio = useCallback(() => {
     audioSessionRef.current += 1;
-    audioRef.current?.pause();
-    audioRef.current = null;
-    stopWebSpeech();
+    if (audioRef.current) {
+      audioRef.current.pause();
+      try {
+        audioRef.current.currentTime = 0;
+      } catch {
+        // Ignore media reset error
+      }
+      audioRef.current = null;
+    }
+    stopActiveTranslationAudio();
     setPlayingAyah(null);
     setPlayingTTS(null);
     setIsPaused(false);
@@ -319,9 +339,16 @@ const SurahDetail: React.FC = () => {
       }
 
       const targetAyah = ayahs[index];
-      stopWebSpeech();
+      stopActiveTranslationAudio();
       setPlayingTTS(null);
-      audioRef.current?.pause();
+      if (audioRef.current) {
+        audioRef.current.pause();
+        try {
+          audioRef.current.currentTime = 0;
+        } catch {
+          // Ignore reset error
+        }
+      }
 
       const sessionId = ++audioSessionRef.current;
       setPlayerVisible(true);
@@ -428,33 +455,38 @@ const SurahDetail: React.FC = () => {
     }
   };
 
-  // Translation Web Speech TTS (for list mode button)
+  // Translation Audio: QuranEnc static MP3 -> slow Web Speech TTS fallback (rate 0.78, pitch 1.0)
   const handleTTS = async (text: string, ayahNum: number) => {
+    const wasPlaying = playingTTS === ayahNum;
     stopAudio();
-    if (playingTTS === ayahNum) {
+    if (wasPlaying) {
       setPlayingTTS(null);
       return;
     }
+    const ayahs = data?.[0]?.ayahs || [];
+    const targetAyah = ayahs.find((a: any) => a.number === ayahNum);
+    const sessionId = ++audioSessionRef.current;
     setPlayingTTS(ayahNum);
     try {
-      const editionLanguage = availableTranslations.find(
-        (et) => et.identifier === translationLang
-      )?.language;
-      const hasExplicitTarget = hasManualTranslationChange || isExplicitLanguageSelected();
-      const targetLocale = await resolveAccentLocale({
-        selectedLangCode: currentLanguage,
-        editionLanguage,
-        hasExplicitTarget,
+      await playTranslationAudioWithFallback({
+        surahNumber: surahNum,
+        ayahNumber: targetAyah?.numberInSurah,
+        translationText: text,
+        languageCode: currentLanguage,
+        isCancelled: () => audioSessionRef.current !== sessionId,
+        onAudioCreated: (audio) => {
+          audioRef.current = audio;
+        },
+        onEnded: () => {
+          if (audioSessionRef.current === sessionId) {
+            setPlayingTTS(null);
+          }
+        },
       });
-      const status = await speakWithWebSpeech({
-        text,
-        lang: targetLocale,
-        isArabic: targetLocale.startsWith('ar'),
-        rate: targetLocale.startsWith('ar') ? 0.88 : 0.95,
-      });
-      if (status !== 'interrupted') setPlayingTTS(null);
     } catch {
-      setPlayingTTS(null);
+      if (audioSessionRef.current === sessionId) {
+        setPlayingTTS(null);
+      }
     }
   };
 
@@ -1025,8 +1057,8 @@ const SurahDetail: React.FC = () => {
           {/* Subtle edition & source credibility caption */}
           <div className="mt-6 pt-4 border-t border-[#e3ebe5] dark:border-slate-800 text-center">
             <p className="text-[10px] sm:text-[11px] text-slate-500/90 dark:text-slate-400/90">
-              Teks: {sourceMeta?.arabicSource || 'Uthmani'} · Terjemahan:{' '}
-              {sourceMeta?.translationSource || 'QuranEnc / Kemenag RI'} · Audio: Mp3Quran.net
+              Teks &amp; Terjemahan: QuranEnc.com / IslamHouse ({sourceMeta?.arabicSource || 'Uthmani'} ·{' '}
+              {sourceMeta?.translationSource || 'QuranEnc / Kemenag RI'}) · Audio: MP3Quran.net v4
               {timingData?.wordTimings?.length ? ' (Sync Kata Aktif)' : ''}
             </p>
           </div>
