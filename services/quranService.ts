@@ -37,6 +37,7 @@ const QURANENC_KEY_BY_EDITION: Record<string, string[]> = {
   'zh.majian': ['chinese_makin'],
   'ja.japanese': ['japanese_saeedsato'],
   'hi.hindi': ['hindi_omari'],
+  'bn.bengali': ['bengali_zakaria', 'bengali_mokhtasar'],
   'fa.ayati': ['persian_ih'],
   'ku.asan': ['kurdish_bamoki'],
   'uz.sodik': ['uzbek_rwwad'],
@@ -49,6 +50,8 @@ const QURANENC_LABEL_BY_KEY: Record<string, string> = {
   english_saheeh: 'QuranEnc / Saheeh International',
   english_rwwad: 'QuranEnc / Rowwad Center',
   malay_basumayyah: 'QuranEnc / Abdullah Basmeih',
+  bengali_zakaria: 'QuranEnc / ড. আবূ বকর মুহাম্মাদ যাকারিয়া',
+  bengali_mokhtasar: 'QuranEnc / আল-মুখতাসার (বাংলা)',
 };
 
 function readGenericLocalCache<T>(prefix: string, key: string): T | null {
@@ -318,7 +321,7 @@ export async function fetchQuranEncTranslationSurah(
             footnotes: typeof e.footnotes === 'string' && e.footnotes.trim() ? e.footnotes.trim() : undefined,
           }));
           quranEncTransCache.set(cacheKey, normalized);
-          writeGenericLocalCache(QURANENC_TRANS_CACHE_PREFIX, cacheKey, normalized, 320_000);
+          writeGenericLocalCache(QURANENC_TRANS_CACHE_PREFIX, cacheKey, normalized, 480_000);
           return normalized;
         }
       }
@@ -354,7 +357,7 @@ export async function fetchQuranEncTranslationSurah(
 
     if (normalized.length > 0) {
       quranEncTransCache.set(cacheKey, normalized);
-      writeGenericLocalCache(QURANENC_TRANS_CACHE_PREFIX, cacheKey, normalized, 320_000);
+      writeGenericLocalCache(QURANENC_TRANS_CACHE_PREFIX, cacheKey, normalized, 480_000);
     }
     return normalized;
   } catch {
@@ -1228,7 +1231,8 @@ export const fetchQuranComChapterInfo = async (
   langCode: string = 'id'
 ): Promise<QuranComChapterInfo | null> => {
   const safeId = Math.max(1, Math.min(114, Math.floor(chapterId)));
-  const apiLang = langCode === 'ms' ? 'id' : langCode === 'ar' ? 'ar' : langCode === 'en' ? 'en' : 'id';
+  const baseLang = (langCode || 'id').toLowerCase().split(/[-_]/)[0];
+  const apiLang = baseLang === 'ms' ? 'id' : baseLang === 'ar' ? 'ar' : baseLang === 'en' ? 'en' : baseLang === 'bn' ? 'bn' : 'id';
   const cacheKey = `${safeId}:${apiLang}`;
   if (chapterInfoCache.has(cacheKey)) {
     return chapterInfoCache.get(cacheKey) || null;
@@ -1284,9 +1288,10 @@ export const fetchQuranComWordByWord = async (
   langCode: string = 'id'
 ): Promise<Record<string, QuranComWordItem[]>> => {
   const safeId = Math.max(1, Math.min(114, Math.floor(surahNumber)));
-  const apiLang = ['id', 'en', 'ur', 'bn', 'tr', 'fa', 'hi', 'ta', 'de', 'fr', 'ru', 'ml'].includes(langCode)
-    ? langCode
-    : langCode === 'ms'
+  const baseLang = (langCode || 'id').toLowerCase().split(/[-_]/)[0];
+  const apiLang = ['id', 'en', 'ur', 'bn', 'tr', 'fa', 'hi', 'ta', 'de', 'fr', 'ru', 'ml'].includes(baseLang)
+    ? baseLang
+    : baseLang === 'ms'
     ? 'id'
     : 'en';
   const cacheKey = `${safeId}:${apiLang}`;
