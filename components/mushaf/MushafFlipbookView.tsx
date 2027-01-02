@@ -471,7 +471,7 @@ export const MushafFlipbookView: React.FC<MushafFlipbookViewProps> = ({
 
       {/* Subtle edition & source credibility caption */}
       <p className="text-center text-[10px] sm:text-[11px] text-slate-500/85 dark:text-slate-400/85 px-2">
-        {pageData?._sourceLabel || 'Uthmani'} · Audio: Mp3Quran.net
+        Teks &amp; Terjemahan: QuranEnc.com / IslamHouse ({pageData?._sourceLabel || 'Uthmani'}) · Audio: MP3Quran.net v4
       </p>
     </div>
   );

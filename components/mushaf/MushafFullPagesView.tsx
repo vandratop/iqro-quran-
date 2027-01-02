@@ -483,8 +483,8 @@ export const MushafFullPagesView: React.FC<MushafFullPagesViewProps> = ({
       {/* Subtle edition & source credibility caption */}
       <p className="text-center text-[10px] sm:text-[11px] text-slate-500/85 dark:text-slate-400/85 px-2">
         {mode === 'arabic'
-          ? `Teks: ${loadedPages[pagesToFetch[0]]?._sourceLabel || 'Uthmani'} · Audio: Mp3Quran.net`
-          : `Teks: Uthmani · Terjemahan: ${loadedPages[pagesToFetch[0]]?._sourceLabel || resolvedTranslationLabel} · Audio: Mp3Quran.net`}
+          ? `Teks & Terjemahan: QuranEnc.com / IslamHouse (${loadedPages[pagesToFetch[0]]?._sourceLabel || 'Uthmani'}) · Audio: MP3Quran.net v4`
+          : `Teks & Terjemahan: QuranEnc.com / IslamHouse (${loadedPages[pagesToFetch[0]]?._sourceLabel || resolvedTranslationLabel}) · Audio: MP3Quran.net v4`}
       </p>
     </div>
   );

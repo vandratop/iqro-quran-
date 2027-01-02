@@ -28,10 +28,9 @@ import {
   playAudioWithFallback,
 } from '../../utils/mediaPlayback';
 import {
-  resolveAccentLocale,
-  speakWithWebSpeech,
-  stopWebSpeech,
-} from '../../utils/webSpeech';
+  playTranslationAudioWithFallback,
+  stopActiveTranslationAudio,
+} from '../../services/translationAudioService';
 import { toArabicNumerals } from '../../utils/arabicNumbers';
 import {
   MushafTafsirId,
@@ -1349,9 +1348,16 @@ export const AyahDetailModal: React.FC<AyahDetailModalProps> = ({
 
   const stopAllAudio = () => {
     sessionRef.current += 1;
-    audioRef.current?.pause();
-    audioRef.current = null;
-    stopWebSpeech();
+    if (audioRef.current) {
+      audioRef.current.pause();
+      try {
+        audioRef.current.currentTime = 0;
+      } catch {
+        // Ignore reset error
+      }
+      audioRef.current = null;
+    }
+    stopActiveTranslationAudio();
     setPlayingArabic(false);
     setPlayingTransAudio(false);
   };
@@ -1413,39 +1419,22 @@ export const AyahDetailModal: React.FC<AyahDetailModalProps> = ({
     const mySession = ++sessionRef.current;
     setPlayingTransAudio(true);
 
-    const sPad = String(ayah.surahNumber).padStart(3, '0');
-    const aPad = String(ayah.ayahNumberInSurah).padStart(3, '0');
-    const transKey = QURANENC_AUDIO_KEY_BY_LANG[languageCode] || 'english_rwwad';
-    const urls = [
-      `https://d.quranenc.com/data/audio/${transKey}/${sPad}${aPad}.mp3u`,
-      `https://d.quranenc.com/data/audio/${transKey}/${sPad}${aPad}.mp3`,
-    ];
-
-    const playedStream = await playAudioWithFallback({
-      urls,
-      isCancelled: () => sessionRef.current !== mySession,
-      onAudioCreated: (el) => {
-        audioRef.current = el;
-      },
-      onEnded: () => {
-        if (sessionRef.current === mySession) setPlayingTransAudio(false);
-      },
-    });
-
-    if (playedStream || sessionRef.current !== mySession) return;
+    const transKeyOverride = QURANENC_AUDIO_KEY_BY_LANG[languageCode];
 
     try {
-      const targetLocale = await resolveAccentLocale({
-        selectedLangCode: languageCode,
-        hasExplicitTarget: true,
-      });
-      if (sessionRef.current !== mySession) return;
-      await speakWithWebSpeech({
-        text: ayah.translation,
-        lang: targetLocale,
-        isArabic: targetLocale.startsWith('ar'),
-        rate: 0.94,
-        suppressUnavailablePopup: true,
+      await playTranslationAudioWithFallback({
+        surahNumber: ayah.surahNumber,
+        ayahNumber: ayah.ayahNumberInSurah,
+        translationText: ayah.translation,
+        languageCode,
+        translationKeyOverride: transKeyOverride,
+        isCancelled: () => sessionRef.current !== mySession,
+        onAudioCreated: (el) => {
+          audioRef.current = el;
+        },
+        onEnded: () => {
+          if (sessionRef.current === mySession) setPlayingTransAudio(false);
+        },
       });
     } finally {
       if (sessionRef.current === mySession) setPlayingTransAudio(false);
@@ -1860,6 +1849,10 @@ export const AyahDetailModal: React.FC<AyahDetailModalProps> = ({
               )}
             </div>
           )}
+
+          <p className="text-center text-[10px] text-slate-500/85 dark:text-slate-400/85 pt-1">
+            Teks &amp; Terjemahan: QuranEnc.com / IslamHouse · Audio: MP3Quran.net v4
+          </p>
         </div>
       </div>
     </div>
