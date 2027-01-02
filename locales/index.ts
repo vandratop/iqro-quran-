@@ -22,6 +22,7 @@ const LOCALE_LOADERS: Record<string, () => Promise<LocaleMap>> = {
   ja: () => import('./ja').then((m) => m.jaStrings),
   ko: () => import('./ko').then((m) => m.koStrings),
   hi: () => import('./hi').then((m) => m.hiStrings),
+  bn: () => import('./bn').then((m) => m.bnStrings),
   ms: () => import('./ms').then((m) => m.msStrings),
   fil: () => import('./fil').then((m) => m.filStrings),
   ur: () => import('./ur').then((m) => m.urStrings),
