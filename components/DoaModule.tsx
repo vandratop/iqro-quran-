@@ -121,7 +121,8 @@ const DoaModule: React.FC = () => {
       text: doa.latin,
       isArabic: false,
       lang: locale,
-      rate: 0.94,
+      rate: 0.78,
+      pitch: 1.0,
     });
     if (session === playbackSessionRef.current && status !== 'interrupted') {
       setPlayingLatinId(null);
@@ -158,7 +159,8 @@ const DoaModule: React.FC = () => {
           text: doa.latin,
           isArabic: false,
           lang: locale,
-          rate: 0.94,
+          rate: 0.78,
+          pitch: 1.0,
         });
         if (session !== playbackSessionRef.current || latinStatus === 'interrupted') {
           return;
@@ -170,7 +172,8 @@ const DoaModule: React.FC = () => {
           text: doa.localizedTranslation,
           isArabic: locale.startsWith('ar'),
           lang: locale,
-          rate: locale.startsWith('ar') ? 0.88 : 0.95,
+          rate: 0.78,
+          pitch: 1.0,
         });
         if (session !== playbackSessionRef.current || transStatus === 'interrupted') {
           return;
@@ -316,6 +319,9 @@ const DoaModule: React.FC = () => {
           </div>
         )}
       </div>
+      <p className="text-center text-[10px] sm:text-[11px] text-slate-500/85 dark:text-slate-400/85 pt-2">
+        Teks &amp; Terjemahan: QuranEnc.com / IslamHouse · Audio: MP3Quran.net v4
+      </p>
     </div>
   );
 };
