@@ -52,7 +52,16 @@ const SettingsDropdown: React.FC<SettingsDropdownProps> = ({
     hapticsSupported,
     toggleHaptics,
   } = useUI();
-  const { changeLanguage, currentLanguage, isRTL, isLoading, translationError, t } = useTranslation();
+  const {
+    changeLanguage,
+    currentLanguage,
+    bnRegion,
+    setBnRegion,
+    isRTL,
+    isLoading,
+    translationError,
+    t,
+  } = useTranslation();
   const { firebaseUser } = useFirebase();
   const { currentAccount } = useUserAccount();
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -305,6 +314,41 @@ const SettingsDropdown: React.FC<SettingsDropdownProps> = ({
                     );
                   })}
                 </div>
+
+                {currentLanguage === 'bn' && (
+                  <div className="pt-2 border-t border-gray-200 dark:border-gray-700 grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBnRegion('bn-BD');
+                        triggerHaptic('tap');
+                      }}
+                      aria-pressed={bnRegion === 'bn-BD'}
+                      className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold transition ${
+                        bnRegion === 'bn-BD'
+                          ? 'bg-emerald-dark text-white shadow-sm'
+                          : 'bg-gray-100 dark:bg-dark-blue-card text-gray-700 dark:text-gray-200 hover:bg-emerald-50 dark:hover:bg-slate-700'
+                      }`}
+                    >
+                      বাংলাদেশ (bn-BD)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBnRegion('bn-IN');
+                        triggerHaptic('tap');
+                      }}
+                      aria-pressed={bnRegion === 'bn-IN'}
+                      className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold transition ${
+                        bnRegion === 'bn-IN'
+                          ? 'bg-emerald-dark text-white shadow-sm'
+                          : 'bg-gray-100 dark:bg-dark-blue-card text-gray-700 dark:text-gray-200 hover:bg-emerald-50 dark:hover:bg-slate-700'
+                      }`}
+                    >
+                      ভারত (bn-IN)
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 

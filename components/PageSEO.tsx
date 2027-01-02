@@ -11,6 +11,7 @@ export interface PageSEOProps {
   image?: string;
   type?: 'website' | 'article';
   noindex?: boolean;
+  locale?: string;
 }
 
 function upsertMetaTag(
@@ -64,6 +65,7 @@ const PageSEO: React.FC<PageSEOProps> = ({
   image = DEFAULT_OG_IMAGE,
   type = 'website',
   noindex = false,
+  locale,
 }) => {
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -88,6 +90,9 @@ const PageSEO: React.FC<PageSEOProps> = ({
     upsertMetaTag('property', 'og:description', description);
     upsertMetaTag('property', 'og:url', canonicalUrl);
     upsertMetaTag('property', 'og:image', image);
+    if (locale) {
+      upsertMetaTag('property', 'og:locale', locale.replace('-', '_'));
+    }
 
     // Twitter / X Cards
     upsertMetaTag('name', 'twitter:card', 'summary_large_image');
@@ -98,7 +103,7 @@ const PageSEO: React.FC<PageSEOProps> = ({
 
     // Canonical URL
     upsertCanonicalLink(canonicalUrl);
-  }, [title, description, keywords, path, image, type, noindex]);
+  }, [title, description, keywords, path, image, type, noindex, locale]);
 
   return null;
 };

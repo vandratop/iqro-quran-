@@ -1,5 +1,6 @@
 import React from 'react';
 import { useLocation } from 'react-router-dom';
+import { useTranslation } from '../contexts/LanguageContext';
 import PageSEO, { type PageSEOProps } from './PageSEO';
 
 const DEFAULT_SEO: PageSEOProps = {
@@ -10,6 +11,138 @@ const DEFAULT_SEO: PageSEOProps = {
     'iqro quran, belajar iqro, iqro 1-6, mushaf digital, alquran digital, tajwid, makharijul huruf, guru ngaji, doa harian, murottal',
   path: '/',
 };
+
+const DEFAULT_BN_SEO: PageSEOProps = {
+  title: 'IQRO QURAN – ইকরা, ডিজিটাল কুরআন মুসহাফ ও তাজবীদ শিখুন',
+  description:
+    'IQRO QURAN-এ বিনামূল্যে ইকরা খণ্ড ১–৬ শিখুন, ১১৪ সূরার ডিজিটাল মুসহাফ পড়ুন, মুরোত্তাল শুনুন, ৩ডি মাখরাজ ও তাজবীদ অনুশীলন করুন।',
+  keywords:
+    'IQRO QURAN, বাংলা কুরআন, ডিজিটাল মুসহাফ, ইকরা ১-৬, কুরআন শিক্ষা, তাজবীদ, মাখরাজ, দোয়া, মুরোত্তাল, তাফসীর',
+  path: '/',
+};
+
+function resolveBengaliRouteSeo(pathname: string, locale: string): PageSEOProps {
+  const clean = pathname.replace(/\/+$/, '') || '/';
+  const base: PageSEOProps = { ...DEFAULT_BN_SEO, path: clean, locale };
+
+  if (clean === '/') return base;
+  if (clean === '/mushaf') {
+    return {
+      title: 'ডিজিটাল কুরআন মুসহাফ ও বাংলা অনুবাদ - IQRO QURAN',
+      description:
+        '১১৪ সূরা ও ৩০ পারার সম্পূর্ণ ডিজিটাল মুসহাফ পড়ুন ৪টি পঠন মোড, বাংলা অনুবাদ, তাজবীদ এবং অডিও মুরোত্তালসহ।',
+      keywords: 'ডিজিটাল মুসহাফ, বাংলা কুরআন অনুবাদ, ৩০ পারা, ১১৪ সূরা, তাজবীদ, IQRO QURAN',
+      path: '/mushaf',
+      locale,
+    };
+  }
+  if (clean.startsWith('/surah/')) {
+    const num = clean.split('/')[2] || '';
+    return {
+      title: `সূরা ${num} আরবি উসমানী ও বাংলা অনুবাদ - IQRO QURAN`,
+      description: `সূরা ${num} পড়ুন আরবি উসমানী টেক্সট, বাংলা অনুবাদ, উচ্চারণ, বুকমার্ক ও আয়াতভিত্তিক অডিও মুরোত্তালসহ।`,
+      keywords: `সূরা ${num}, বাংলা কুরআন, কুরআন অনুবাদ, অডিও মুরোত্তাল, IQRO QURAN`,
+      path: clean,
+      locale,
+    };
+  }
+  if (clean.startsWith('/juz/')) {
+    const num = clean.split('/')[2] || '';
+    return {
+      title: `পারা ${num} আল-কুরআন ডিজিটাল - IQRO QURAN`,
+      description: `আল-কুরআনের পারা ${num} পড়ুন আরবি উসমানী, বাংলা অনুবাদ, অডিও তিলাওয়াত ও স্বয়ংক্রিয় বুকমার্কসহ।`,
+      keywords: `পারা ${num}, কুরআন পারা ${num}, ডিজিটাল মুসহাফ, IQRO QURAN`,
+      path: clean,
+      locale,
+    };
+  }
+  if (clean === '/iqro' || /^\/iqro\/\d+/.test(clean) || clean === '/iqro/hijaiyah') {
+    return {
+      title: 'ইকরা খণ্ড ১–৬ ও হিজায়া শিক্ষা - IQRO QURAN',
+      description:
+        'অডিও উচ্চারণ ও অগ্রগতি ট্র্যাকারসহ ধাপে ধাপে ইকরা ১–৬ এবং ২৯টি হিজায়া হরফ শিখুন।',
+      keywords: 'ইকরা ১-৬, হিজায়া হরফ, কুরআন শিক্ষা, আরবি শিক্ষা, IQRO QURAN',
+      path: clean,
+      locale,
+    };
+  }
+  if (clean === '/makhraj-3d' || clean === '/iqro/makhraj-3d') {
+    return {
+      title: '৩ডি মাখারিজুল হুরুফ ও তাজবীদ ল্যাব - IQRO QURAN',
+      description:
+        'ইন্টারেক্টিভ ৩ডি অ্যানাটমি ভিজ্যুয়াল, সিফাতুল হুরুফ ও কুইজের মাধ্যমে আরবি হরফের সঠিক মাখরাজ শিখুন।',
+      keywords: '৩ডি মাখরাজ, মাখারিজুল হুরুফ, তাজবীদ, সিফাতুল হুরুফ, IQRO QURAN',
+      path: '/makhraj-3d',
+      locale,
+    };
+  }
+  if (clean === '/guru-ngaji') {
+    return {
+      title: 'অনলাইন কুরআন শিক্ষক ও শিক্ষণ ক্লাস - IQRO QURAN',
+      description:
+        'ইকরা ও কুরআন শিক্ষার জন্য বিশ্বস্ত শিক্ষক ও শিক্ষণ ক্লাস খুঁজুন এবং সমন্বিত ক্লাসরুমে যুক্ত হন।',
+      keywords: 'কুরআন শিক্ষক, অনলাইন কুরআন ক্লাস, ইকরা শিক্ষক, IQRO QURAN',
+      path: '/guru-ngaji',
+      locale,
+    };
+  }
+  if (clean === '/doa' || clean === '/doa-keluarga') {
+    return {
+      title: 'দৈনন্দিন দোয়া ও জিকির সংকলন - IQRO QURAN',
+      description:
+        'আরবি টেক্সট, উচ্চারণ, অনুবাদ ও অডিওসহ নির্বাচিত প্রতিদিনের দোয়া ও পারিবারিক দোয়া সংকলন।',
+      keywords: 'দৈনন্দিন দোয়া, ইসলামিক দোয়া, জিকির, পারিবারিক দোয়া, IQRO QURAN',
+      path: clean,
+      locale,
+    };
+  }
+  if (clean === '/murotal') {
+    return {
+      title: 'আল-কুরআন মুরোত্তাল ৩০ পারা অডিও - IQRO QURAN',
+      description:
+        'বিশ্বখ্যাত কারীগণের কণ্ঠে ৩০ পারা কুরআন মুরোত্তাল শুনুন স্ট্রিমিং ও অফলাইন মোডে।',
+      keywords: 'মুরোত্তাল, কুরআন অডিও, তিলাওয়াত, ৩০ পারা, IQRO QURAN',
+      path: '/murotal',
+      locale,
+    };
+  }
+  if (clean === '/tafsir') {
+    return {
+      title: 'তাফসীরুল কুরআন ও আয়াতের ব্যাখ্যা - IQRO QURAN',
+      description:
+        'আল-জালালাইন, আস-সাদী এবং আল-মুখতাসারসহ নির্ভরযোগ্য তাফসীর থেকে আয়াতের গভীর অর্থ জানুন।',
+      keywords: 'তাফসীরুল কুরআন, বাংলা তাফসীর, আয়াতের ব্যাখ্যা, IQRO QURAN',
+      path: '/tafsir',
+      locale,
+    };
+  }
+  if (clean === '/login') {
+    return {
+      title: 'সাইন ইন ও অ্যাকাউন্ট - IQRO QURAN',
+      description:
+        'আপনার ইকরা অগ্রগতি, কুরআন বুকমার্ক ও শিক্ষণ ক্লাস সিঙ্ক করতে Google, Facebook বা অ্যাকাউন্ট দিয়ে প্রবেশ করুন।',
+      keywords: 'সাইন ইন, IQRO QURAN লগইন, Google, Facebook',
+      path: '/login',
+      locale,
+    };
+  }
+  if (
+    clean === '/profil' ||
+    clean.startsWith('/admin') ||
+    clean === '/iqro-admin-users' ||
+    clean === '/iqro-sign-in'
+  ) {
+    return {
+      title: clean === '/profil' ? 'আমার প্রোফাইল - IQRO QURAN' : 'অ্যাডমিনিস্ট্রেটর - IQRO QURAN',
+      description: 'IQRO QURAN ব্যক্তিগত অ্যাকাউন্ট ও সেটিংস প্যানেল।',
+      path: clean,
+      noindex: true,
+      locale,
+    };
+  }
+
+  return base;
+}
 
 function resolveRouteSeo(pathname: string): PageSEOProps {
   const clean = pathname.replace(/\/+$/, '') || '/';
@@ -275,7 +408,11 @@ function resolveRouteSeo(pathname: string): PageSEOProps {
  */
 const RouteSEO: React.FC = () => {
   const { pathname } = useLocation();
-  const seo = resolveRouteSeo(pathname);
+  const { currentLanguage, bnRegion } = useTranslation();
+  const seo =
+    currentLanguage === 'bn'
+      ? resolveBengaliRouteSeo(pathname, bnRegion)
+      : resolveRouteSeo(pathname);
   return <PageSEO {...seo} />;
 };
 
