@@ -1,10 +1,13 @@
 import { Surah, Ayah, SurahDetail } from '../types';
+import { stripLeadingBismillah } from '../utils/quranText';
 
 const PROXY_BASE_URL = '/api/alquran';
 const DIRECT_BASE_URL = 'https://api.alquran.cloud/v1';
 const QF_PROXY_BASE_URL = '/api/quran/foundation';
 const QURANENC_DIRECT_BASE_URL = 'https://quranenc.com/api/v1';
+const ISLAMHOUSE_SERVICES_URL = 'https://s.islamhouse.com/api/v1/services';
 const MP3QURAN_V4_BASE_URL = 'https://api.mp3quran.net/v4';
+const MP3QURAN_V3_RECITERS_URL = 'https://www.mp3quran.net/api/v3/reciters';
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -17,9 +20,9 @@ const LOCAL_CACHE_TTL_MS = 1000 * 60 * 60 * 24; // 24 hours
 let qfProxyUnavailableUntil = 0;
 
 export interface QuranActiveSourceMeta {
-  arabicSource: 'Quran Foundation' | 'AlQuran.cloud (Uthmani)';
+  arabicSource: 'QuranEnc.com (Uthmani)' | 'Quran Foundation' | 'AlQuran.cloud (Uthmani)';
   translationSource: string;
-  audioSource: 'Mp3Quran.net' | 'EveryAyah / Islamic Network';
+  audioSource: 'MP3Quran.net v4' | 'Mp3Quran.net' | 'EveryAyah / Islamic Network';
 }
 
 const QURANENC_KEY_BY_EDITION: Record<string, string[]> = {
@@ -274,9 +277,98 @@ export interface QuranEncTranslationItem {
 
 const quranEncTransCache = new Map<string, QuranEncTranslationItem[]>();
 const QURANENC_TRANS_CACHE_PREFIX = 'iqro_quranenc_tr_v1:';
+const quranEncListCache = new Map<string, any[]>();
+const QURANENC_LIST_CACHE_PREFIX = 'iqro_quranenc_list_v1:';
+const islamHouseCache = new Map<string, any>();
+const ISLAMHOUSE_CACHE_PREFIX = 'iqro_islamhouse_v1:';
+
+const CURATED_REFLECTION_SURAH_AYAH_MAP: Record<number, { surah: number; ayah: number }> = {
+  193: { surah: 2, ayah: 186 },
+  293: { surah: 2, ayah: 286 },
+  432: { surah: 3, ayah: 139 },
+  1286: { surah: 9, ayah: 51 },
+  1735: { surah: 13, ayah: 28 },
+  1757: { surah: 14, ayah: 7 },
+  1998: { surah: 16, ayah: 97 },
+  3409: { surah: 29, ayah: 69 },
+  4111: { surah: 39, ayah: 53 },
+  4914: { surah: 55, ayah: 13 },
+  5219: { surah: 65, ayah: 2 },
+  5220: { surah: 65, ayah: 3 },
+  6084: { surah: 93, ayah: 5 },
+  6095: { surah: 94, ayah: 5 },
+  6096: { surah: 94, ayah: 6 },
+  6222: { surah: 112, ayah: 1 },
+};
 
 export function getQuranEncKeysForEdition(edition: string): string[] {
   return QURANENC_KEY_BY_EDITION[edition] || [];
+}
+
+/**
+ * Fetches available official QuranEnc.com translations list for a given language code.
+ * Uses strictly HTTPS with in-memory + localStorage caching.
+ */
+export async function fetchQuranEncTranslationsList(langCode: string = 'id'): Promise<any[]> {
+  const safeLang = String(langCode || 'id').trim().toLowerCase().split(/[-_]/)[0] || 'id';
+  const mem = quranEncListCache.get(safeLang);
+  if (mem) return mem;
+
+  const cached = readGenericLocalCache<any[]>(QURANENC_LIST_CACHE_PREFIX, safeLang);
+  if (cached && cached.length > 0) {
+    quranEncListCache.set(safeLang, cached);
+    return cached;
+  }
+
+  try {
+    const res = await fetchWithTimeout(
+      `${QURANENC_DIRECT_BASE_URL}/translations/list/${encodeURIComponent(safeLang)}`,
+      { headers: { Accept: 'application/json' } },
+      8000
+    );
+    if (!res.ok) return [];
+    const json = await res.json();
+    const list = Array.isArray(json?.translations) ? json.translations : [];
+    if (list.length > 0) {
+      quranEncListCache.set(safeLang, list);
+      writeGenericLocalCache(QURANENC_LIST_CACHE_PREFIX, safeLang, list, 180_000, LOCAL_CACHE_TTL_MS);
+    }
+    return list;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Fetches IslamHouse API v1 services catalog strictly via HTTPS with caching.
+ * Non-blocking helper so UI never fails if upstream service is unreachable.
+ */
+export async function fetchIslamHouseServices(): Promise<any | null> {
+  const cacheKey = 'services';
+  if (islamHouseCache.has(cacheKey)) {
+    return islamHouseCache.get(cacheKey);
+  }
+  const cached = readGenericLocalCache<any>(ISLAMHOUSE_CACHE_PREFIX, cacheKey);
+  if (cached) {
+    islamHouseCache.set(cacheKey, cached);
+    return cached;
+  }
+  try {
+    const res = await fetchWithTimeout(
+      ISLAMHOUSE_SERVICES_URL,
+      { headers: { Accept: 'application/json' } },
+      7000
+    );
+    if (!res.ok) return null;
+    const json = await res.json();
+    if (json) {
+      islamHouseCache.set(cacheKey, json);
+      writeGenericLocalCache(ISLAMHOUSE_CACHE_PREFIX, cacheKey, json, 180_000, LOCAL_CACHE_TTL_MS);
+    }
+    return json;
+  } catch {
+    return null;
+  }
 }
 
 export async function fetchQuranEncTranslationSurah(
@@ -675,6 +767,137 @@ export function findActiveWordIndexFromTimings(
   return undefined;
 }
 
+export interface Mp3QuranReciterMoshaf {
+  id: number;
+  name: string;
+  server: string;
+  surah_total: number;
+  surah_list: string;
+}
+
+export interface Mp3QuranReciterAdapterItem {
+  id: number;
+  name: string;
+  moshaf: Mp3QuranReciterMoshaf[];
+  v4Code?: string;
+}
+
+function normalizeHttpsUrl(url?: string | null): string {
+  if (!url || typeof url !== 'string') return '';
+  const clean = url.trim();
+  if (clean.startsWith('https://')) return clean;
+  if (clean.startsWith('http://')) return clean.replace('http://', 'https://');
+  return '';
+}
+
+function ensureTrailingSlash(url: string): string {
+  return url && !url.endsWith('/') ? `${url}/` : url;
+}
+
+/**
+ * Fetches reciters list prioritizing MP3Quran.net API v4 (`https://api.mp3quran.net/v4/reciters`)
+ * and normalizing results to the UI adapter schema `{ id, name, moshaf[] }`.
+ * Silently falls back to MP3Quran.net v3 HTTPS endpoint if v4 schema omits server URLs or is unreachable.
+ */
+export async function fetchMp3QuranV4Reciters(lang: string = 'eng'): Promise<Mp3QuranReciterAdapterItem[]> {
+  const safeLang = encodeURIComponent(lang || 'eng');
+
+  // 1) Try MP3Quran.net API v4 first
+  try {
+    const v4Res = await fetchWithTimeout(
+      `${MP3QURAN_V4_BASE_URL}/reciters?language=${safeLang}`,
+      { headers: { Accept: 'application/json' } },
+      7000
+    );
+    if (v4Res.ok) {
+      const json = await v4Res.json();
+      const rows = Array.isArray(json?.data)
+        ? json.data
+        : Array.isArray(json?.reciters)
+        ? json.reciters
+        : Array.isArray(json)
+        ? json
+        : [];
+      const adapted: Mp3QuranReciterAdapterItem[] = rows
+        .map((r: any, idx: number): Mp3QuranReciterAdapterItem | null => {
+          const name = String(r?.name || r?.title || '').trim();
+          if (!name) return null;
+          const numericId = Number(r?.id);
+          const id = Number.isFinite(numericId) && numericId > 0 ? numericId : idx + 1;
+          const rawMoshaf = Array.isArray(r?.moshaf)
+            ? r.moshaf
+            : Array.isArray(r?.recitations)
+            ? r.recitations
+            : [];
+          const moshaf: Mp3QuranReciterMoshaf[] = rawMoshaf
+            .map((m: any, mIdx: number): Mp3QuranReciterMoshaf | null => {
+              const rawServer = normalizeHttpsUrl(m?.server || m?.audio_base_url || m?.url);
+              if (!rawServer) return null;
+              return {
+                id: Number(m?.id) || mIdx + 1,
+                name: String(m?.name || m?.riwayah || 'Murattal'),
+                server: ensureTrailingSlash(rawServer),
+                surah_total: Number(m?.surah_total || 114),
+                surah_list: String(m?.surah_list || ''),
+              };
+            })
+            .filter((x: Mp3QuranReciterMoshaf | null): x is Mp3QuranReciterMoshaf => x !== null);
+          if (moshaf.length === 0) return null;
+          return {
+            id,
+            name,
+            moshaf,
+            v4Code: typeof r?.code === 'string' ? r.code : typeof r?.slug === 'string' ? r.slug : undefined,
+          };
+        })
+        .filter((x: Mp3QuranReciterAdapterItem | null): x is Mp3QuranReciterAdapterItem => x !== null);
+
+      if (adapted.length > 0) {
+        return adapted;
+      }
+    }
+  } catch {
+    // Fall through to v3 HTTPS endpoint below
+  }
+
+  // 2) Fallback: MP3Quran.net v3 HTTPS (normalized to same adapter shape)
+  const v3Res = await fetchWithTimeout(
+    `${MP3QURAN_V3_RECITERS_URL}?language=${safeLang}`,
+    { headers: { Accept: 'application/json' } },
+    10000
+  );
+  if (!v3Res.ok) {
+    throw new Error(`MP3Quran reciters error: ${v3Res.status}`);
+  }
+  const v3Json = await v3Res.json();
+  const v3Rows = Array.isArray(v3Json?.reciters) ? v3Json.reciters : [];
+  return v3Rows
+    .map((r: any, idx: number): Mp3QuranReciterAdapterItem | null => {
+      const name = String(r?.name || '').trim();
+      if (!name) return null;
+      const moshaf: Mp3QuranReciterMoshaf[] = (Array.isArray(r?.moshaf) ? r.moshaf : [])
+        .map((m: any, mIdx: number): Mp3QuranReciterMoshaf | null => {
+          const server = ensureTrailingSlash(normalizeHttpsUrl(m?.server));
+          if (!server) return null;
+          return {
+            id: Number(m?.id) || mIdx + 1,
+            name: String(m?.name || 'Murattal'),
+            server,
+            surah_total: Number(m?.surah_total || 114),
+            surah_list: String(m?.surah_list || ''),
+          };
+        })
+        .filter((x: Mp3QuranReciterMoshaf | null): x is Mp3QuranReciterMoshaf => x !== null);
+      if (moshaf.length === 0) return null;
+      return {
+        id: Number(r?.id) || idx + 1,
+        name,
+        moshaf,
+      };
+    })
+    .filter((x: Mp3QuranReciterAdapterItem | null): x is Mp3QuranReciterAdapterItem => x !== null);
+}
+
 // ============================================================
 // PUBLIC SURAH / JUZ / EDITION APIs
 // (Backward-compatible signatures + Hybrid layered fetching)
@@ -776,26 +999,41 @@ export const fetchSurahWithTranslation = async (
     }
   }
 
-  // Prioritize QuranEnc official translation when all verses match cleanly
+  // Prioritize QuranEnc.com official Arabic text (arabic_text) & official translation when complete
   if (quranEncResult && quranEncResult.items.length >= arabicEditionObj.ayahs.length) {
-    const encByAya = new Map<number, string>();
+    const encTransByAya = new Map<number, string>();
+    const encArabicByAya = new Map<number, string>();
     for (const item of quranEncResult.items) {
       if (item.translation) {
-        encByAya.set(item.aya, item.translation);
+        encTransByAya.set(item.aya, item.translation);
+      }
+      if (item.arabicText && item.arabicText.trim()) {
+        encArabicByAya.set(item.aya, stripLeadingBismillah(item.arabicText.trim(), surahNumber, item.aya));
       }
     }
-    const coveredCount = arabicEditionObj.ayahs.filter((a: any) =>
-      encByAya.has(a.numberInSurah)
+    const coveredTransCount = arabicEditionObj.ayahs.filter((a: any) =>
+      encTransByAya.has(a.numberInSurah)
     ).length;
-    if (coveredCount === arabicEditionObj.ayahs.length) {
+    if (coveredTransCount === arabicEditionObj.ayahs.length) {
       translationEditionObj.ayahs = translationEditionObj.ayahs.map((ayah: any, idx: number) => {
         const ayahNum = ayah?.numberInSurah ?? arabicEditionObj.ayahs[idx]?.numberInSurah;
         return {
           ...ayah,
-          text: encByAya.get(ayahNum) || ayah.text,
+          text: encTransByAya.get(ayahNum) || ayah.text,
         };
       });
       translationSource = quranEncResult.label;
+    }
+
+    const coveredArabicCount = arabicEditionObj.ayahs.filter((a: any) =>
+      encArabicByAya.has(a.numberInSurah)
+    ).length;
+    if (coveredArabicCount === arabicEditionObj.ayahs.length) {
+      arabicEditionObj.ayahs = arabicEditionObj.ayahs.map((ayah: any) => ({
+        ...ayah,
+        text: encArabicByAya.get(ayah.numberInSurah) || ayah.text,
+      }));
+      arabicSource = 'QuranEnc.com (Uthmani)';
     }
   }
 
@@ -804,7 +1042,7 @@ export const fetchSurahWithTranslation = async (
   (result as any)._sourceMeta = {
     arabicSource,
     translationSource,
-    audioSource: 'Mp3Quran.net',
+    audioSource: 'MP3Quran.net v4',
   } satisfies QuranActiveSourceMeta;
 
   return result;
@@ -887,21 +1125,33 @@ export const fetchJuz = async (juzNumber: number, lang: string = 'id.indonesian'
       )
     );
     const encMaps = new Map<number, Map<number, string>>();
+    const encArabicMaps = new Map<number, Map<number, string>>();
     let usedLabel = '';
     await Promise.all(
       surahNums.map(async (sNum) => {
         const res = await resolveQuranEncTranslationForSurah(sNum, lang);
         if (res && res.items.length > 0) {
           const m = new Map<number, string>();
+          const arMap = new Map<number, string>();
           res.items.forEach((it) => {
             if (it.translation) m.set(it.aya, it.translation);
+            if (it.arabicText && it.arabicText.trim()) {
+              arMap.set(it.aya, stripLeadingBismillah(it.arabicText.trim(), sNum, it.aya));
+            }
           });
           encMaps.set(sNum, m);
+          if (arMap.size > 0) encArabicMaps.set(sNum, arMap);
           usedLabel = res.label;
         }
       })
     );
     if (encMaps.size > 0) {
+      const updatedArabicAyahs = (fetched[0].ayahs as any[]).map((ayah: any) => {
+        const sNum = Number(ayah?.surah?.number);
+        const aNum = Number(ayah?.numberInSurah);
+        const encAr = encArabicMaps.get(sNum)?.get(aNum);
+        return encAr ? { ...ayah, text: encAr } : ayah;
+      });
       const updatedTranslationAyahs = (fetched[1].ayahs as any[]).map((ayah: any, idx: number) => {
         const arAyah = fetched[0].ayahs[idx];
         const sNum = Number(arAyah?.surah?.number ?? ayah?.surah?.number);
@@ -910,14 +1160,14 @@ export const fetchJuz = async (juzNumber: number, lang: string = 'id.indonesian'
         return encText ? { ...ayah, text: encText } : ayah;
       });
       const result = [
-        fetched[0],
+        { ...fetched[0], ayahs: updatedArabicAyahs },
         { ...fetched[1], ayahs: updatedTranslationAyahs },
         fetched[2],
       ] as any[];
       (result as any)._sourceMeta = {
-        arabicSource: 'AlQuran.cloud (Uthmani)',
+        arabicSource: encArabicMaps.size > 0 ? 'QuranEnc.com (Uthmani)' : 'AlQuran.cloud (Uthmani)',
         translationSource: usedLabel || `AlQuran.cloud (${lang})`,
-        audioSource: 'Mp3Quran.net',
+        audioSource: 'MP3Quran.net v4',
       } satisfies QuranActiveSourceMeta;
       return result;
     }
@@ -966,7 +1216,26 @@ export const fetchRandomAyah = async (
   ) {
     editionsList.push(translationEdition);
   }
-  const editions = await fetchAlquranData(`/ayah/${ayahNumber}/editions/${editionsList.join(',')}`);
+
+  // If this is a curated reflection ayah, fetch QuranEnc arabic_text & official translations in parallel
+  const mappedCoord = CURATED_REFLECTION_SURAH_AYAH_MAP[ayahNumber];
+  const localizedEncKey = translationEdition
+    ? getQuranEncKeysForEdition(translationEdition)[0]
+    : undefined;
+
+  const [editions, encId, encEn, encLocalized] = await Promise.all([
+    fetchAlquranData(`/ayah/${ayahNumber}/editions/${editionsList.join(',')}`),
+    mappedCoord
+      ? fetchQuranEncTranslationAyah('indonesian_affairs', mappedCoord.surah, mappedCoord.ayah)
+      : Promise.resolve(null),
+    mappedCoord
+      ? fetchQuranEncTranslationAyah('english_saheeh', mappedCoord.surah, mappedCoord.ayah)
+      : Promise.resolve(null),
+    mappedCoord && localizedEncKey && localizedEncKey !== 'indonesian_affairs' && localizedEncKey !== 'english_saheeh'
+      ? fetchQuranEncTranslationAyah(localizedEncKey, mappedCoord.surah, mappedCoord.ayah)
+      : Promise.resolve(null),
+  ]);
+
   const arabicEd = editions?.[0];
   const idEd = editions?.[1];
   const enEd = editions?.[2];
@@ -977,18 +1246,25 @@ export const fetchRandomAyah = async (
     throw new Error('Failed to parse random ayah response.');
   }
 
+  const surahNum = arabicEd.surah?.number || mappedCoord?.surah || 1;
+  const ayahInSurah = arabicEd.numberInSurah || mappedCoord?.ayah || 1;
+  const rawQuranEncArabic = encId?.arabicText || encEn?.arabicText || encLocalized?.arabicText;
+  const preferredArabic = rawQuranEncArabic
+    ? stripLeadingBismillah(rawQuranEncArabic.trim(), surahNum, ayahInSurah)
+    : arabicEd.text;
+
   return {
     number: arabicEd.number,
-    numberInSurah: arabicEd.numberInSurah,
-    arabic: arabicEd.text,
+    numberInSurah: ayahInSurah,
+    arabic: preferredArabic,
     audio:
       audioEd?.audio ||
       `https://cdn.islamic.network/quran/audio/128/ar.alafasy/${arabicEd.number}.mp3`,
-    translationId: idEd?.text || enEd?.text || '',
-    translationEn: enEd?.text || idEd?.text || '',
-    translationLocalized: localizedEd?.text,
+    translationId: encId?.translation || idEd?.text || enEd?.text || '',
+    translationEn: encEn?.translation || enEd?.text || idEd?.text || '',
+    translationLocalized: encLocalized?.translation || localizedEd?.text,
     translationEdition,
-    surahNumber: arabicEd.surah?.number || 1,
+    surahNumber: surahNum,
     surahName: arabicEd.surah?.name || '',
     surahEnglishName: arabicEd.surah?.englishName || '',
     surahEnglishTranslation: arabicEd.surah?.englishNameTranslation || '',
@@ -1033,9 +1309,13 @@ export const fetchSurah = async (
 
   const quranEncResult = await resolveQuranEncTranslationForSurah(surahNumber, translationEdition);
   const encByAya = new Map<number, string>();
+  const encArabicByAya = new Map<number, string>();
   if (quranEncResult) {
     for (const item of quranEncResult.items) {
       if (item.translation) encByAya.set(item.aya, item.translation);
+      if (item.arabicText && item.arabicText.trim()) {
+        encArabicByAya.set(item.aya, stripLeadingBismillah(item.arabicText.trim(), surahNumber, item.aya));
+      }
     }
   }
 
@@ -1048,7 +1328,7 @@ export const fetchSurah = async (
     return textEdition.map((textAyah: any, index: number): Ayah => {
       return {
         number: textAyah.number,
-        text: textAyah.text,
+        text: encArabicByAya.get(textAyah.numberInSurah) || textAyah.text,
         translation:
           encByAya.get(textAyah.numberInSurah) ||
           translationEditionData[index]?.text ||
@@ -1380,8 +1660,12 @@ export const fetchAyahSingleEditions = async (
         : Promise.resolve(null),
     ]);
     if (Array.isArray(editions) && editions.length >= 2) {
+      const preferredArabic =
+        encAyah?.arabicText && encAyah.arabicText.trim()
+          ? stripLeadingBismillah(encAyah.arabicText.trim(), surahNumber, ayahInSurah)
+          : editions[0]?.text || '';
       return {
-        arabic: editions[0]?.text || '',
+        arabic: preferredArabic,
         translation: encAyah?.translation || editions[1]?.text || '',
         transliteration: editions[2]?.text || '',
         globalAyahNumber: editions[0]?.number || 1,
