@@ -30,6 +30,7 @@ export const languages = [
   { code: 'ja', name: 'Japanese (日本語)' },
   { code: 'ko', name: 'Korean (한국어)' },
   { code: 'hi', name: 'Hindi (हिन्दी)' },
+  { code: 'bn', name: 'বাংলা (Bengali)' },
   { code: 'ms', name: 'Malay (Bahasa Melayu)' },
   { code: 'fil', name: 'Filipino' },
   { code: 'ur', name: 'Urdu (اردو)' },
@@ -40,12 +41,15 @@ export const languages = [
   { code: 'uz', name: 'Uzbek (Oʻzbekcha)' },
 ];
 
+export type BengaliRegion = 'bn-BD' | 'bn-IN';
 type LanguageCode = typeof languages[number]['code'];
 export type TranslationKeys = keyof typeof idStrings;
 type Translations = Record<TranslationKeys, string>;
 
 interface LanguageContextType {
   currentLanguage: LanguageCode;
+  bnRegion: BengaliRegion;
+  setBnRegion: (region: BengaliRegion) => void;
   isRTL: boolean;
   translations: Translations;
   changeLanguage: (langCode: LanguageCode) => Promise<void>;
@@ -60,13 +64,47 @@ const LanguageContext = getSingletonContext<LanguageContextType | undefined>(
 );
 const PER_LANG_CACHE_PREFIX = 'iqro_lang_cache_v4_';
 const EXPLICIT_LANG_FLAG = 'iqro_lang_explicit_v2';
+const BN_REGION_STORAGE_KEY = 'iqro_bn_region';
+
+function normalizeLangCode(raw: string): LanguageCode {
+  const trimmed = (raw || '').trim();
+  const lower = trimmed.toLowerCase();
+  if (lower === 'bn-bd' || lower === 'bn-in' || lower === 'bn_bd' || lower === 'bn_in' || lower === 'bn') {
+    return 'bn';
+  }
+  return languages.some((l) => l.code === trimmed) ? trimmed : 'en';
+}
+
+function getInitialBengaliRegion(): BengaliRegion {
+  try {
+    const saved = localStorage.getItem(BN_REGION_STORAGE_KEY);
+    if (saved === 'bn-BD' || saved === 'bn-IN') {
+      return saved;
+    }
+    const appLang = (localStorage.getItem('appLanguage') || '').toLowerCase();
+    if (appLang === 'bn-in' || appLang === 'bn_in') {
+      return 'bn-IN';
+    }
+  } catch {
+    // ignore storage read errors
+  }
+  if (typeof navigator !== 'undefined' && typeof navigator.language === 'string') {
+    if (navigator.language.toLowerCase().startsWith('bn-in')) {
+      return 'bn-IN';
+    }
+  }
+  return 'bn-BD';
+}
 
 function getInitialLanguageCode(): LanguageCode {
   try {
     const hasExplicit = localStorage.getItem(EXPLICIT_LANG_FLAG) === 'true';
     const saved = localStorage.getItem('appLanguage');
-    if (hasExplicit && saved && languages.some((l) => l.code === saved)) {
-      return saved;
+    if (hasExplicit && saved) {
+      const normalized = normalizeLangCode(saved);
+      if (languages.some((l) => l.code === normalized) && (normalized !== 'en' || saved === 'en')) {
+        return normalized;
+      }
     }
   } catch {
     // ignore storage read errors
@@ -134,6 +172,7 @@ function writeLanguageCache(langCode: LanguageCode, data: Partial<Translations>)
 
 export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [currentLanguage, setCurrentLanguage] = useState<LanguageCode>(() => getInitialLanguageCode());
+  const [bnRegion, setBnRegionState] = useState<BengaliRegion>(() => getInitialBengaliRegion());
   const [translations, setTranslations] = useState<Translations>(() => {
     const initialLang = getInitialLanguageCode();
     if (initialLang === 'id') return idStrings;
@@ -144,6 +183,15 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
   });
   const [isLoading, setIsLoading] = useState(false);
   const [translationError, setTranslationError] = useState<string | null>(null);
+
+  const setBnRegion = useCallback((region: BengaliRegion) => {
+    setBnRegionState(region);
+    try {
+      localStorage.setItem(BN_REGION_STORAGE_KEY, region);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
 
   const isRTL = isRtlLanguage(currentLanguage);
 
@@ -173,9 +221,9 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
   }, []);
 
   useEffect(() => {
-    document.documentElement.lang = currentLanguage;
+    document.documentElement.lang = currentLanguage === 'bn' ? bnRegion : currentLanguage;
     document.documentElement.dir = isRTL ? 'rtl' : 'ltr';
-  }, [currentLanguage, isRTL]);
+  }, [currentLanguage, bnRegion, isRTL]);
 
   // Resolve device IP language for SEO meta tags & keywords when no explicit language was picked
   useEffect(() => {
@@ -241,6 +289,7 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
           JP: 'ja',
           KR: 'ko',
           IN: 'hi',
+          BD: 'bn',
           PH: 'fil',
           PK: 'ur',
           TH: 'th',
@@ -284,6 +333,7 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
     })();
 
     const activeSeoLang = !hasExplicit && ipSeoBundle ? ipSeoBundle.langCode : currentLanguage;
+    const resolvedSeoHtmlLang = activeSeoLang === 'bn' ? bnRegion : activeSeoLang;
     const activeSeoStrings = !hasExplicit && ipSeoBundle ? ipSeoBundle.bundle : translations;
 
     const seoTitle = activeSeoStrings.seoTitle || enStrings.seoTitle;
@@ -313,7 +363,15 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
     upsertMeta('name', 'keywords', seoKeywords);
     upsertMeta('property', 'og:title', seoTitleWithRating);
     upsertMeta('property', 'og:description', seoDescription);
-    upsertMeta('property', 'og:locale', activeSeoLang === 'en' ? 'en_US' : activeSeoLang);
+    upsertMeta(
+      'property',
+      'og:locale',
+      activeSeoLang === 'en'
+        ? 'en_US'
+        : activeSeoLang === 'bn'
+          ? bnRegion.replace('-', '_')
+          : activeSeoLang
+    );
     upsertMeta('name', 'twitter:title', seoTitleWithRating);
     upsertMeta('name', 'twitter:description', seoDescription);
     if (hasReviews && formattedAvgRating) {
@@ -341,7 +399,7 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
         alternateName: 'IQRO QURAN',
         applicationCategory: 'EducationalApplication',
         operatingSystem: 'All',
-        inLanguage: activeSeoLang,
+        inLanguage: resolvedSeoHtmlLang,
         description: seoDescription,
         keywords: seoKeywords,
         offers: {
@@ -361,7 +419,7 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
       }
       jsonLdEl.textContent = JSON.stringify(jsonLdPayload);
     }
-  }, [currentLanguage, translations, ipSeoBundle, reviewStats]);
+  }, [currentLanguage, bnRegion, translations, ipSeoBundle, reviewStats]);
 
   const translateAndApply = useCallback(
     async (
@@ -369,6 +427,14 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
       { background = false, explicit = false }: { background?: boolean; explicit?: boolean } = {}
     ) => {
       setTranslationError(null);
+
+      const lowerRaw = (langCode || '').toLowerCase();
+      if (lowerRaw === 'bn-bd' || lowerRaw === 'bn_bd') {
+        setBnRegion('bn-BD');
+      } else if (lowerRaw === 'bn-in' || lowerRaw === 'bn_in') {
+        setBnRegion('bn-IN');
+      }
+      langCode = normalizeLangCode(langCode);
 
       if (explicit) {
         try {
@@ -480,7 +546,7 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
         }
       }
     },
-    []
+    [setBnRegion]
   );
 
   // On mount, ensure active language loads its full static locale bundle
@@ -517,7 +583,17 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
 
   return (
     <LanguageContext.Provider
-      value={{ currentLanguage, isRTL, translations, changeLanguage, isLoading, translationError, t }}
+      value={{
+        currentLanguage,
+        bnRegion,
+        setBnRegion,
+        isRTL,
+        translations,
+        changeLanguage,
+        isLoading,
+        translationError,
+        t,
+      }}
     >
       {children}
     </LanguageContext.Provider>
