@@ -1209,6 +1209,70 @@ async function runTests() {
     passed++;
   }
 
+  // 33. QuranEnc.com / IslamHouse / MP3Quran.net v4 API Migration & Translation Audio Service
+  {
+    const backupDir = path.join(root, 'backup_pre_api_migration');
+    assert.ok(fs.existsSync(backupDir), 'backup_pre_api_migration/ must exist');
+    assert.ok(fs.existsSync(path.join(backupDir, 'README.md')), 'backup_pre_api_migration/README.md must exist');
+    assert.ok(fs.existsSync(path.join(backupDir, 'services', 'quranService.ts.bak')), 'quranService.ts.bak must exist');
+    assert.ok(fs.existsSync(path.join(backupDir, 'pages', 'Murotal.tsx.bak')), 'Murotal.tsx.bak must exist');
+    assert.ok(fs.existsSync(path.join(backupDir, 'components', 'mushaf', 'AyahDetailModal.tsx.bak')), 'AyahDetailModal.tsx.bak must exist');
+
+    const transAudioSvc = await import('../services/translationAudioService.js');
+    assert.equal(
+      transAudioSvc.getTranslationAudioUrl('indonesian_complex', 2, 255),
+      'https://d.quranenc.com/data/audio/indonesian_complex/002255.mp3',
+      'getTranslationAudioUrl must produce strict HTTPS 3-digit zero-padded MP3 URL'
+    );
+    assert.equal(
+      transAudioSvc.getTranslationAudioUrl('english_rwwad', 1, 1),
+      'https://d.quranenc.com/data/audio/english_rwwad/001001.mp3'
+    );
+    assert.equal(transAudioSvc.SLOW_TRANSLATION_TTS_RATE, 0.78, 'Web Speech fallback rate must be 0.78');
+    assert.equal(transAudioSvc.TRANSLATION_TTS_PITCH, 1.0, 'Web Speech fallback pitch must be 1.0');
+    assert.equal(transAudioSvc.resolveTranslationAudioKey('id'), 'indonesian_complex');
+    assert.equal(transAudioSvc.resolveTranslationAudioKey('bn-BD'), 'bengali_zakaria');
+    assert.equal(transAudioSvc.resolveTranslationAudioKey('xx'), null);
+
+    const quranSvc = await import('../services/quranService.js');
+    assert.equal(typeof quranSvc.fetchIslamHouseServices, 'function');
+    assert.equal(typeof quranSvc.fetchQuranEncTranslationsList, 'function');
+    assert.equal(typeof quranSvc.fetchMp3QuranV4Reciters, 'function');
+
+    const quranSvcSrc = fs.readFileSync(path.join(root, 'services', 'quranService.ts'), 'utf8');
+    assert.ok(quranSvcSrc.includes('https://s.islamhouse.com/api/v1/services'));
+    assert.ok(quranSvcSrc.includes('https://api.mp3quran.net/v4'));
+    assert.ok(quranSvcSrc.includes('stripLeadingBismillah'));
+    assert.ok(quranSvcSrc.includes("'QuranEnc.com (Uthmani)'"));
+
+    const vercelJson = fs.readFileSync(path.join(root, 'vercel.json'), 'utf8');
+    assert.ok(vercelJson.includes('https://s.islamhouse.com'), 'vercel.json CSP must allow https://s.islamhouse.com');
+
+    const reflectionSrc = fs.readFileSync(path.join(root, 'components', 'dashboard', 'ReflectionOfTheDay.tsx'), 'utf8');
+    assert.ok(!reflectionSrc.includes('translateQuranMeaning'), 'ReflectionOfTheDay must NOT use AI/Gemini for Quran translations');
+    assert.ok(reflectionSrc.includes('playTranslationAudioWithFallback'));
+    assert.ok(reflectionSrc.includes('QuranEnc.com / IslamHouse') && reflectionSrc.includes('MP3Quran.net v4'));
+
+    const murotalSrc = fs.readFileSync(path.join(root, 'pages', 'Murotal.tsx'), 'utf8');
+    assert.ok(murotalSrc.includes('fetchMp3QuranV4Reciters'), 'Murotal.tsx must use MP3Quran v4 adapter');
+    assert.ok(murotalSrc.includes('MP3Quran.net v4'));
+
+    const surahDetailSrc = fs.readFileSync(path.join(root, 'pages', 'SurahDetail.tsx'), 'utf8');
+    assert.ok(surahDetailSrc.includes('playTranslationAudioWithFallback'));
+    assert.ok(surahDetailSrc.includes('QuranEnc.com / IslamHouse') && surahDetailSrc.includes('MP3Quran.net v4'));
+
+    const ayahModalSrc = fs.readFileSync(path.join(root, 'components', 'mushaf', 'AyahDetailModal.tsx'), 'utf8');
+    assert.ok(ayahModalSrc.includes('playTranslationAudioWithFallback'));
+    assert.ok(!ayahModalSrc.includes('.mp3u'), 'AyahDetailModal must use clean .mp3 URL helper without .mp3u');
+
+    const doaSrc = fs.readFileSync(path.join(root, 'components', 'DoaModule.tsx'), 'utf8');
+    assert.ok(doaSrc.includes('rate: 0.78') && doaSrc.includes('pitch: 1.0'));
+    assert.ok(doaSrc.includes('QuranEnc.com / IslamHouse') && doaSrc.includes('MP3Quran.net v4'));
+
+    console.log('✓ 33. QuranEnc.com / IslamHouse / MP3Quran.net v4 API migration, translation audio (0.78 TTS fallback), backups, CSP & attribution verified');
+    passed++;
+  }
+
   console.log(`\nALL ${passed} SECURITY & MULTI-DEVICE SYNC VERIFICATIONS PASSED.`);
 }
 
