@@ -25,6 +25,9 @@ const ALQURAN_EDITION_BY_LANG: Record<string, string> = {
   ja: 'ja.japanese',
   ko: 'ko.korean',
   hi: 'hi.hindi',
+  bn: 'bn.bengali',
+  'bn-BD': 'bn.bengali',
+  'bn-IN': 'bn.bengali',
   ms: 'ms.basmeih',
   ur: 'ur.jalandhry',
   th: 'th.thai',
@@ -55,6 +58,9 @@ const LANGUAGE_DISPLAY_NAMES: Record<string, string> = {
   ja: 'Japanese',
   ko: 'Korean',
   hi: 'Hindi',
+  bn: 'Bengali (বাংলা)',
+  'bn-BD': 'Bengali — Bangladesh (বাংলা)',
+  'bn-IN': 'Bengali — India (বাংলা)',
   ms: 'Malay',
   fil: 'Filipino',
   ur: 'Urdu',
@@ -67,25 +73,39 @@ const LANGUAGE_DISPLAY_NAMES: Record<string, string> = {
 
 const RTL_LANG_CODES = new Set(['ar', 'ur', 'fa', 'ku']);
 
+function normalizeBaseLanguageCode(langCode: string): string {
+  return (langCode || '').trim().toLowerCase().split(/[-_]/)[0];
+}
+
 export function isRtlLanguage(langCode: string): boolean {
-  return RTL_LANG_CODES.has(langCode);
+  return RTL_LANG_CODES.has(normalizeBaseLanguageCode(langCode));
 }
 
 export function getQuranEditionForLanguage(langCode: string): string {
-  return ALQURAN_EDITION_BY_LANG[langCode] || 'en.sahih';
+  if (!langCode) return 'en.sahih';
+  return (
+    ALQURAN_EDITION_BY_LANG[langCode] ||
+    ALQURAN_EDITION_BY_LANG[normalizeBaseLanguageCode(langCode)] ||
+    'en.sahih'
+  );
 }
 
 export function getTafsirEditionForLanguage(langCode: string): string {
-  if (langCode === 'ar') return 'ar.jalalayn';
+  if (normalizeBaseLanguageCode(langCode) === 'ar') return 'ar.jalalayn';
   return 'id.jalalayn';
 }
 
 export function needsDynamicMeaningTranslation(langCode: string): boolean {
-  return langCode === 'fil' || langCode === 'vi';
+  const base = normalizeBaseLanguageCode(langCode);
+  return base === 'fil' || base === 'vi';
 }
 
 export function getLanguageDisplayName(langCode: string): string {
-  return LANGUAGE_DISPLAY_NAMES[langCode] || 'English';
+  return (
+    LANGUAGE_DISPLAY_NAMES[langCode] ||
+    LANGUAGE_DISPLAY_NAMES[normalizeBaseLanguageCode(langCode)] ||
+    'English'
+  );
 }
 
 const dynamicMeaningCache = new Map<string, string>();
