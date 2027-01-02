@@ -149,6 +149,7 @@ const TAFSIR_ENC_ENDPOINTS: Record<string, 'tafsir' | 'translation'> = {
   chinese_makin: 'translation',
   japanese_saeedsato: 'translation',
   hindi_omari: 'translation',
+  bengali_zakaria: 'translation',
   persian_ih: 'translation',
   kurdish_bamoki: 'translation',
   uzbek_rwwad: 'translation',
