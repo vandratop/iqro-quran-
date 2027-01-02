@@ -5,12 +5,11 @@ import { fetchRandomAyah, RandomAyahResult } from '../../services/quranService';
 import { useTranslation, TranslationKeys } from '../../contexts/LanguageContext';
 import { MushafShareModal } from '../mushaf/AyahDetailModal';
 import { ErrorMessage } from '../ui/Feedback';
+import { getQuranEditionForLanguage } from '../../utils/quranTranslations';
 import {
-  getQuranEditionForLanguage,
-  needsDynamicMeaningTranslation,
-  translateQuranMeaning,
-} from '../../utils/quranTranslations';
-import { resolveAccentLocale, speakWithWebSpeech, stopWebSpeech } from '../../utils/webSpeech';
+  playTranslationAudioWithFallback,
+  stopActiveTranslationAudio,
+} from '../../services/translationAudioService';
 import {
   buildQuranAyahAudioCandidates,
   playAudioWithFallback,
@@ -53,7 +52,6 @@ function pickNextCuratedAyahNumber(excludeAyah?: number): number {
 const ReflectionOfTheDay: React.FC = () => {
   const { t, currentLanguage } = useTranslation();
   const [reflection, setReflection] = useState<RandomAyahResult | null>(null);
-  const [dynamicMeaning, setDynamicMeaning] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -66,9 +64,16 @@ const ReflectionOfTheDay: React.FC = () => {
   useEffect(() => {
     return () => {
       audioSessionRef.current += 1;
-      audioRef.current?.pause();
-      audioRef.current = null;
-      stopWebSpeech();
+      if (audioRef.current) {
+        audioRef.current.pause();
+        try {
+          audioRef.current.currentTime = 0;
+        } catch {
+          // Ignore reset errors
+        }
+        audioRef.current = null;
+      }
+      stopActiveTranslationAudio();
     };
   }, []);
 
@@ -76,9 +81,16 @@ const ReflectionOfTheDay: React.FC = () => {
     audioSessionRef.current += 1;
     if (audioRef.current) {
       audioRef.current.pause();
+      try {
+        audioRef.current.currentTime = 0;
+      } catch {
+        // Ignore reset errors
+      }
       audioRef.current = null;
     }
+    stopActiveTranslationAudio();
     setIsPlayingAyah(false);
+    setIsSpeakingTranslation(false);
   }, []);
 
   const loadReflection = useCallback(async (forceRandom: boolean = false) => {
@@ -155,28 +167,8 @@ const ReflectionOfTheDay: React.FC = () => {
     void loadReflection(false);
   }, [loadReflection]);
 
-  useEffect(() => {
-    if (!reflection || !needsDynamicMeaningTranslation(currentLanguage)) {
-      setDynamicMeaning('');
-      return;
-    }
-    let cancelled = false;
-    void translateQuranMeaning(
-      `reflection_${reflection.number}`,
-      reflection.translationEn,
-      currentLanguage
-    ).then((translated) => {
-      if (!cancelled) setDynamicMeaning(translated);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [reflection, currentLanguage]);
-
   const displayedTranslation = reflection
-    ? needsDynamicMeaningTranslation(currentLanguage) && dynamicMeaning
-      ? dynamicMeaning
-      : currentLanguage === 'id'
+    ? currentLanguage === 'id'
       ? reflection.translationId
       : currentLanguage === 'en'
       ? reflection.translationEn
@@ -185,12 +177,17 @@ const ReflectionOfTheDay: React.FC = () => {
 
   const handleTogglePlayAyah = () => {
     if (!reflection) return;
-    stopWebSpeech();
+    stopActiveTranslationAudio();
     setIsSpeakingTranslation(false);
 
     if (audioRef.current && isPlayingAyah) {
       audioSessionRef.current += 1;
       audioRef.current.pause();
+      try {
+        audioRef.current.currentTime = 0;
+      } catch {
+        // Ignore reset error
+      }
       setIsPlayingAyah(false);
       return;
     }
@@ -239,24 +236,42 @@ const ReflectionOfTheDay: React.FC = () => {
   };
 
   const handleToggleTranslationAudio = async () => {
-    if (!displayedTranslation) return;
+    if (!displayedTranslation || !reflection) return;
     if (isSpeakingTranslation) {
-      stopWebSpeech();
+      audioSessionRef.current += 1;
+      stopActiveTranslationAudio();
       setIsSpeakingTranslation(false);
       return;
     }
     audioSessionRef.current += 1;
-    audioRef.current?.pause();
+    if (audioRef.current) {
+      audioRef.current.pause();
+      try {
+        audioRef.current.currentTime = 0;
+      } catch {
+        // Ignore reset error
+      }
+      audioRef.current = null;
+    }
     setIsPlayingAyah(false);
 
-    const locale = await resolveAccentLocale({ selectedLangCode: currentLanguage });
-    await speakWithWebSpeech({
-      text: displayedTranslation,
-      lang: locale,
-      isArabic: locale.startsWith('ar'),
-      rate: locale.startsWith('ar') ? 0.88 : 0.95,
-      onStart: () => setIsSpeakingTranslation(true),
-      onEnd: () => setIsSpeakingTranslation(false),
+    const sessionId = ++audioSessionRef.current;
+    setIsSpeakingTranslation(true);
+    await playTranslationAudioWithFallback({
+      surahNumber: reflection.surahNumber,
+      ayahNumber: reflection.numberInSurah,
+      translationText: displayedTranslation,
+      languageCode: currentLanguage,
+      isCancelled: () => audioSessionRef.current !== sessionId,
+      onAudioCreated: (el) => {
+        audioRef.current = el;
+      },
+      onStart: () => {
+        if (audioSessionRef.current === sessionId) setIsSpeakingTranslation(true);
+      },
+      onEnded: () => {
+        if (audioSessionRef.current === sessionId) setIsSpeakingTranslation(false);
+      },
     });
   };
 
@@ -399,6 +414,9 @@ const ReflectionOfTheDay: React.FC = () => {
                   <span>{t('shareReflection' as TranslationKeys)}</span>
                 </button>
               </div>
+              <p className="text-[10px] text-emerald-100/80 text-right pt-1">
+                Teks &amp; Terjemahan: QuranEnc.com / IslamHouse · Audio: MP3Quran.net v4
+              </p>
             </div>
           ) : null}
         </div>
